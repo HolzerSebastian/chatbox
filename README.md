@@ -48,11 +48,15 @@
 
 ---
 
-This is the repository for the Chatbox Community Edition, open-sourced under the GPLv3 license.
+This is a fork of the repository for the Chatbox Community Edition, open-sourced under the GPLv3 license.
 
 [Chatbox is going open-source Again!](https://github.com/chatboxai/chatbox/issues/2266)
 
 We regularly sync code from the pro repo to this repo, and vice versa.
+
+## Fork
+
+The fork is maintained by [sebastianholzer-dibit](https://github.com/sebastianholzer-dibit). We recommend to use and contribute to the upstream project [Chatbox](https://github.com/chatboxai/chatbox) directly.
 
 ## Download
 
@@ -223,6 +227,9 @@ For more information: [chatboxai.app](https://chatboxai.app/)
 ## How to Contribute
 
 We welcome contributions from the community! Here's how you can help make Chatbox better:
+
+### Dibit Fork
+We highly encourage you to contribute directly to the upstream project. If you wish to contribute to this fork, please create any PR towards "origin/dibit/main".
 
 ### 🐛 Reporting Issues
 - Use [GitHub Issues](https://github.com/chatboxai/chatbox/issues) to report bugs or request features
