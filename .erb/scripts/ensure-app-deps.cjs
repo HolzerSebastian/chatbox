@@ -23,6 +23,7 @@ exports.default = async function ensureAppDeps(context) {
   const appDir = path.join(__dirname, '..', '..', 'release', 'app')
   const projectDir = path.join(appDir, '..', '..')
   const nodeModulesDir = path.join(appDir, 'node_modules')
+  const registry = getProjectRegistry(projectDir)
 
   // Remove pnpm's incomplete hoisted node_modules if it exists
   if (fs.existsSync(nodeModulesDir)) {
@@ -33,7 +34,7 @@ exports.default = async function ensureAppDeps(context) {
   execSync('npm ci --omit=dev --ignore-scripts', {
     cwd: appDir,
     stdio: 'inherit',
-    env: { ...process.env, npm_config_registry: getProjectRegistry(projectDir) },
+    env: { ...process.env, npm_config_registry: registry },
   })
 
   verifyInstalledRuntimeDeps(appDir)
@@ -54,21 +55,21 @@ exports.default = async function ensureAppDeps(context) {
   console.log('[ensure-app-deps] Done.')
 }
 
-function readProjectNpmrc(projectDir) {
-  return fs.readFileSync(path.join(projectDir, '.npmrc'), 'utf8')
+function readProjectRegistry(projectDir) {
+  return execSync('npm config get registry', {
+    cwd: projectDir,
+    stdio: ['ignore', 'pipe', 'inherit'],
+  }).toString()
 }
 
 function getProjectRegistry(projectDir, options = {}) {
-  const readNpmrc = options.readNpmrc || readProjectNpmrc
-  let registry = ''
-  for (const line of readNpmrc(projectDir).split(/\r?\n/)) {
-    const separator = line.indexOf('=')
-    if (separator >= 0 && line.slice(0, separator).trim() === 'registry') {
-      registry = line.slice(separator + 1).trim()
-    }
-  }
+  // Resolve from the workspace root: npm ci runs in release/app, where npm
+  // would otherwise miss the root .npmrc. npm handles defaults, environment
+  // overrides, user configuration and .npmrc interpolation for us.
+  const readRegistry = options.readRegistry || readProjectRegistry
+  const registry = readRegistry(projectDir).trim()
   if (!registry) {
-    throw new Error('[ensure-app-deps] workspace .npmrc must configure a default registry')
+    throw new Error('[ensure-app-deps] npm returned an empty default registry')
   }
   return registry
 }
