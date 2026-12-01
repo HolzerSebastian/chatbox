@@ -76,8 +76,7 @@ function getProjectRegistry(projectDir, options = {}) {
 
 /**
  * Guard against version skew between release/app/package-lock.json (used by
- * `npm ci` to materialize node_modules) and the root pnpm-lock.yaml (used by
- * electron-builder's pnpm node-module collector).
+ * `npm ci` to materialize node_modules) and the root pnpm-lock.yaml.
  *
  * electron-builder detects this repo as a pnpm workspace and resolves the
  * packaged dependency tree via `pnpm list`, while the physical node_modules is
@@ -88,30 +87,34 @@ function getProjectRegistry(projectDir, options = {}) {
  * via "overrides" in release/app/package.json); this check makes any future
  * skew fail the build loudly instead of shipping a broken app.
  *
- * `pnpm list` runs after `npm ci` has replaced release/app/node_modules, so the
- * directory has no pnpm install metadata; `--lockfile-only` makes pnpm build
- * the tree from the lockfile instead of inspecting node_modules, which keeps
- * this check reliable regardless of the node_modules state.
+ * release/app is an npm-managed staging directory, not a pnpm workspace
+ * package. Query the workspace root with --lockfile-only, then select only
+ * the staging manifest's runtime dependencies and their transitive trees.
+ * Include root devDependencies: sandbox-runtime is a development dependency
+ * at the root but a runtime dependency in the packaged app.
  *
  * Type-only packages (@types/*, undici-types) are excluded: they are removed
  * from disk before packaging and never needed at runtime.
  */
-function readPnpmProductionDependencyTree(appDir) {
+function readPnpmWorkspaceDependencyTree(projectDir) {
   return execSync(
-    'pnpm list --prod --json --depth Infinity --silent --loglevel=error --lockfile-only',
+    'pnpm list --json --depth Infinity --silent --loglevel=error --lockfile-only',
     {
-      cwd: appDir,
-      stdio: ['ignore', 'pipe', 'ignore'],
+      cwd: projectDir,
+      stdio: ['ignore', 'pipe', 'inherit'],
+      // The full root tree includes build dependencies and exceeds 1 MiB.
+      maxBuffer: 32 * 1024 * 1024,
       env: { ...process.env, COREPACK_ENABLE_STRICT: '0' },
     },
   ).toString()
 }
 
 function verifyVersionsMatchPnpmWorkspace(appDir, options = {}) {
-  const readPnpmList = options.readPnpmList || readPnpmProductionDependencyTree
+  const readPnpmList = options.readPnpmList || readPnpmWorkspaceDependencyTree
+  const projectDir = path.resolve(appDir, '..', '..')
   let pnpmList
   try {
-    const output = readPnpmList(appDir)
+    const output = readPnpmList(projectDir)
     pnpmList = JSON.parse(output)
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
@@ -122,14 +125,31 @@ function verifyVersionsMatchPnpmWorkspace(appDir, options = {}) {
 
   const pnpmVersions = new Map()
   const walk = (node) => {
-    for (const [depName, dep] of Object.entries(node?.dependencies || {})) {
+    for (const [depName, dep] of Object.entries({ ...node?.dependencies, ...node?.optionalDependencies })) {
       if (dep && dep.version) {
         pnpmVersions.set(depName, dep.version)
       }
       walk(dep)
     }
   }
-  walk(Array.isArray(pnpmList) ? pnpmList[0] : pnpmList)
+  const workspaceTree = Array.isArray(pnpmList) ? pnpmList[0] : pnpmList
+  const workspaceDependencies = {
+    ...workspaceTree?.devDependencies,
+    ...workspaceTree?.optionalDependencies,
+    ...workspaceTree?.dependencies,
+  }
+  const appManifest = JSON.parse(fs.readFileSync(path.join(appDir, 'package.json'), 'utf8'))
+  const runtimeNames = Object.keys({ ...appManifest.dependencies, ...appManifest.optionalDependencies })
+  const missing = runtimeNames.filter((name) => !workspaceDependencies[name]?.version)
+  if (missing.length > 0) {
+    throw new Error(
+      `[ensure-app-deps] runtime dependencies missing from the root pnpm workspace lockfile: ${missing.join(', ')}. ` +
+        'Declare these dependencies in the workspace root and update pnpm-lock.yaml.',
+    )
+  }
+  for (const name of runtimeNames) {
+    walk({ dependencies: { [name]: workspaceDependencies[name] } })
+  }
 
   if (pnpmVersions.size === 0) {
     // Fail closed: an empty tree means the check saw nothing to compare, which
@@ -137,7 +157,7 @@ function verifyVersionsMatchPnpmWorkspace(appDir, options = {}) {
     // than to ship a package with missing runtime dependencies again.
     throw new Error(
       '[ensure-app-deps] pnpm list returned no production dependencies — cannot verify version alignment with the pnpm workspace lockfile. ' +
-        'Run `pnpm list --prod --json --lockfile-only` in release/app/ to debug.',
+        'Check release/app/package.json and run `pnpm list --json --lockfile-only` in the workspace root to debug.',
     )
   }
 

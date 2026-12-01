@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import path from 'node:path'
 import test from 'node:test'
@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url'
 
 const require = createRequire(import.meta.url)
 const hookPath = require.resolve('../.erb/scripts/ensure-app-deps.cjs')
-const { getProjectRegistry } = require(hookPath)
+const { getProjectRegistry, verifyVersionsMatchPnpmWorkspace } = require(hookPath)
 const scriptsDir = path.dirname(fileURLToPath(import.meta.url))
 
 function resolveRegistry(t, { projectConfig, userConfig = '', environment = {} } = {}) {
@@ -117,5 +117,172 @@ test('propagates npm configuration failures', () => {
       readRegistry: () => { throw error },
     }),
     (actual) => actual === error,
+  )
+})
+
+function makeAppFixture(t, dependencies = { runtime: '^1.0.0' }, versions = { runtime: '1.0.0' }) {
+  const projectDir = mkdtempSync(path.join(scriptsDir, '.ensure-app-deps-test-'))
+  t.after(() => {
+    assert.equal(path.dirname(projectDir), scriptsDir)
+    rmSync(projectDir, { recursive: true, force: true })
+  })
+  const appDir = path.join(projectDir, 'release', 'app')
+  mkdirSync(appDir, { recursive: true })
+  writeFileSync(path.join(appDir, 'package.json'), JSON.stringify({ dependencies }))
+  writeFileSync(
+    path.join(appDir, 'package-lock.json'),
+    JSON.stringify({
+      packages: Object.fromEntries(
+        Object.entries(versions).map(([name, version]) => [`node_modules/${name}`, { version }])
+      ),
+    })
+  )
+  return { projectDir, appDir }
+}
+
+test('checks staged runtime trees from root production and development dependencies', (t) => {
+  const { projectDir, appDir } = makeAppFixture(
+    t,
+    { runtime: '^1', sandbox: '^2' },
+    {
+      runtime: '1.0.0',
+      sandbox: '2.0.0',
+      zod: '3.0.0',
+    }
+  )
+  verifyVersionsMatchPnpmWorkspace(appDir, {
+    readPnpmList: (cwd) => {
+      assert.equal(cwd, projectDir)
+      return JSON.stringify([
+        {
+          dependencies: { runtime: { version: '1.0.0' } },
+          devDependencies: {
+            sandbox: { version: '2.0.0', dependencies: { zod: { version: '3.0.0' } } },
+            zod: { version: '4.0.0' },
+            buildTool: { version: '5.0.0' },
+          },
+        },
+      ])
+    },
+  })
+})
+
+test('rejects direct runtime version skew', (t) => {
+  const { appDir } = makeAppFixture(t)
+  assert.throws(
+    () =>
+      verifyVersionsMatchPnpmWorkspace(appDir, {
+        readPnpmList: () => JSON.stringify([{ dependencies: { runtime: { version: '1.1.0' } } }]),
+      }),
+    /runtime: npm lock 1\.0\.0 != pnpm lock 1\.1\.0/
+  )
+})
+
+test('rejects transitive version skew inside a root development dependency', (t) => {
+  const { appDir } = makeAppFixture(t, { runtime: '^1' }, { runtime: '1.0.0', child: '2.0.0' })
+  assert.throws(
+    () =>
+      verifyVersionsMatchPnpmWorkspace(appDir, {
+        readPnpmList: () =>
+          JSON.stringify([
+            {
+              devDependencies: { runtime: { version: '1.0.0', dependencies: { child: { version: '2.1.0' } } } },
+            },
+          ]),
+      }),
+    /child: npm lock 2\.0\.0 != pnpm lock 2\.1\.0/
+  )
+})
+
+test('rejects a runtime dependency missing from a nonempty root tree', (t) => {
+  const { appDir } = makeAppFixture(t, { runtime: '^1', missingRuntime: '^1' })
+  assert.throws(
+    () =>
+      verifyVersionsMatchPnpmWorkspace(appDir, {
+        readPnpmList: () => JSON.stringify([{ dependencies: { runtime: { version: '1.0.0' } } }]),
+      }),
+    /runtime dependencies missing.*missingRuntime/
+  )
+})
+
+test('rejects an empty pnpm tree rather than silently skipping verification', (t) => {
+  const { appDir } = makeAppFixture(t)
+  assert.throws(
+    () =>
+      verifyVersionsMatchPnpmWorkspace(appDir, {
+        readPnpmList: () => '[]',
+      }),
+    /runtime dependencies missing.*runtime/
+  )
+})
+
+test('rejects an empty staging runtime manifest', (t) => {
+  const { appDir } = makeAppFixture(t, {})
+  assert.throws(
+    () =>
+      verifyVersionsMatchPnpmWorkspace(appDir, {
+        readPnpmList: () => '[{}]',
+      }),
+    /no production dependencies/
+  )
+})
+
+test('ignores type-only package differences', (t) => {
+  const { appDir } = makeAppFixture(t)
+  verifyVersionsMatchPnpmWorkspace(appDir, {
+    readPnpmList: () =>
+      JSON.stringify([
+        {
+          dependencies: {
+            runtime: {
+              version: '1.0.0',
+              dependencies: {
+                '@types/node': { version: '20.0.0' },
+                'undici-types': { version: '6.0.0' },
+              },
+            },
+          },
+        },
+      ]),
+  })
+})
+
+test('checks optional transitive dependencies', (t) => {
+  const { appDir } = makeAppFixture(t)
+  assert.throws(
+    () =>
+      verifyVersionsMatchPnpmWorkspace(appDir, {
+        readPnpmList: () =>
+          JSON.stringify([
+            {
+              dependencies: { runtime: { version: '1.0.0', optionalDependencies: { native: { version: '2.0.0' } } } },
+            },
+          ]),
+      }),
+    /native: npm lock \(missing\) != pnpm lock 2\.0\.0/
+  )
+})
+
+test('reports pnpm command failures', (t) => {
+  const { appDir } = makeAppFixture(t)
+  assert.throws(
+    () =>
+      verifyVersionsMatchPnpmWorkspace(appDir, {
+        readPnpmList: () => {
+          throw new Error('pnpm command failed')
+        },
+      }),
+    /failed to verify versions.*pnpm command failed/
+  )
+})
+
+test('reports invalid pnpm JSON output', (t) => {
+  const { appDir } = makeAppFixture(t)
+  assert.throws(
+    () =>
+      verifyVersionsMatchPnpmWorkspace(appDir, {
+        readPnpmList: () => 'invalid json',
+      }),
+    /failed to verify versions/
   )
 })
