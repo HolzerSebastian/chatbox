@@ -407,7 +407,7 @@ function createTray() {
       accelerator: 'Command+Q',
     },
   ])
-  tray.setToolTip('Chatbox')
+  tray.setToolTip('KID-Chat Desktop')
   tray.setContextMenu(contextMenu)
   tray.on('double-click', showOrHideWindow)
   return tray
@@ -489,11 +489,13 @@ async function createWindow() {
     state.height = bounds.height
   }
 
-  const qaWindowTitle = MAIN_RUNTIME_POLICY.qaTaskId ? `[QA:${MAIN_RUNTIME_POLICY.qaTaskId}] Chatbox` : undefined
+  const windowTitle = MAIN_RUNTIME_POLICY.qaTaskId
+    ? `[QA:${MAIN_RUNTIME_POLICY.qaTaskId}] KID-Chat Desktop`
+    : 'KID-Chat Desktop'
 
   mainWindow = new BrowserWindow({
     show: false,
-    ...(qaWindowTitle ? { title: qaWindowTitle } : {}),
+    title: windowTitle,
     // remove the default titlebar
     titleBarStyle: 'hidden',
     // expose window controlls in Windows/Linux
@@ -517,14 +519,11 @@ async function createWindow() {
     },
   })
 
-  if (qaWindowTitle) {
-    // Only block page overwrites — do not setTitle here. setTitle / document.title
-    // re-emit page-title-updated and can re-enter under SPA navigations.
-    mainWindow.on('page-title-updated', (event) => {
-      event.preventDefault()
-    })
-    mainWindow.setTitle(qaWindowTitle)
-  }
+  // Keep the desktop title when the renderer loads or navigates. Calling setTitle
+  // inside this handler would re-emit page-title-updated.
+  mainWindow.on('page-title-updated', (event) => {
+    event.preventDefault()
+  })
 
   mainWindow.webContents.on('render-process-gone', (_event, details) => {
     taskCloseProtected = false

@@ -49,8 +49,8 @@ function RouteComponent() {
             <Image h={100} w={100} mah={'20vw'} maw={'20vw'} src={iconPNG} />
             <Stack flex={1} gap="xxs">
               <Flex justify="space-between" align="center" wrap="wrap" gap={isSmallScreen ? 'xs' : 'sm'} rowGap="xs">
-                <Title order={5} lh={1.5} lineClamp={1} title={`Chatbox v${version.version}`}>
-                  Chatbox {/\d/.test(version.version) ? `(v${version.version})` : ''}
+                <Title order={5} lh={1.5} lineClamp={1} title={`KID-Chat Desktop v${version.version}`}>
+                  KID-Chat Desktop {/\d/.test(version.version) ? `(v${version.version})` : ''}
                 </Title>
 
                 <UpdateSection language={language} needCheckUpdate={version.needCheckUpdate} />
@@ -80,6 +80,72 @@ function RouteComponent() {
               </Flex>
             </Stack>
           </Flex>
+
+          <Stack gap="sm" p="md" className="rounded-lg bg-chatbox-background-secondary">
+            <Title order={5}>Open-source license &amp; disclaimer</Title>
+            <Text size="sm">
+              KID-Chat Desktop is based on{' '}
+              <Anchor href="https://github.com/chatboxai/chatbox" target="_blank" rel="noopener noreferrer">
+                Chatbox
+              </Anchor>
+              , which is licensed under the GNU General Public License, version 3 (GPL-3.0). Chatbox remains the
+              intellectual property of its respective copyright holders; Dibit does not own Chatbox.
+            </Text>
+            <Text size="sm">
+              Dibit has modified Chatbox to create KID-Chat Desktop (modification date: 01.12.2026). Dibit distributes
+              KID-Chat Desktop under GPL-3.0 and will publicize its complete corresponding
+              source code, including Dibit’s modifications, on the GitHub repository. You may
+              redistribute and modify this software under GPL-3.0. This software is provided without warranty, to the
+              extent permitted by applicable law.
+            </Text>
+            <Text size="sm">
+              The source code and Dibit’s changes can be found in the{' '}
+              <Anchor href="https://github.com/dibitmesstechnik/chatbox" target="_blank" rel="noopener noreferrer" style={{ textDecorationLine: 'underline' }}>
+                Dibit fork on GitHub
+              </Anchor>
+              .
+            </Text>
+            <Stack gap="xxs">
+              <Title order={6}>Upstream attribution &amp; copyright notices</Title>
+              <Text size="sm" c="chatbox-tertiary">
+                Chatbox upstream package author: Mediocre Company. Copyright in the original Chatbox code remains with
+                its respective upstream authors and copyright holders.
+              </Text>
+              <Text size="sm" c="chatbox-tertiary">
+                Word-count code: Copyright (c) 2015 - 2016 by Hsiaoming Yang.
+              </Text>
+              <Text size="sm" c="chatbox-tertiary">
+                LobeHub icon artwork: Copyright (c) 2023 LobeHub (MIT License).
+              </Text>
+              <Text size="sm" c="chatbox-tertiary">
+                GNU GPL license text: Copyright (C) 2007 Free Software Foundation, Inc.{' '}
+                <Anchor href="https://fsf.org/" target="_blank" rel="noopener noreferrer" size="sm" underline="hover">
+                  https://fsf.org/
+                </Anchor>
+              </Text>
+            </Stack>
+            <Text size="sm" c="chatbox-tertiary">
+              Upstream license reference (01.12.2026, 15:13):{' '}
+              <Anchor
+                href="https://github.com/chatboxai/chatbox/blob/main/LICENSE"
+                target="_blank"
+                rel="noopener noreferrer"
+                size="sm"
+                underline="hover"
+              >
+                GNU General Public License v3.0
+              </Anchor>
+            </Text>
+            <Anchor
+              href="https://github.com/chatboxai/chatbox"
+              target="_blank"
+              rel="noopener noreferrer"
+              size="sm"
+              underline="hover"
+            >
+              Upstream Chatbox project on GitHub
+            </Anchor>
+          </Stack>
 
           <List>
             <ListItem

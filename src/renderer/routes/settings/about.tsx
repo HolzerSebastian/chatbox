@@ -33,14 +33,14 @@ export function RouteComponent() {
           label={
             <Flex align="center" gap="sm">
               <Image src={iconPNG} w={32} h={32} radius="md" />
-              <span>Chatbox{hasVersion ? ` ${version.version}` : ''}</span>
+              <span>KID-Chat Desktop{hasVersion ? ` ${version.version}` : ''}</span>
             </Flex>
           }
           control={<UpdateSection language={language} needCheckUpdate={version.needCheckUpdate} />}
         />
         <SettingRow
           id="about-chatbox"
-          label={t('About Chatbox')}
+          label="About KID-Chat Desktop"
           control={
             <Button
               // The app router, not the settings one: settings can be open as an overlay whose
