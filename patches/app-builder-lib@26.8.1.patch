@@ -1,0 +1,21 @@
+diff --git a/out/node-module-collector/nodeModulesCollector.js b/out/node-module-collector/nodeModulesCollector.js
+--- a/out/node-module-collector/nodeModulesCollector.js
++++ b/out/node-module-collector/nodeModulesCollector.js
+@@ -295,6 +295,7 @@ class NodeModulesCollector {
+     async streamCollectorCommandToFile(command, args, cwd, tempOutputFile) {
+         const execName = path.basename(command, path.extname(command));
+         const isWindowsScriptFile = process.platform === "win32" && path.extname(command).toLowerCase() === ".cmd";
++        const isWindowsExecutable = process.platform === "win32" && path.extname(command).toLowerCase() === ".exe";
+         if (isWindowsScriptFile) {
+             // If the command is a Windows script file (.cmd), we need to wrap it in a .bat file to ensure it runs correctly with cmd.exe
+             // This is necessary because .cmd files are not directly executable in the same way as .bat files.
+@@ -315,7 +316,8 @@ class NodeModulesCollector {
+             const child = childProcess.spawn(command, args, {
+                 cwd,
+                 env: { COREPACK_ENABLE_STRICT: "0", ...process.env }, // allow `process.env` overrides
+-                shell: true, // `true`` is now required: https://github.com/electron-userland/electron-builder/issues/9488
++                // Native Windows executables need no shell, which splits unquoted paths containing spaces.
++                shell: !isWindowsExecutable, // Keep shell handling for script shims (issue #9488).
+             });
+             let stderr = "";
+             child.stdout.pipe(outStream);
