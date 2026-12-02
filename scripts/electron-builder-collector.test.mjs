@@ -58,3 +58,37 @@ test('continues to collect output through Windows cmd shims in paths with spaces
   await collector.streamCollectorCommandToFile(command, [], dir, output)
   assert.deepEqual(JSON.parse(readFileSync(output, 'utf8')), { dependencies: {} })
 })
+
+test('uses the selected Windows resource toolset and preserves the signing step', {
+  skip: process.platform !== 'win32',
+}, async (t) => {
+  const { dir, output } = fixture(t)
+  const { WinPackager } = require('app-builder-lib')
+  const windowsTools = require('app-builder-lib/out/toolsets/windows.js')
+  const executable = path.join(dir, 'resource editor.exe')
+  const target = path.join(dir, 'test application.cjs')
+  copyFileSync(process.execPath, executable)
+  writeFileSync(target, `require('node:fs').writeFileSync(${JSON.stringify(output)}, JSON.stringify(process.argv.slice(2)))`)
+  t.mock.method(windowsTools, 'getRceditBundle', async (version) => {
+    assert.equal(version, '1.1.0')
+    return { x86: executable, x64: executable }
+  })
+  let signedFile
+  await WinPackager.prototype.signAndEditResources.call({
+    config: { toolsets: { winCodeSign: '1.1.0' }, electronDist: dir },
+    appInfo: {
+      productName: 'KID-Chat Desktop',
+      copyright: 'Test copyright',
+      buildVersion: '1.2.3',
+      getVersionInWeirdWindowsForm: () => '1.2.3.0',
+    },
+    platformSpecificBuildOptions: {},
+    getIconPath: async () => null,
+    signIf: async (file) => { signedFile = file },
+  }, target, 1, dir)
+  const args = JSON.parse(readFileSync(output, 'utf8'))
+  assert.ok(args.includes('KID-Chat Desktop'))
+  assert.equal(args[args.indexOf('--set-file-version') + 1], '1.2.3')
+  assert.equal(args[args.indexOf('--set-product-version') + 1], '1.2.3.0')
+  assert.equal(signedFile, target)
+})

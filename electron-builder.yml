@@ -18,6 +18,9 @@ electronLanguages:
   - nb
   - tr
 asar: true
+# Use separate Windows tool archives, which contain no macOS symlinks.
+toolsets:
+  winCodeSign: "1.1.0"
 asarUnpack:
   - "**/*.{node,dll}"
   - "**/node_modules/libsql/**"
@@ -87,7 +90,6 @@ win:
   verifyUpdateCodeSignature: false
   artifactName: ${productName}-${version}-Setup.${ext}
   signtoolOptions:
-    sign: ./custom_win_sign.js
     signingHashAlgorithms:
       - sha256
 

@@ -19,3 +19,22 @@ diff --git a/out/node-module-collector/nodeModulesCollector.js b/out/node-module
              });
              let stderr = "";
              child.stdout.pipe(outStream);
+diff --git a/out/winPackager.js b/out/winPackager.js
+--- a/out/winPackager.js
++++ b/out/winPackager.js
+@@ -181,7 +181,14 @@ class WinPackager extends platformPackager_1.PlatformPackager {
+         }
+         const timer = (0, timer_1.time)("wine&sign");
+         // rcedit crashed of executed using wine, resourcehacker works
+-        if (process.platform === "win32" || process.platform === "darwin") {
++        const winCodeSign = this.config.toolsets?.winCodeSign;
++        if (process.platform === "win32" && winCodeSign != null && winCodeSign !== "0.0.0") {
++            // Honor the selected toolset instead of the Go helper's legacy archive,
++            // which includes macOS symlinks requiring elevated privileges on Windows.
++            const vendor = await (0, windows_1.getRceditBundle)(winCodeSign);
++            await (0, builder_util_1.exec)(process.arch === "ia32" ? vendor.x86 : vendor.x64, args);
++        }
++        else if (process.platform === "win32" || process.platform === "darwin") {
+             await (0, builder_util_1.executeAppBuilder)(["rcedit", "--args", JSON.stringify(args)], undefined /* child-process */, {}, 3 /* retry three times */);
+         }
+         else if (this.info.framework.name === "electron") {

@@ -67,7 +67,7 @@ overrides:
   shell-quote: 1.10.0
 
 patchedDependencies:
-  # Run Windows package-manager executables directly when their paths contain spaces.
+  # Preserve Windows paths with spaces and honor the selected resource toolset.
   "app-builder-lib@26.8.1": patches/app-builder-lib@26.8.1.patch
   "@capacitor-community/sqlite@7.0.3": patches/@capacitor-community__sqlite@7.0.3.patch
   "@mastra/libsql@0.13.2": patches/@mastra__libsql@0.13.2.patch
