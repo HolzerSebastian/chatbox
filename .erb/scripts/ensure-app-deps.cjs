@@ -22,6 +22,9 @@ const { verifyInstalledRuntimeDeps } = require('./runtime-deps.cjs')
 exports.default = async function ensureAppDeps(context) {
   const appDir = path.join(__dirname, '..', '..', 'release', 'app')
   const projectDir = path.join(appDir, '..', '..')
+  // Keep packaging tools in the checkout, away from incomplete or locked
+  // entries in the shared user cache. Preserve an explicitly configured cache.
+  process.env.ELECTRON_BUILDER_CACHE ||= path.join(projectDir, '.cache', 'electron-builder')
   const nodeModulesDir = path.join(appDir, 'node_modules')
   const registry = getProjectRegistry(projectDir)
 
