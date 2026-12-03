@@ -88,7 +88,9 @@ export const CommandApprovalOptions: FC<{
             {t('Full Access')}
           </Text>
           <Text size="xs" c="red" className="leading-snug">
-            {t('Skip approval prompts for commands and file changes, and run without periodic step confirmations.')}
+            {t(
+              'Skip approval prompts for commands and file edits, and run without periodic step confirmations. Deletions still require approval.'
+            )}
           </Text>
         </Stack>
         {mode === 'full_access' && <IconCheck size={14} className="text-red-600 shrink-0" />}

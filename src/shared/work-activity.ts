@@ -51,6 +51,7 @@ const EDIT_TOOLS = new Set([
   'create_download',
   'create_file',
   'delete_file',
+  'delete_files',
   'edit_file',
   'sandbox_edit',
   'sandbox_write',

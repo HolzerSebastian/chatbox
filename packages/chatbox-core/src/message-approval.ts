@@ -22,6 +22,15 @@ export type PendingApprovalToolCall = {
   pauseReason: ApprovalPauseReason
 }
 
+/** Built-in policy is authoritative even for older, edited or imported paused calls. */
+const ONCE_ONLY_TOOLS: ReadonlySet<string> = new Set(['delete_files'])
+
+export function canRememberToolApproval(toolName: string, pauseReason?: MessageToolCallPart['pauseReason']): boolean {
+  return (
+    !ONCE_ONLY_TOOLS.has(toolName) && !(isApprovalPauseReason(pauseReason) && pauseReason.approvalPolicy === 'once')
+  )
+}
+
 export function isApprovalPauseReason(
   pauseReason: MessageToolCallPart['pauseReason']
 ): pauseReason is ApprovalPauseReason {

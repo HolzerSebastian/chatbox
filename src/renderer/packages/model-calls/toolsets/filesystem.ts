@@ -22,6 +22,7 @@ import { trackAgentModeFullAccessBypass } from '@/analytics/agent-mode'
 import { getLogger } from '@/lib/utils'
 import { requestFileMutationApproval } from '@/packages/user-exec-approval'
 import platform from '@/platform'
+import { buildDeleteFilesTool } from './delete-files'
 import { buildEditStats, buildWriteStats } from './file-mutation-stats'
 import { asRecord, contentOrErrorText, numberField, stringField, toTextModelOutput } from './model-output'
 import { remapPhantomHomePathForProvider } from './sandbox-paths'
@@ -36,6 +37,7 @@ interface FilesystemContext {
   // these are routed through the sandbox and written without approval, like /tmp.
   userWorkingDirectories?: string[]
   fullAccess?: boolean
+  userRequest?: string
 }
 
 interface EditOperation {
@@ -679,12 +681,14 @@ export function buildFilesystemTools(context: FilesystemContext): { tools: ToolS
     toModelOutput: toTextModelOutput(formatEditFileOutput),
   }
 
+  const deleteFiles = buildDeleteFilesTool(context)
   return {
     tools: {
       list_files,
       search_files,
       write_file,
       edit_file,
+      ...(deleteFiles ? { delete_files: deleteFiles } : {}),
     },
     description: `
 ## Filesystem
@@ -694,7 +698,12 @@ ${
     ? '- Relative paths resolve in the session sandbox working directory and can be written or edited without confirmation. Prefer them; phantom home paths such as /home/user or /root do not exist.'
     : '- No session sandbox is available, so these file tools reject relative paths. Use absolute paths.'
 }
-- Absolute paths access the user's real filesystem. Read, list, or search them only when the user provided or clearly requested the path, or another tool returned it, such as a file the browser downloaded. Writing or editing them requires user approval unless the path is inside a bound working directory or Full Access is enabled. Do not attempt destructive operations; file deletion is not available.
+- Absolute paths access the user's real filesystem. Read, list, or search them only when the user provided or clearly requested the path, or another tool returned it, such as a file the browser downloaded. Writing or editing them requires user approval unless the path is inside a bound working directory or Full Access is enabled.
+${
+  deleteFiles
+    ? '- Delete files or folders ONLY when the user explicitly requested those specific targets. Use delete_files and quote that request; every deletion requires a fresh Allow Once approval, including in Full Access and bound working directories. Never infer deletion permission from cleanup, repair or other general tasks. Never delete through run_command, user_exec, code_execution, scripts or other tools.'
+    : '- File deletion is not available in this session. Do not delete files through commands, scripts or other tools.'
+}
 - Keep tool results small. For large generated outputs, write a file and return a path plus a short summary.${
       hasSandbox
         ? '\n- Writing a file does not deliver it. Call create_download, and never present sandbox paths (sandbox:, /mnt/data/, or raw file paths) as links in your reply.'

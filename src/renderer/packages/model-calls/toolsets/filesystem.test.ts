@@ -65,6 +65,7 @@ vi.mock('./file-mutation-stats', async (importOriginal) => {
   }
 })
 
+import platform from '@/platform'
 import { buildFilesystemTools, SANDBOX_EDIT_RESULT_PREFIX } from './filesystem'
 
 const exec = vi.fn(
@@ -859,11 +860,27 @@ test('reserved virtual paths cannot be listed or searched on disk', async () => 
 })
 
 describe('filesystem instructions', () => {
+  test('registers deletion only with a native capability and describes mandatory per-call approval', () => {
+    platform.fsPrepareDeletion = vi.fn()
+    platform.fsDelete = vi.fn()
+    try {
+      const result = buildFilesystemTools({ sessionId: 'chat', userRequest: 'Delete file.txt.' })
+      expect(result.tools.delete_files).toBeDefined()
+      expect(result.description).toContain('ONLY when the user explicitly requested those specific targets')
+      expect(result.description).toContain('every deletion requires a fresh Allow Once approval')
+      expect(result.description).toContain('Never delete through run_command')
+      expect(result.description).not.toContain('Do not attempt destructive operations')
+      expect(buildFilesystemTools({}).tools.delete_files).toBeUndefined()
+    } finally {
+      delete platform.fsPrepareDeletion
+      delete platform.fsDelete
+    }
+  })
   test('with a sandbox, relative paths and create_download delivery are described', () => {
     const { description } = buildFilesystemTools({ sessionId: 'session-id', provider })
     expect(description).toContain('Relative paths resolve in the session sandbox working directory')
     expect(description).toContain('Call create_download')
-    expect(description).toContain('Do not attempt destructive operations')
+    expect(description).toContain('File deletion is not available in this session')
   })
 
   test('without a sandbox, relative paths are described as unavailable and create_download is omitted', async () => {
@@ -871,7 +888,7 @@ describe('filesystem instructions', () => {
     expect(result.description).toContain('No session sandbox is available, so these file tools reject relative paths')
     expect(result.description).not.toContain('Relative paths resolve in the session sandbox')
     expect(result.description).not.toContain('create_download')
-    expect(result.description).toContain('Do not attempt destructive operations')
+    expect(result.description).toContain('File deletion is not available in this session')
     await expect(execute(result.tools.write_file, { file_path: 'notes.txt', content: 'x' })).resolves.toMatchObject({
       error: 'Relative paths require an active session sandbox',
     })

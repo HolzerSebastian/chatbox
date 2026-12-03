@@ -575,7 +575,11 @@ When you create a Git commit that includes code changes, append this exact trail
 
   if (includeAgentTools) {
     const filesystemToolSet = buildFilesystemTools({
-      sessionId: codeExecution?.sessionId,
+      sessionId: options.sessionId ?? commandExecution?.sessionId ?? codeExecution?.sessionId,
+      userRequest: options.messages
+        .filter((message) => message.role === 'user')
+        .map((message) => getMessageText(message, true, false))
+        .at(-1),
       provider: codeExecution?.provider,
       userWorkingDirectories: options.sessionSettings?.workingDirectories?.filter((dir) => dir.trim().length > 0),
       fullAccess: commandApprovalMode === 'full_access',

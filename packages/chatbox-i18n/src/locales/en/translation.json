@@ -1,4 +1,10 @@
 {
+  "Skip approval prompts for commands and file edits, and run without periodic step confirmations. Deletions still require approval.": "Skip approval prompts for commands and file edits, and run without periodic step confirmations. Deletions still require approval.",
+  "Delete files and folders": "Delete files and folders",
+  "Deletion is permanent. This approval applies only to the items listed below.": "Deletion is permanent. This approval applies only to the items listed below.",
+  "Folder and contents: {{files}} files, {{folders}} subfolders": "Folder and contents: {{files}} files, {{folders}} subfolders",
+  "Symbolic link; its destination is kept": "Symbolic link; its destination is kept",
+  "User request": "User request",
   "Allow Once": "Allow Once",
   "Allow Always": "Allow Always",
   "An attachment could not be imported.": "An attachment could not be imported.",

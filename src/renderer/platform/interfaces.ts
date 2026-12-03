@@ -1,3 +1,4 @@
+import type { FileDeletionPreview, FileDeletionRequest, FileDeletionResult } from '@shared/file-deletion'
 import type { FileEditRequest, FileEditResult } from '@shared/file-edits'
 /** biome-ignore-all lint/suspicious/noExplicitAny: <any> */
 
@@ -174,6 +175,8 @@ export interface Platform extends Storage {
   fsReadImage?(params: { filePath: string }): Promise<{ success: boolean; bytes?: ArrayBuffer; error?: string }>
   fsWrite?(params: { filePath: string; content: string }): Promise<{ success: boolean; error?: string }>
   fsEdit?(params: FileEditRequest): Promise<FileEditResult>
+  fsPrepareDeletion?(params: FileDeletionRequest): Promise<FileDeletionPreview>
+  fsDelete?(params: FileDeletionRequest & { approvalToken: string }): Promise<FileDeletionResult>
 
   // Parse file using MinerU service (Desktop only)
   parseFileWithMineru?(

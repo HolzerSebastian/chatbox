@@ -241,6 +241,7 @@ const toolIconMap: Record<string, React.ElementType> = {
   create_file: IconFile,
   edit_file: IconEdit,
   delete_file: IconFileMinus,
+  delete_files: IconFileMinus,
   write_file: IconWriting,
   search_files: IconFileSearch,
   list_files: IconFileSearch,
@@ -1363,7 +1364,9 @@ const PausedToolCallDetails: FC<{ part: MessageToolCallPart }> = ({ part }) => {
         : pauseReason?.type === 'file_mutation_approval'
           ? fileMutationSummary
           : pauseReason?.type === 'app_action_approval'
-            ? pauseReason.preview
+            ? pauseReason.details?.type === 'file_deletion'
+              ? `${pauseReason.preview}\n\n${pauseReason.details.targets.map((target) => target.path).join('\n')}`
+              : pauseReason.preview
             : stringifyToolPayload(part.args)
   return (
     <Stack data-tool-call-id={part.toolCallId} gap="xs">

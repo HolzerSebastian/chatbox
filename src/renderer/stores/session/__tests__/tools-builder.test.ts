@@ -203,7 +203,7 @@ vi.mock('@/packages/model-calls/toolsets/file', () => ({
 }))
 
 vi.mock('@/packages/model-calls/toolsets/filesystem', () => ({
-  buildFilesystemTools: () => ({
+  buildFilesystemTools: vi.fn(() => ({
     description: 'filesystem toolset',
     tools: {
       list_files: { execute: async () => ({}) },
@@ -211,7 +211,7 @@ vi.mock('@/packages/model-calls/toolsets/filesystem', () => ({
       write_file: { execute: async () => ({}) },
       edit_file: { execute: async () => ({}) },
     },
-  }),
+  })),
 }))
 
 vi.mock('@/packages/model-calls/toolsets/knowledge-base', () => ({
@@ -231,6 +231,7 @@ import type { SandboxProvider } from '@shared/sandbox-provider'
 import type { Message } from '@shared/types'
 import type { MemoryToolContext } from '@shared/types/agent-persona'
 import type { ToolSet } from 'ai'
+import { buildFilesystemTools } from '@/packages/model-calls/toolsets/filesystem'
 import { rendererMemoryService } from '@/stores/agentPersonaStore'
 import { type BuildToolsOptions, buildToolsForSession } from '../tools-builder'
 
@@ -336,6 +337,21 @@ beforeEach(async () => {
 // ── Tests ──────────────────────────────────────────────────────────────────
 
 describe('buildToolsForSession', () => {
+  test('provides deletion tools with the chat identity and latest real user request', async () => {
+    await buildToolsForSession(createMockModel(), {
+      sessionId: 'chat-deletion',
+      webBrowsing: false,
+      agentMode: 'on',
+      messages: [
+        { id: 'old', role: 'user', contentParts: [{ type: 'text', text: 'Old request.' }] },
+        { id: 'model', role: 'assistant', contentParts: [{ type: 'text', text: 'Delete another file.' }] },
+        { id: 'latest', role: 'user', contentParts: [{ type: 'text', text: 'Delete test.txt.' }] },
+      ],
+    })
+    expect(buildFilesystemTools).toHaveBeenLastCalledWith(
+      expect.objectContaining({ sessionId: 'chat-deletion', userRequest: 'Delete test.txt.' })
+    )
+  })
   test('agentMode="off" — no skills tools, no sandbox tools in result', async () => {
     const model = createMockModel()
     const options: BuildToolsOptions = {

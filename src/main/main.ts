@@ -44,6 +44,7 @@ import path from 'path'
 import * as sourceMapSupport from 'source-map-support'
 import type { ShortcutSetting } from 'src/shared/types'
 import { applyDevLaunchHashToUrl, buildDevLaunchHash, parseDevLaunchOptions } from '../shared/dev-launch'
+import type { FileDeletionRequest } from '../shared/file-deletion'
 import type { FileEditRequest } from '../shared/file-edits'
 import { KNOWN_LOCAL_PARSER_ERROR_CODES } from '../shared/file-parse-errors'
 import { startChatboxAPIOriginProbing } from '../shared/request/chatboxai_pool'
@@ -57,6 +58,7 @@ import { formatTooLargeFileRead, readRegularFileBytesBounded } from './bounded-f
 import { registerBuiltInBrowserHandlers } from './built-in-browser'
 import { handleDeepLink } from './deeplinks'
 import { registerDesktopDirectRequestHandlers } from './desktop-direct-request'
+import { FileDeletionService } from './file-deletion'
 import { editTextFile, writeTextFile } from './file-mutations'
 import { parseFile } from './file-parser'
 import { isQuitForInstallRequested } from './installer-command'
@@ -1159,6 +1161,13 @@ ipcMain.handle('fs:write', async (_event, params: { filePath: string; content: s
 })
 
 ipcMain.handle('fs:edit', async (_event, params: FileEditRequest) => editTextFile(params))
+const fileDeletionService = new FileDeletionService()
+ipcMain.handle('fs:prepare-deletion', (event, params: FileDeletionRequest) =>
+  fileDeletionService.prepare(event.sender.id, params)
+)
+ipcMain.handle('fs:delete', (event, params: FileDeletionRequest & { approvalToken: string }) =>
+  fileDeletionService.delete(event.sender.id, params)
+)
 
 ipcMain.handle('parseUrl', async (event, url: string) => {
   // const result = await readability(url, { maxLength: 1000 })

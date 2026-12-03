@@ -9,7 +9,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 
 const rowReads = vi.hoisted(() => ({ message: undefined as Message | undefined }))
 const settings = vi.hoisted(() => ({ licenseKey: 'license-a', language: 'en' }))
-const approvalMode = vi.hoisted(() => ({ value: 'smart' as 'smart' | 'always_ask' }))
+const approvalMode = vi.hoisted(() => ({ value: 'smart' as 'smart' | 'always_ask' | 'full_access' }))
 vi.mock('@/stores/session/session-settings', () => ({
   useSessionSettings: () => ({ sessionSettings: { commandApprovalMode: approvalMode.value } }),
 }))
@@ -599,6 +599,108 @@ describe('PendingActionBar', () => {
     renderBar(makeSession([commandApproval]))
     armBar()
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Allow Always' })))
+    expect(currentGenerationService.continuePausedToolCall).not.toHaveBeenCalled()
+  })
+
+  it.each([true, false])('shows only Deny and Allow Once for a deletion, policy present: %s', (includePolicy) => {
+    const deletion = pausedPart({
+      toolName: 'delete_files',
+      toolCallId: 'delete-a',
+      pauseReason: {
+        type: 'app_action_approval',
+        action: 'files.delete',
+        title: 'Delete files and folders',
+        preview: 'Delete test files.',
+        ...(includePolicy ? { approvalPolicy: 'once' as const } : {}),
+        details: {
+          type: 'file_deletion',
+          approvalToken: 'token',
+          targets: [{ path: 'C:/test/folder', type: 'folder', files: 2, folders: 2, bytes: 10 }],
+        },
+      },
+    })
+    renderBar(makeSession([deletion]))
+    expect(screen.getByRole('button', { name: 'Deny' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Allow Once' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Allow Always' })).toBeNull()
+    expect(screen.getByText('C:/test/folder')).toBeTruthy()
+    armBar()
+    fireEvent.click(screen.getByRole('button', { name: 'Allow Once' }))
+    expect(currentGenerationService.continuePausedToolCall).toHaveBeenCalledWith('session-1', 'msg-1', 'delete-a')
+    expect(rememberToolApproval).not.toHaveBeenCalled()
+  })
+
+  it('shows only one-time approval for a future tool carrying once-only policy', () => {
+    renderBar(
+      makeSession([
+        pausedPart({
+          toolName: 'future_tool',
+          pauseReason: {
+            type: 'app_action_approval',
+            action: 'future',
+            title: 'Future action',
+            preview: '',
+            approvalPolicy: 'once',
+          },
+        }),
+      ])
+    )
+    expect(screen.queryByRole('button', { name: 'Allow Always' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Allow Once' })).toBeTruthy()
+  })
+
+  it('re-arms approval when a deletion gets a refreshed native preview', () => {
+    const deletion = (approvalToken: string) =>
+      pausedPart({
+        toolName: 'delete_files',
+        toolCallId: 'delete-a',
+        pauseReason: {
+          type: 'app_action_approval',
+          action: 'files.delete',
+          title: 'Delete files and folders',
+          preview: 'Delete file.',
+          approvalPolicy: 'once',
+          details: {
+            type: 'file_deletion',
+            approvalToken,
+            targets: [{ path: 'C:/test/file.txt', type: 'file', files: 1, folders: 0, bytes: 1 }],
+          },
+        },
+      })
+    const { rerender } = renderBar(makeSession([deletion('old')]))
+    armBar()
+    fireEvent.click(screen.getByRole('button', { name: 'Allow Once' }))
+    expect(currentGenerationService.continuePausedToolCall).toHaveBeenCalledOnce()
+    rerender(<PendingActionBar session={makeSession([deletion('fresh')])} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Allow Once' }))
+    expect(currentGenerationService.continuePausedToolCall).toHaveBeenCalledOnce()
+    armBar()
+    fireEvent.click(screen.getByRole('button', { name: 'Allow Once' }))
+    expect(currentGenerationService.continuePausedToolCall).toHaveBeenCalledTimes(2)
+  })
+
+  it.each(['smart', 'always_ask', 'full_access'] as const)('requires one-time deletion approval in %s mode', (mode) => {
+    approvalMode.value = mode
+    const deletion = pausedPart({
+      toolName: 'delete_files',
+      toolCallId: 'delete-a',
+      pauseReason: {
+        type: 'app_action_approval',
+        action: 'files.delete',
+        title: 'Delete files and folders',
+        preview: 'Delete file.',
+        approvalPolicy: 'once',
+      },
+    })
+    renderBar(makeSession([deletion]))
+    expect(screen.getByRole('button', { name: 'Deny' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Allow Once' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Allow Always' })).toBeNull()
+    armBar()
+    fireEvent.click(screen.getByRole('button', { name: 'Deny' }))
+    expect(currentGenerationService.stopPausedToolCall).toHaveBeenCalledWith('session-1', 'msg-1', 'delete-a', {
+      denyReason: 'user',
+    })
     expect(currentGenerationService.continuePausedToolCall).not.toHaveBeenCalled()
   })
 

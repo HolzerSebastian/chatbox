@@ -25,6 +25,7 @@ describe('classifyWorkActivity', () => {
     ['user_exec', 'commands'],
     ['write_file', 'edits'],
     ['edit_file', 'edits'],
+    ['delete_files', 'edits'],
     ['web_search', 'webSearch'],
     ['parse_link', 'pages'],
     ['load_skill', 'tools'],

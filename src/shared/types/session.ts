@@ -1,5 +1,6 @@
 import type { JSONValue, ProviderMetadata } from 'ai'
 import { z } from 'zod'
+import { FileDeletionApprovalDetailsSchema } from '../file-deletion'
 import { SessionSettingsSchema } from '../types/settings'
 import { MemoryToolContextSchema, SessionPromptContextSnapshotSchema } from './agent-persona'
 import { ModelProviderEnum } from './provider'
@@ -208,6 +209,7 @@ export const BrowserUploadApprovalDetailsSchema = z.object({
 export const AppActionApprovalDetailsSchema = z.discriminatedUnion('type', [
   ImageGenerationApprovalDetailsSchema,
   BrowserUploadApprovalDetailsSchema,
+  FileDeletionApprovalDetailsSchema,
 ])
 
 /**
@@ -251,6 +253,7 @@ export const MessageToolCallPartSchema = z.object({
       }),
       z.object({
         type: z.literal('user_exec_approval'),
+        approvalPolicy: z.enum(['once', 'rememberable']).optional(),
         command: z.string(),
         explanation: z.string().optional(),
         explanationError: z.boolean().optional(),
@@ -258,6 +261,7 @@ export const MessageToolCallPartSchema = z.object({
       }),
       z.object({
         type: z.literal('command_escalation_approval'),
+        approvalPolicy: z.enum(['once', 'rememberable']).optional(),
         command: z.string(),
         retryOf: z.string(),
         justification: z.string(),
@@ -265,6 +269,7 @@ export const MessageToolCallPartSchema = z.object({
       }),
       z.object({
         type: z.literal('file_mutation_approval'),
+        approvalPolicy: z.enum(['once', 'rememberable']).optional(),
         title: z.string(),
         preview: z.string(),
         /**
@@ -280,6 +285,7 @@ export const MessageToolCallPartSchema = z.object({
       }),
       z.object({
         type: z.literal('app_action_approval'),
+        approvalPolicy: z.enum(['once', 'rememberable']).optional(),
         action: z.string(),
         title: z.string(),
         preview: z.string(),

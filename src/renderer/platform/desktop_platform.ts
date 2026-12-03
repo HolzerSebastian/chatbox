@@ -1,3 +1,4 @@
+import type { FileDeletionPreview, FileDeletionRequest, FileDeletionResult } from '@shared/file-deletion'
 import type { FileEditRequest, FileEditResult } from '@shared/file-edits'
 /** biome-ignore-all lint/suspicious/noExplicitAny: <any> */
 
@@ -22,12 +23,12 @@ import { IndexedDBSessionMetaStorage, type SessionMetaStorage } from '@/storage/
 import { IndexedDBSessionRowStore } from '@/storage/SessionRowStorage'
 import { rememberFileNativePath } from '@/utils/file-native-path'
 import { getOS } from '../packages/navigator'
+import DesktopExporter from './desktop_exporter'
 import { DesktopBuiltInBrowser } from './desktop-built-in-browser'
+import { desktopResourceFiles } from './desktop-resource-files'
 import type { Exporter, Platform, PlatformType } from './interfaces'
 import DesktopKnowledgeBaseController from './knowledge-base/desktop-controller'
 import DesktopSessionAttachmentRagController from './session-attachment-rag/desktop-controller'
-import DesktopExporter from './desktop_exporter'
-import { desktopResourceFiles } from './desktop-resource-files'
 import { parseTextFileLocally } from './web_platform_utils'
 
 const log = getLogger('desktop-platform')
@@ -324,6 +325,14 @@ export default class DesktopPlatform implements Platform {
 
   async fsEdit(params: FileEditRequest): Promise<FileEditResult> {
     return this.ipc.invoke('fs:edit', params)
+  }
+
+  async fsPrepareDeletion(params: FileDeletionRequest): Promise<FileDeletionPreview> {
+    return this.ipc.invoke('fs:prepare-deletion', params)
+  }
+
+  async fsDelete(params: FileDeletionRequest & { approvalToken: string }): Promise<FileDeletionResult> {
+    return this.ipc.invoke('fs:delete', params)
   }
 
   async parseFileWithMineru(

@@ -2,11 +2,13 @@ import {
   APPROVAL_RESPONSE_TIMEOUT_MS,
   type ApprovalDenyReason,
   type ApprovalPauseReason,
+  canRememberToolApproval,
   listPendingPauseInteractions,
   type PendingPauseInteraction,
 } from '@chatbox/core/message-approval'
 import { Box, Button, Checkbox, Group, Loader, Menu, Spoiler, Text, UnstyledButton } from '@mantine/core'
 import { AutomationStateAttr, TestId } from '@shared/automation/testids'
+import type { FileDeletionApprovalDetails } from '@shared/file-deletion'
 import type { ImageGenerationApprovalDetails, Message } from '@shared/types'
 import { resolveCommandApprovalMode } from '@shared/types/command-execution'
 import {
@@ -91,7 +93,17 @@ function isResolveAction(action: PendingAction): boolean {
 
 function getInteractionKey(interaction: PendingPauseInteraction): string {
   const pauseType = interaction.kind === 'approval' ? interaction.pauseReason.type : interaction.kind
-  return JSON.stringify([interaction.messageId, interaction.toolCallId, pauseType])
+  const details =
+    interaction.kind === 'approval' && interaction.pauseReason.type === 'app_action_approval'
+      ? interaction.pauseReason.details
+      : undefined
+  // A refreshed deletion preview is a new decision even when the original call ID is reused.
+  return JSON.stringify([
+    interaction.messageId,
+    interaction.toolCallId,
+    pauseType,
+    ...(details?.type === 'file_deletion' ? [details.approvalToken] : []),
+  ])
 }
 
 function getImageGenerationDetails(pauseReason: ApprovalPauseReason): ImageGenerationApprovalDetails | undefined {
@@ -133,6 +145,43 @@ const MutedText: FC<{ children: string }> = ({ children }) => (
 )
 
 type ExplanationToggle = { expanded: boolean; onExpandedChange: (expanded: boolean) => void }
+
+const FileDeletionApprovalBody: FC<{ details: FileDeletionApprovalDetails; userRequest: string }> = ({
+  details,
+  userRequest,
+}) => {
+  const { t } = useTranslation()
+  return (
+    <>
+      <Text size="xs" c="chatbox-secondary">
+        {t('Deletion is permanent. This approval applies only to the items listed below.')}
+      </Text>
+      <Box
+        style={{ maxHeight: PAYLOAD_MAX_HEIGHT, overflow: 'auto', display: 'flex', flexDirection: 'column', gap: 8 }}
+      >
+        {details.targets.map((target) => (
+          <Box key={target.path}>
+            <Text size="xs" c="chatbox-tertiary">
+              {target.type === 'folder'
+                ? t('Folder and contents: {{files}} files, {{folders}} subfolders', {
+                    files: target.files,
+                    folders: Math.max(0, target.folders - 1),
+                  })
+                : target.type === 'symlink'
+                  ? t('Symbolic link; its destination is kept')
+                  : t('File')}
+            </Text>
+            <PayloadBlock>{target.path}</PayloadBlock>
+          </Box>
+        ))}
+      </Box>
+      <Text size="xs" c="chatbox-tertiary">
+        {t('User request')}
+      </Text>
+      <PayloadBlock mono={false}>{userRequest}</PayloadBlock>
+    </>
+  )
+}
 
 /** Model-written rationale: two lines by default, expandable in place. */
 const ExplanationText: FC<{ children: string } & ExplanationToggle> = ({ children, expanded, onExpandedChange }) => {
@@ -310,6 +359,9 @@ const ApprovalBody: FC<{
   const { t } = useTranslation()
   const imageDetails = getImageGenerationDetails(pauseReason)
   if (imageDetails) return <ImageGenerationApprovalBody details={imageDetails} quota={imageQuota} />
+  if (pauseReason.type === 'app_action_approval' && pauseReason.details?.type === 'file_deletion') {
+    return <FileDeletionApprovalBody details={pauseReason.details} userRequest={pauseReason.preview} />
+  }
 
   switch (pauseReason.type) {
     case 'user_exec_approval':
@@ -478,7 +530,7 @@ const PendingHeading: FC<{
           subtitle = t('Retry with full access') || ''
           break
         default:
-          subtitle = pauseReason.title
+          subtitle = t(pauseReason.title)
           break
       }
     }
@@ -523,10 +575,16 @@ const PendingActionBarContent: FC<PendingActionContentProps> = ({ sessionId, mes
   const { t } = useTranslation()
   const isSmallScreen = useIsSmallScreen()
   const { sessionSettings } = useSessionSettings(sessionId)
-  const canRememberApproval = resolveCommandApprovalMode(sessionSettings) === 'smart'
   const interactions = useMemo(() => listPendingPauseInteractions([message]), [message])
   const interactionKeys = useMemo(() => interactions.map(getInteractionKey), [interactions])
   const current: PendingPauseInteraction | undefined = interactions[0]
+  const currentPart = message.contentParts.find(
+    (part) => part.type === 'tool-call' && part.toolCallId === current?.toolCallId
+  )
+  const canRememberApproval =
+    resolveCommandApprovalMode(sessionSettings) === 'smart' &&
+    currentPart?.type === 'tool-call' &&
+    canRememberToolApproval(currentPart.toolName, currentPart.pauseReason)
   const currentKey = current ? getInteractionKey(current) : undefined
   const licenseKey = useSettingsStore((state) => state.licenseKey ?? '')
   const language = useSettingsStore((state) => state.language)

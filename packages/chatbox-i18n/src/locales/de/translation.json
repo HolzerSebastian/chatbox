@@ -1,4 +1,10 @@
 {
+  "Skip approval prompts for commands and file edits, and run without periodic step confirmations. Deletions still require approval.": "Befehle und Dateibearbeitungen ohne Freigabeabfragen ausführen und regelmäßige Schrittbestätigungen überspringen. Löschungen erfordern weiterhin eine Freigabe.",
+  "Delete files and folders": "Dateien und Ordner löschen",
+  "Deletion is permanent. This approval applies only to the items listed below.": "Die Löschung ist endgültig. Diese Freigabe gilt nur für die unten aufgeführten Elemente.",
+  "Folder and contents: {{files}} files, {{folders}} subfolders": "Ordner mit Inhalt: {{files}} Dateien, {{folders}} Unterordner",
+  "Symbolic link; its destination is kept": "Symbolische Verknüpfung; das Ziel bleibt erhalten",
+  "User request": "Benutzeranfrage",
   "Allow Once": "Einmal erlauben",
   "Allow Always": "Immer erlauben",
   "An attachment could not be imported.": "Ein Anhang konnte nicht importiert werden.",

@@ -16,6 +16,7 @@ vi.mock('@/settings-runtime', () => ({
   },
 }))
 
+import { AppActionApprovalPausedError } from './app-action-approval'
 import { rememberToolApproval, withRememberedApprovals } from './remembered-approvals'
 import {
   CommandEscalationApprovalPausedError,
@@ -44,6 +45,56 @@ beforeEach(() => {
 })
 
 describe('remembered tool approval execution', () => {
+  it('refuses remembered grants for deletion even if an imported pause omits its policy', async () => {
+    const deletion = {
+      ...part,
+      toolName: 'delete_files',
+      pauseReason: {
+        type: 'app_action_approval' as const,
+        action: 'files.delete',
+        title: 'Delete',
+        preview: 'Delete file',
+      },
+    }
+    await expect(rememberToolApproval(deletion, { type: 'global' })).rejects.toThrow('every execution')
+    expect(state.approvalRules).toBeUndefined()
+    state.approvalRules = rememberApproval(
+      undefined,
+      approvalTaskIdentity(deletion.toolName, args, deletion.pauseReason),
+      { type: 'global' }
+    )
+    const error = new AppActionApprovalPausedError(options.toolCallId, 'files.delete', 'Delete', 'Delete file')
+    const execute = vi.fn(() => {
+      throw error
+    })
+    const wrapped = withRememberedApprovals({ delete_files: { inputSchema: z.unknown(), execute } }, {})
+    await expect(async () => wrapped.delete_files.execute!(args, options)).rejects.toBe(error)
+    expect(execute).toHaveBeenCalledOnce()
+    expect(flush).not.toHaveBeenCalled()
+  })
+
+  it('honors once-only policy for future tools without a built-in name', async () => {
+    const reason = {
+      type: 'app_action_approval' as const,
+      action: 'custom',
+      title: 'Custom',
+      preview: '',
+      approvalPolicy: 'once' as const,
+    }
+    const custom = { ...part, toolName: 'future_tool', pauseReason: reason }
+    await expect(rememberToolApproval(custom, { type: 'global' })).rejects.toThrow('every execution')
+    state.approvalRules = rememberApproval(undefined, approvalTaskIdentity(custom.toolName, args, reason), {
+      type: 'global',
+    })
+    const error = new AppActionApprovalPausedError(options.toolCallId, 'custom', 'Custom', '', undefined, 'once')
+    const execute = vi.fn(() => {
+      throw error
+    })
+    const wrapped = withRememberedApprovals({ future_tool: { inputSchema: z.unknown(), execute } }, {})
+    await expect(wrapped.future_tool.execute!(args, options)).rejects.toBe(error)
+    expect(execute).toHaveBeenCalledOnce()
+    expect(flush).not.toHaveBeenCalled()
+  })
   it('persists a grant before running and deduplicates repeated decisions', async () => {
     await rememberToolApproval(part, { type: 'global' })
     await rememberToolApproval(part, { type: 'global' })

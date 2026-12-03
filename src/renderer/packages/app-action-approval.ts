@@ -12,7 +12,8 @@ export class AppActionApprovalPausedError extends Error {
     readonly action: string,
     readonly title: string,
     readonly preview: string,
-    readonly details?: AppActionApprovalDetails
+    readonly details?: AppActionApprovalDetails,
+    readonly approvalPolicy?: 'once' | 'rememberable'
   ) {
     super(`User approval required before running Chatbox action: ${action}`)
     this.name = 'AppActionApprovalPausedError'
@@ -24,7 +25,8 @@ export function requestAppActionApproval(
   action: string,
   title: string,
   preview: string,
-  details?: AppActionApprovalDetails
+  details?: AppActionApprovalDetails,
+  approvalPolicy?: 'once' | 'rememberable'
 ): Promise<boolean> {
-  throw new AppActionApprovalPausedError(toolCallId, action, title, preview, details)
+  throw new AppActionApprovalPausedError(toolCallId, action, title, preview, details, approvalPolicy)
 }

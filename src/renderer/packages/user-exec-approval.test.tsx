@@ -7,6 +7,14 @@ import {
 } from './user-exec-approval'
 
 describe('persistent user approval pauses', () => {
+  it('once-only policy never auto-approves even a whitelisted command', async () => {
+    await expect(
+      requestUserExecApproval('once', 'pwd', undefined, undefined, '/project', 'once')
+    ).rejects.toMatchObject({ name: 'UserExecApprovalPausedError', approvalPolicy: 'once', workdir: '/project' })
+    expect(() => requestFileMutationApproval('once-edit', 'Edit', '', undefined, undefined, 'once')).toThrow(
+      FileMutationApprovalPausedError
+    )
+  })
   it('auto-approves read-only commands without pausing', async () => {
     await expect(requestUserExecApproval('tool-a', 'pwd')).resolves.toBe('whitelist')
   })

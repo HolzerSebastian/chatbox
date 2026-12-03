@@ -6,13 +6,15 @@ import {
   rememberApproval,
 } from '@chatbox/core/domain/settings'
 import { createPausedToolCallExecutionContext, getToolCallPause } from '@chatbox/core/generation'
-import { isApprovalPauseReason } from '@chatbox/core/message-approval'
+import { canRememberToolApproval, isApprovalPauseReason } from '@chatbox/core/message-approval'
 import type { MessageToolCallPart } from '@shared/types'
 import type { ToolSet } from 'ai'
 import { settingsService } from '@/settings-runtime'
 
 export async function rememberToolApproval(part: MessageToolCallPart, scope: ApprovalScope): Promise<void> {
   if (!isApprovalPauseReason(part.pauseReason)) throw new Error('This tool call is not waiting for approval')
+  if (!canRememberToolApproval(part.toolName, part.pauseReason))
+    throw new Error('This tool requires approval for every execution')
   const task = approvalTaskIdentity(part.toolName, part.args, part.pauseReason)
   const previous = settingsService.getSettings().approvalRules
   const next = rememberApproval(previous, task, scope)
@@ -45,7 +47,7 @@ export function withRememberedApprovals(tools: ToolSet, context: ApprovalRuleCon
   return Object.fromEntries(
     Object.entries(tools).map(([toolName, tool]) => {
       const execute = tool.execute
-      if (!execute) return [toolName, tool]
+      if (!execute || !canRememberToolApproval(toolName)) return [toolName, tool]
       return [
         toolName,
         {
@@ -58,6 +60,7 @@ export function withRememberedApprovals(tools: ToolSet, context: ApprovalRuleCon
               if (!pause || pause.toolCallId !== options.toolCallId || !isApprovalPauseReason(pause.pauseReason))
                 throw error
               const task = approvalTaskIdentity(toolName, args, pause.pauseReason)
+              if (!canRememberToolApproval(toolName, pause.pauseReason)) throw error
               if (!hasRememberedApproval(settingsService.getSettings().approvalRules, task, context)) throw error
               await settingsService.flushPersistence()
               options.abortSignal?.throwIfAborted()

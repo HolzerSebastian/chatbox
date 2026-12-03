@@ -24,7 +24,8 @@ export class UserExecApprovalPausedError extends Error {
     readonly command: string,
     readonly explanation?: string,
     readonly explanationError?: boolean,
-    readonly workdir?: string
+    readonly workdir?: string,
+    readonly approvalPolicy?: 'once' | 'rememberable'
   ) {
     super(`User approval required before executing command: ${command}`)
     this.name = 'UserExecApprovalPausedError'
@@ -39,7 +40,8 @@ export class CommandEscalationApprovalPausedError extends Error {
     readonly command: string,
     readonly retryOf: string,
     readonly justification: string,
-    readonly workdir: string
+    readonly workdir: string,
+    readonly approvalPolicy?: 'once' | 'rememberable'
   ) {
     super(`User approval required before retrying command with full access: ${command}`)
     this.name = 'CommandEscalationApprovalPausedError'
@@ -54,7 +56,8 @@ export class FileMutationApprovalPausedError extends Error {
     readonly title: string,
     readonly preview: string,
     readonly stats?: FileMutationApprovalStats,
-    readonly editPreview?: { version: string; diffTruncated?: boolean }
+    readonly editPreview?: { version: string; diffTruncated?: boolean },
+    readonly approvalPolicy?: 'once' | 'rememberable'
   ) {
     super(`User approval required before mutating file: ${title}`)
     this.name = 'FileMutationApprovalPausedError'
@@ -90,8 +93,13 @@ export async function requestUserExecApproval(
   command: string,
   explanationCtx?: ExplanationContext,
   signal?: AbortSignal,
-  workdir?: string
+  workdir?: string,
+  approvalPolicy?: 'once' | 'rememberable'
 ): Promise<UserExecApprovalSource> {
+  if (approvalPolicy === 'once') {
+    throwIfAborted(signal)
+    throw new UserExecApprovalPausedError(toolCallId, command, undefined, undefined, workdir, 'once')
+  }
   // Auto-approve safe read-only commands (no caching needed — idempotent)
   if (isCommandAutoApprovable(command)) {
     return 'whitelist'
@@ -117,7 +125,8 @@ export function requestFileMutationApproval(
   title: string,
   preview: string,
   stats?: FileMutationApprovalStats,
-  editPreview?: { version: string; diffTruncated?: boolean }
+  editPreview?: { version: string; diffTruncated?: boolean },
+  approvalPolicy?: 'once' | 'rememberable'
 ): Promise<boolean> {
-  throw new FileMutationApprovalPausedError(toolCallId, title, preview, stats, editPreview)
+  throw new FileMutationApprovalPausedError(toolCallId, title, preview, stats, editPreview, approvalPolicy)
 }

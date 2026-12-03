@@ -41,6 +41,23 @@ function message(parts: Message['contentParts']): Message {
 }
 
 describe('generation flow', () => {
+  it.each([
+    { name: 'UserExecApprovalPausedError', toolCallId: 'call', command: 'cmd' },
+    {
+      name: 'CommandEscalationApprovalPausedError',
+      toolCallId: 'call',
+      command: 'cmd',
+      retryOf: 'retry',
+      justification: 'Host access',
+      workdir: '/project',
+    },
+    { name: 'FileMutationApprovalPausedError', toolCallId: 'call', title: 'Change', preview: '' },
+    { name: 'AppActionApprovalPausedError', toolCallId: 'call', action: 'custom', title: 'Change', preview: '' },
+  ])('preserves once-only policy for $name', (error) => {
+    expect(getToolCallPause({ ...error, approvalPolicy: 'once' })?.pauseReason).toMatchObject({
+      approvalPolicy: 'once',
+    })
+  })
   it('persists file preview versions and only forwards the approved call binding', () => {
     const pause = getToolCallPause({
       name: 'FileMutationApprovalPausedError',

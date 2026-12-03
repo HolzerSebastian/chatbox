@@ -141,6 +141,7 @@ interface AppActionPauseError {
   title: string
   preview: string
   details?: AppActionApprovalDetails
+  approvalPolicy?: 'once' | 'rememberable'
 }
 
 function isRecordWithName(error: unknown, name: string): error is Record<string, unknown> & { name: string } {
@@ -182,6 +183,18 @@ function isAppActionApprovalPausedError(error: unknown): error is AppActionPause
   )
 }
 
+function approvalPolicyFields(error: unknown): { approvalPolicy?: 'once' | 'rememberable' } {
+  if (
+    error &&
+    typeof error === 'object' &&
+    'approvalPolicy' in error &&
+    (error.approvalPolicy === 'once' || error.approvalPolicy === 'rememberable')
+  ) {
+    return { approvalPolicy: error.approvalPolicy }
+  }
+  return {}
+}
+
 export function getToolCallPause(error: unknown): {
   toolCallId: string
   pauseReason: MessageToolCallPart['pauseReason']
@@ -197,6 +210,7 @@ export function getToolCallPause(error: unknown): {
       toolCallId: error.toolCallId,
       pauseReason: {
         type: 'user_exec_approval',
+        ...approvalPolicyFields(error),
         command: error.command,
         explanation: typeof error.explanation === 'string' ? error.explanation : undefined,
         explanationError: typeof error.explanationError === 'boolean' ? error.explanationError : undefined,
@@ -209,6 +223,7 @@ export function getToolCallPause(error: unknown): {
       toolCallId: error.toolCallId,
       pauseReason: {
         type: 'command_escalation_approval',
+        ...approvalPolicyFields(error),
         command: error.command,
         retryOf: error.retryOf,
         justification: error.justification,
@@ -221,6 +236,7 @@ export function getToolCallPause(error: unknown): {
       toolCallId: error.toolCallId,
       pauseReason: {
         type: 'file_mutation_approval',
+        ...approvalPolicyFields(error),
         title: error.title,
         preview: error.preview,
         stats: toFileMutationStats(error.stats),
@@ -244,6 +260,7 @@ export function getToolCallPause(error: unknown): {
         title: error.title,
         preview: error.preview,
         details: error.details,
+        ...approvalPolicyFields(error),
       },
     }
   }
