@@ -39,6 +39,7 @@ import {
 } from '@/packages/model-calls/toolsets/view-image'
 import { parseLinkTool, webSearchTool } from '@/packages/model-calls/toolsets/web-search'
 import { buildWorkspaceInstructions } from '@/packages/model-calls/workspace-instructions'
+import { withRememberedApprovals } from '@/packages/remembered-approvals'
 import { skillsController, subscribeSkillsChanged } from '@/packages/skills/controller'
 import {
   type ExplanationContext,
@@ -75,6 +76,8 @@ export function resetSkillsCache(): void {
 subscribeSkillsChanged(resetSkillsCache)
 
 export interface BuildToolsOptions {
+  /** Stable host project identity for future project-scoped approval controls. */
+  projectId?: string
   sessionId?: string
   webBrowsing: boolean
   knowledgeBase?: Pick<KnowledgeBase, 'id' | 'name'>
@@ -653,6 +656,12 @@ When you create a Git commit that includes code changes, append this exact trail
     instructions = buildToolUseCommunicationInstruction() + instructions
   }
 
+  if (includeAgentTools && commandApprovalMode === 'smart') {
+    tools = withRememberedApprovals(tools, {
+      sessionId: options.sessionId ?? commandExecution?.sessionId ?? codeExecution?.sessionId,
+      projectId: options.projectId,
+    })
+  }
   return { tools, instructions, ...(prepareStepMessages ? { prepareStepMessages } : {}) }
 }
 
@@ -866,7 +875,8 @@ function buildUserExecTool(options: BuildToolsOptions): ToolSet[string] {
             toolOptions.toolCallId,
             execInput.command,
             explanationCtx,
-            toolOptions.abortSignal
+            toolOptions.abortSignal,
+            userExecWorkingDirectory
           )
         }
 

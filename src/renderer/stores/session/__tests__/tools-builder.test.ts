@@ -163,6 +163,9 @@ vi.mock('@/stores/settingsStore', () => ({
     },
   },
 }))
+vi.mock('@/settings-runtime', () => ({
+  settingsService: { getSettings: () => getSettingsMock(), flushPersistence: vi.fn().mockResolvedValue(undefined) },
+}))
 
 vi.mock('@/packages/remote', () => ({
   getLicenseDetailRealtime: vi.fn(),
@@ -221,6 +224,7 @@ vi.mock('@/packages/model-calls/toolsets/session-attachment-rag', () => ({
   getToolSet: getSessionAttachmentRagToolSetMock,
 }))
 
+import { approvalTaskIdentity, rememberApproval } from '@chatbox/core/domain/settings'
 import { buildContext } from '@shared/context'
 import type { ModelInterface } from '@shared/models/types'
 import type { SandboxProvider } from '@shared/sandbox-provider'
@@ -1144,6 +1148,46 @@ describe('buildToolsForSession', () => {
     expect(trackAgentModeFullAccessBypassMock).toHaveBeenCalledWith({ tool: 'user_exec' })
   })
 
+  test('reuses a remembered legacy command only in the approved working directory', async () => {
+    const command = 'Remove-Item file.txt'
+    const pause = { type: 'user_exec_approval' as const, command, workdir: 'C:/project' }
+    const approvalRules = rememberApproval(undefined, approvalTaskIdentity('user_exec', { command }, pause), {
+      type: 'global',
+    })
+    getSettingsMock.mockReturnValue({ approvalRules, skills: { enabledSkillNames: ['test-skill'] } })
+    requestUserExecApprovalMock.mockImplementation((toolCallId, command, _ctx, _signal, workdir) => {
+      const error = Object.assign(new Error('Approval required'), {
+        name: 'UserExecApprovalPausedError',
+        toolCallId,
+        command,
+        workdir,
+      })
+      throw error
+    })
+    const build = (workingDirectory: string) =>
+      buildToolsForSession(createMockModel(), {
+        sessionId: 'session-1',
+        webBrowsing: false,
+        messages: [],
+        agentMode: 'on',
+        sessionSettings: { workingDirectories: [workingDirectory] },
+      })
+    const tools = (await build('C:/project')).tools
+    await expect(
+      tools.user_exec.execute!({ command }, { toolCallId: 'remembered-call', messages: [], context: undefined })
+    ).resolves.toMatchObject({ success: true })
+    expect(userExecMock).toHaveBeenCalledOnce()
+    expect(userExecMock).toHaveBeenCalledWith(
+      command,
+      expect.objectContaining({ cwd: 'C:/project', approvalSource: 'user' })
+    )
+    const other = (await build('C:/other')).tools
+    await expect(
+      other.user_exec.execute!({ command }, { toolCallId: 'other-call', messages: [], context: undefined })
+    ).rejects.toMatchObject({ name: 'UserExecApprovalPausedError' })
+    expect(userExecMock).toHaveBeenCalledOnce()
+  })
+
   test('agentFullAccess=false requests user_exec approval', async () => {
     const model = createMockModel()
     const result = await buildToolsForSession(model, {
@@ -1164,6 +1208,7 @@ describe('buildToolsForSession', () => {
       'tool-call-2',
       'touch /tmp/needs-approval',
       expect.any(Object),
+      undefined,
       undefined
     )
     expect(userExecMock).toHaveBeenCalledWith('touch /tmp/needs-approval', {

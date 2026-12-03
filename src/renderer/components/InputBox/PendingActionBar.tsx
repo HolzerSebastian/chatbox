@@ -8,6 +8,7 @@ import {
 import { Box, Button, Checkbox, Group, Loader, Menu, Spoiler, Text, UnstyledButton } from '@mantine/core'
 import { AutomationStateAttr, TestId } from '@shared/automation/testids'
 import type { ImageGenerationApprovalDetails, Message } from '@shared/types'
+import { resolveCommandApprovalMode } from '@shared/types/command-execution'
 import {
   IconAlertCircle,
   IconArrowUp,
@@ -34,16 +35,18 @@ import {
 } from '@/packages/chatbox-cli/compute-points'
 import {
   getImagePointsCharge,
+  hasImagePointsConsent,
   type ImagePointsCharge,
   imagePointsChargeNeeded,
-  hasImagePointsConsent,
   refreshImageLicense,
   remainingImageQuota,
   withImagePointsApproval,
 } from '@/packages/image-points-billing'
 import { getFileMutationDisplayStats } from '@/packages/model-calls/toolsets/file-mutation-stats'
+import { rememberToolApproval } from '@/packages/remembered-approvals'
 import { buildChatboxUrl, getChatboxAIModelList } from '@/packages/remote'
 import { pulsePendingActionBar, revealPausedStep, usePendingActionBarPulseToken } from '@/stores/approvalAttentionStore'
+import { useSessionSettings } from '@/stores/session/session-settings'
 import { useSettingsStore } from '@/stores/settingsStore'
 import * as toastActions from '@/stores/toastActions'
 import { FileEditPreview } from './FileEditPreview'
@@ -80,10 +83,10 @@ export const PENDING_ACTION_ARMING_MS = 300
 const APPROVAL_COUNTDOWN_URGENT_MS = 10_000
 const APPROVAL_COUNTDOWN_TICK_MS = 250
 
-type PendingAction = 'approve' | 'deny' | 'continue' | 'stop'
+type PendingAction = 'approve' | 'approve_always' | 'deny' | 'continue' | 'stop'
 
 function isResolveAction(action: PendingAction): boolean {
-  return action === 'approve' || action === 'continue'
+  return action === 'approve' || action === 'approve_always' || action === 'continue'
 }
 
 function getInteractionKey(interaction: PendingPauseInteraction): string {
@@ -519,6 +522,8 @@ type PendingActionContentProps = { sessionId: string; message: Message }
 const PendingActionBarContent: FC<PendingActionContentProps> = ({ sessionId, message }) => {
   const { t } = useTranslation()
   const isSmallScreen = useIsSmallScreen()
+  const { sessionSettings } = useSessionSettings(sessionId)
+  const canRememberApproval = resolveCommandApprovalMode(sessionSettings) === 'smart'
   const interactions = useMemo(() => listPendingPauseInteractions([message]), [message])
   const interactionKeys = useMemo(() => interactions.map(getInteractionKey), [interactions])
   const current: PendingPauseInteraction | undefined = interactions[0]
@@ -663,8 +668,16 @@ const PendingActionBarContent: FC<PendingActionContentProps> = ({ sessionId, mes
     setActing({ interactionKey, action })
     const imageDetails =
       interaction.kind === 'approval' ? getImageGenerationDetails(interaction.pauseReason) : undefined
-    const continueGeneration = () =>
-      currentGenerationService.continuePausedToolCall(sessionId, interaction.messageId, interaction.toolCallId)
+    const continueGeneration = async () => {
+      if (action === 'approve_always') {
+        const part = message.contentParts.find(
+          (part) => part.type === 'tool-call' && part.toolCallId === interaction.toolCallId
+        )
+        if (!part || part.type !== 'tool-call') throw new Error('The pending tool call is no longer available')
+        await rememberToolApproval(part, { type: 'global' })
+      }
+      await currentGenerationService.continuePausedToolCall(sessionId, interaction.messageId, interaction.toolCallId)
+    }
     const request = isResolveAction(action)
       ? imageDetails?.provider === 'chatbox-ai'
         ? withImagePointsApproval(
@@ -729,7 +742,6 @@ const PendingActionBarContent: FC<PendingActionContentProps> = ({ sessionId, mes
     pulsePendingActionBar()
   }
 
-  const isImageApproval = current.kind === 'approval' && getImageGenerationDetails(current.pauseReason) !== undefined
   const workdir = getWorkdir(current)
 
   return (
@@ -819,13 +831,13 @@ const PendingActionBarContent: FC<PendingActionContentProps> = ({ sessionId, mes
         )}
       </Box>
 
-      <Group justify={workdir ? 'space-between' : 'flex-end'} wrap="nowrap" gap="sm">
+      <Group justify={workdir ? 'space-between' : 'flex-end'} wrap="wrap" gap="sm">
         {workdir && (
           <Text size="xs" c="chatbox-tertiary" truncate="end" className="min-w-0 pl-2" title={workdir}>
             {workdir}
           </Text>
         )}
-        <Group gap={6} wrap="nowrap" className="shrink-0">
+        <Group gap={6} wrap="wrap">
           <Button
             data-testid={TestId.toolCall.deny}
             variant="default"
@@ -837,7 +849,7 @@ const PendingActionBarContent: FC<PendingActionContentProps> = ({ sessionId, mes
             disabled={isActing && isResolveAction(acting?.action ?? 'approve')}
             onClick={() => runAction(current, current.kind === 'approval' ? 'deny' : 'stop')}
           >
-            {current.kind === 'approval' ? (isImageApproval ? t('Cancel') : t('Deny')) : t('Stop')}
+            {current.kind === 'approval' ? t('Deny') : t('Stop')}
           </Button>
           {current.kind === 'tool_call_limit' ? (
             <Button.Group>
@@ -903,7 +915,21 @@ const PendingActionBarContent: FC<PendingActionContentProps> = ({ sessionId, mes
               disabled={imageQuotaUnavailable || (isActing && acting?.action !== 'approve')}
               onClick={() => runAction(current, 'approve')}
             >
-              {isImageApproval ? t('Approve and generate') : t('Approve')}
+              {t('Allow Once')}
+            </Button>
+          )}
+          {current.kind === 'approval' && canRememberApproval && (
+            <Button
+              size="compact-sm"
+              h={32}
+              px={12}
+              radius="md"
+              color="chatbox-brand"
+              loading={isActing && acting?.action === 'approve_always'}
+              disabled={imageQuotaUnavailable || (isActing && acting?.action !== 'approve_always')}
+              onClick={() => runAction(current, 'approve_always')}
+            >
+              {t('Allow Always')}
             </Button>
           )}
         </Group>

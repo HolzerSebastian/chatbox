@@ -1,3 +1,4 @@
+export * from './approval-rules'
 export * from './merge-settings'
 export * from './settings-defaults'
 export * from './settings-migrations'

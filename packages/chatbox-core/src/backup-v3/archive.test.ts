@@ -1,24 +1,33 @@
-import { describe, expect, it, vi } from 'vitest'
 import { unzipSync, zipSync } from 'fflate'
+import { describe, expect, it, vi } from 'vitest'
+import { projectSettingsForExport } from '../application/settings/export-projection'
+import { SettingsService } from '../application/settings/SettingsService'
+import { commitBackupSettings } from '../backup-host/settings'
+import {
+  approvalTaskIdentity,
+  createDefaultSettings,
+  hasRememberedApproval,
+  rememberApproval,
+} from '../domain/settings'
 import type { ByteSink, ClosableByteSource } from '../io'
 import { deriveMessageFacts } from '../session/message-facts'
 import { exportBackupV3, exportBackupV3Stream, importBackupV3, readBackupV3Manifest } from './archive'
-import { getBackupImportPartialResult } from './errors'
 import { trackedNodeCodec } from './codec.test-helpers'
+import { getBackupImportPartialResult } from './errors'
 import { backupResourcePath, backupSessionPath } from './layout'
 import { decodeJsonLines, encodeLine, singleChunk } from './streams'
 import type {
   BackupBusinessRecord,
   BackupCodec,
   BackupExportSource,
-  BackupImportTarget,
+  BackupImportContext,
   BackupImportIssueReporter,
   BackupImportSummary,
+  BackupImportTarget,
+  BackupLimits,
   BackupRecord,
   BackupResourceRecord,
   BackupSelection,
-  BackupLimits,
-  BackupImportContext,
   BackupWorkspace,
 } from './types'
 
@@ -213,6 +222,56 @@ function mutate(bytes: Uint8Array, change: (entries: Record<string, Uint8Array>)
 }
 
 describe('V3 row archive', () => {
+  it('exports scoped approval grants without credentials and restores them on a fresh computer', async () => {
+    const task = approvalTaskIdentity(
+      'run_command',
+      { command: 'Remove-Item file.txt' },
+      { type: 'user_exec_approval', command: 'Remove-Item file.txt', workdir: 'C:/project' }
+    )
+    let approvalRules = rememberApproval(undefined, task, { type: 'global' })
+    approvalRules = rememberApproval(approvalRules, 'chat-only-task', { type: 'chat', id: 'chat-a' })
+    approvalRules = rememberApproval(approvalRules, 'project-only-task', { type: 'project', id: 'project-a' })
+    const exported = projectSettingsForExport({ ...createDefaultSettings(), approvalRules }, false)
+    const { bytes } = await archive([{ type: 'global', category: 'settings', id: 'settings', value: exported }], {
+      selection: { sessions: false, settings: true, copilots: false, credentials: false },
+    })
+    expect(JSON.parse(decoder.decode(unzipSync(bytes)['settings.json'])).approvalRules).toEqual(approvalRules)
+    const target = new Target()
+    await importBackupV3({ source: source(bytes), workspace: new Workspace(), target })
+    const record = target.records.find((row) => row.type === 'global' && row.category === 'settings')
+    if (!record || record.type !== 'global') throw new Error('Missing imported settings')
+    let stored: unknown = null
+    const settings = new SettingsService(
+      {
+        read: async () => stored,
+        write: async (value) => {
+          stored = value
+        },
+        remove: async () => {
+          stored = null
+        },
+      },
+      { isDesktopLike: true }
+    )
+    await commitBackupSettings(record.value, {
+      settings,
+      write: async (value) => {
+        stored = value
+      },
+      isDesktopLike: true,
+    })
+    const fresh = new SettingsService(
+      { read: async () => stored, write: async () => {}, remove: async () => {} },
+      { isDesktopLike: true }
+    )
+    const restored = (await fresh.hydrate()).approvalRules
+    expect(restored).toEqual(approvalRules)
+    expect(hasRememberedApproval(restored, task, { sessionId: 'new-chat' })).toBe(true)
+    expect(hasRememberedApproval(restored, 'chat-only-task', { sessionId: 'chat-a' })).toBe(true)
+    expect(hasRememberedApproval(restored, 'chat-only-task', { sessionId: 'chat-b' })).toBe(false)
+    expect(hasRememberedApproval(restored, 'project-only-task', { projectId: 'project-a' })).toBe(true)
+    expect(hasRememberedApproval(restored, 'project-only-task', { projectId: 'project-b' })).toBe(false)
+  })
   it('uses only existing MIME metadata for portable attachment extensions', () => {
     expect(backupResourcePath(3, 'IMAGE/JPEG; charset=binary')).toBe('resources/000003.jpg')
     expect(backupResourcePath(3, 'application/pdf')).toBe('resources/000003.pdf')

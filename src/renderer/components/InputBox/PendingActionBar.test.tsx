@@ -9,6 +9,11 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 
 const rowReads = vi.hoisted(() => ({ message: undefined as Message | undefined }))
 const settings = vi.hoisted(() => ({ licenseKey: 'license-a', language: 'en' }))
+const approvalMode = vi.hoisted(() => ({ value: 'smart' as 'smart' | 'always_ask' }))
+vi.mock('@/stores/session/session-settings', () => ({
+  useSessionSettings: () => ({ sessionSettings: { commandApprovalMode: approvalMode.value } }),
+}))
+vi.mock('@/packages/remembered-approvals', () => ({ rememberToolApproval: vi.fn().mockResolvedValue(undefined) }))
 vi.mock('@/stores/settingsStore', () => ({
   useSettingsStore: (selector: (state: typeof settings) => unknown) => selector(settings),
 }))
@@ -77,6 +82,7 @@ vi.mock('@/stores/toastActions', () => ({ add: vi.fn() }))
 import { APPROVAL_RESPONSE_TIMEOUT_MS } from '@chatbox/core/message-approval'
 import { currentGenerationService } from '@/adapters/CurrentGenerationService'
 import { hasImagePointsConsent, refreshImageLicense, withImagePointsApproval } from '@/packages/image-points-billing'
+import { rememberToolApproval } from '@/packages/remembered-approvals'
 import { getChatboxAIModelList } from '@/packages/remote'
 import { pulsePendingActionBar } from '@/stores/approvalAttentionStore'
 import RowPendingActionBar, { PENDING_ACTION_ARMING_MS } from './PendingActionBar'
@@ -245,6 +251,12 @@ describe('PendingActionBar', () => {
 
   beforeEach(() => {
     vi.clearAllMocks()
+    approvalMode.value = 'smart'
+    // These English billing fixtures use comma separators regardless of the host's locale.
+    const formatNumber = Number.prototype.toLocaleString
+    vi.spyOn(Number.prototype, 'toLocaleString').mockImplementation(function (this: number, locales, options) {
+      return formatNumber.call(this, locales ?? 'en-US', options)
+    })
     settings.licenseKey = 'license-a'
     vi.mocked(hasImagePointsConsent).mockResolvedValue(false)
     vi.mocked(refreshImageLicense).mockResolvedValue(realtimeQuota)
@@ -256,6 +268,7 @@ describe('PendingActionBar', () => {
     vi.useFakeTimers({ toFake: ['Date'] })
   })
   afterEach(() => {
+    vi.restoreAllMocks()
     vi.useRealTimers()
     cleanup()
   })
@@ -291,7 +304,7 @@ describe('PendingActionBar', () => {
       expect(withImagePointsApproval).not.toHaveBeenCalled()
       expect(pulsePendingActionBar).not.toHaveBeenCalled()
       armBar()
-      fireEvent.click(screen.getByRole('button', { name: 'Approve and generate' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Allow Once' }))
       expect(withImagePointsApproval).toHaveBeenCalledWith(
         {
           prompt: 'cat',
@@ -327,7 +340,7 @@ describe('PendingActionBar', () => {
       expect(hasImagePointsConsent).toHaveBeenCalledWith('license-a')
       expect(currentGenerationService.continuePausedToolCall).not.toHaveBeenCalled()
       armBar()
-      fireEvent.click(screen.getByRole('button', { name: 'Approve and generate' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Allow Once' }))
       expect(currentGenerationService.continuePausedToolCall).toHaveBeenCalledOnce()
     }
   )
@@ -363,7 +376,7 @@ describe('PendingActionBar', () => {
     expect(screen.queryByRole('checkbox')).toBeNull()
     expect(getChatboxAIModelList).not.toHaveBeenCalled()
     armBar()
-    fireEvent.click(screen.getByRole('button', { name: 'Approve and generate' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Allow Once' }))
     expect(withImagePointsApproval).toHaveBeenCalledWith(
       expect.objectContaining({ imageGenerateNum: 1 }),
       'license-a',
@@ -395,7 +408,7 @@ describe('PendingActionBar', () => {
     renderBar(makeSession([chargedImageApproval]))
     fireEvent.click(await screen.findByRole('checkbox', { name: alwaysAllowLabel }))
     armBar()
-    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Deny' }))
     expect(withImagePointsApproval).not.toHaveBeenCalled()
     expect(currentGenerationService.continuePausedToolCall).not.toHaveBeenCalled()
     expect(currentGenerationService.stopPausedToolCall).toHaveBeenCalledWith('session-1', 'msg-1', 'tc-image', {
@@ -534,13 +547,16 @@ describe('PendingActionBar', () => {
     await waitFor(() => expect(refreshImageLicense).toHaveBeenCalledTimes(4))
   })
 
-  it('shows a command approval and routes Approve/Deny to the generation service', () => {
+  it('offers Deny, Allow Once and Allow Always, and does not remember one-time approval', () => {
     renderBar(makeSession([commandApproval]))
-
+    expect(screen.getByRole('button', { name: 'Deny' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Allow Once' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Allow Always' })).toBeTruthy()
     expect(screen.getByText('rm -rf build')).toBeTruthy()
     armBar()
     fireEvent.click(screen.getByTestId(TestId.toolCall.approve))
     expect(currentGenerationService.continuePausedToolCall).toHaveBeenCalledWith('session-1', 'msg-1', 'tc-cmd')
+    expect(rememberToolApproval).not.toHaveBeenCalled()
 
     renderBar(makeSession([fileApproval]))
     armBar()
@@ -559,6 +575,37 @@ describe('PendingActionBar', () => {
     armBar()
     fireEvent.click(screen.getByTestId(TestId.toolCall.approve))
     expect(currentGenerationService.continuePausedToolCall).toHaveBeenCalledTimes(1)
+  })
+
+  it('saves Allow Always before resuming the tool call', async () => {
+    let finishSave: (() => void) | undefined
+    vi.mocked(rememberToolApproval).mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          finishSave = resolve
+        })
+    )
+    renderBar(makeSession([commandApproval]))
+    armBar()
+    fireEvent.click(screen.getByRole('button', { name: 'Allow Always' }))
+    expect(rememberToolApproval).toHaveBeenCalledWith(commandApproval, { type: 'global' })
+    expect(currentGenerationService.continuePausedToolCall).not.toHaveBeenCalled()
+    await act(async () => finishSave!())
+    expect(currentGenerationService.continuePausedToolCall).toHaveBeenCalledWith('session-1', 'msg-1', 'tc-cmd')
+  })
+
+  it('keeps the request paused when saving Allow Always fails', async () => {
+    vi.mocked(rememberToolApproval).mockRejectedValueOnce(new Error('Disk full'))
+    renderBar(makeSession([commandApproval]))
+    armBar()
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Allow Always' })))
+    expect(currentGenerationService.continuePausedToolCall).not.toHaveBeenCalled()
+  })
+
+  it('does not offer persistent approval in Always Ask mode', () => {
+    approvalMode.value = 'always_ask'
+    renderBar(makeSession([commandApproval]))
+    expect(screen.queryByRole('button', { name: 'Allow Always' })).toBeNull()
   })
 
   it('re-arms the click guard when the displayed decision changes', () => {

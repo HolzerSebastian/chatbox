@@ -1,4 +1,6 @@
 {
+  "Allow Once": "Einmal erlauben",
+  "Allow Always": "Immer erlauben",
   "An attachment could not be imported.": "Ein Anhang konnte nicht importiert werden.",
   "Attachment unavailable: {{name}}": "Anhang nicht verfügbar: {{name}}",
   "Awesome, everything is ready! Would you like to bring your DeepSeek chats with you?": "Alles ist bereit! Möchtest du deine DeepSeek-Chats übernehmen?",
