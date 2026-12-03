@@ -13,6 +13,7 @@ import { validatedToolSchema } from '@shared/validated-tool-schema'
 import type { ModelMessage, ToolSet } from 'ai'
 import { trackAgentModeFullAccessBypass } from '@/analytics/agent-mode'
 import { languageNameMap } from '@/i18n/locales'
+import { resolveApprovalProjectId } from '@/packages/approval-project'
 import { mcpController } from '@/packages/mcp/controller'
 import { generateCommandExplanation } from '@/packages/model-calls/command-explanation'
 import { buildAgentMemoryTools, buildPausedAgentMemoryTools } from '@/packages/model-calls/toolsets/agent-memory'
@@ -661,9 +662,11 @@ When you create a Git commit that includes code changes, append this exact trail
   }
 
   if (includeAgentTools && commandApprovalMode === 'smart') {
+    const approvalSessionId = options.sessionId ?? commandExecution?.sessionId ?? codeExecution?.sessionId
     tools = withRememberedApprovals(tools, {
-      sessionId: options.sessionId ?? commandExecution?.sessionId ?? codeExecution?.sessionId,
+      sessionId: approvalSessionId,
       projectId: options.projectId,
+      ...(approvalSessionId ? { resolveProjectId: () => resolveApprovalProjectId(approvalSessionId) } : {}),
     })
   }
   return { tools, instructions, ...(prepareStepMessages ? { prepareStepMessages } : {}) }

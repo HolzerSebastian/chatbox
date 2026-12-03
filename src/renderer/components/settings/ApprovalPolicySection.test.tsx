@@ -1,0 +1,109 @@
+// @vitest-environment jsdom
+import { MantineProvider } from '@mantine/core'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+
+const state = vi.hoisted(() => ({ approvalRules: { v: 2, allow: { a: 1, b: 2, c: 3 } } }))
+const mocks = vi.hoisted(() => ({ revoke: vi.fn(), toast: vi.fn(), error: vi.fn() }))
+vi.mock('@/stores/settingsStore', () => ({
+  useSettingsStore: (select: (value: typeof state) => unknown) => select(state),
+}))
+vi.mock('@/packages/remembered-approvals', () => ({ revokePersistentApprovals: mocks.revoke }))
+vi.mock('@/stores/toastActions', () => ({ add: mocks.toast }))
+vi.mock('@/lib/utils', () => ({ getLogger: () => ({ error: mocks.error }) }))
+vi.mock('react-i18next', () => ({
+  useTranslation: () => ({
+    t: (key: string, values?: Record<string, string | number>) =>
+      key.replace(/\{\{(\w+)\}\}/g, (_, name: string) => String(values?.[name] ?? '')),
+  }),
+}))
+
+import { ApprovalPolicySection } from './ApprovalPolicySection'
+
+beforeAll(() => {
+  Object.defineProperty(window, 'matchMedia', {
+    writable: true,
+    value: vi.fn(() => ({
+      matches: false,
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    })),
+  })
+  Object.defineProperty(globalThis, 'ResizeObserver', {
+    writable: true,
+    value: class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  })
+})
+beforeEach(() => {
+  vi.clearAllMocks()
+  mocks.revoke.mockResolvedValue(3)
+  state.approvalRules = { v: 2, allow: { a: 1, b: 2, c: 3 } }
+})
+afterEach(cleanup)
+function show() {
+  return render(
+    <MantineProvider>
+      <ApprovalPolicySection />
+    </MantineProvider>
+  )
+}
+describe('approval policy settings', () => {
+  it('starts with 30 days and uses the edited age', async () => {
+    show()
+    expect((screen.getByLabelText('Days') as HTMLInputElement).value).toBe('30')
+    fireEvent.change(screen.getByLabelText('Days'), { target: { value: '90' } })
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Revoke Approvals Older Than 90 Days' })))
+    expect(mocks.revoke).toHaveBeenCalledWith(90)
+  })
+  it('revokes all scopes and displays the remaining approval count', async () => {
+    mocks.revoke.mockImplementation(async () => {
+      state.approvalRules.allow = {} as typeof state.approvalRules.allow
+      return 3
+    })
+    const view = show()
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Revoke All Persistent Approvals' })))
+    expect(mocks.revoke).toHaveBeenCalledWith(undefined)
+    // The simple settings mock has no subscription; simulate the store's published update.
+    view.rerender(
+      <MantineProvider>
+        <ApprovalPolicySection />
+      </MantineProvider>
+    )
+    expect(screen.getByText('Persistent approvals: 0')).toBeTruthy()
+  })
+  it('blocks empty ages and prevents concurrent button requests', async () => {
+    let finish: (() => void) | undefined
+    mocks.revoke.mockImplementationOnce(
+      () =>
+        new Promise<number>((resolve) => {
+          finish = () => resolve(3)
+        })
+    )
+    show()
+    fireEvent.change(screen.getByLabelText('Days'), { target: { value: '' } })
+    expect(
+      (screen.getByRole('button', { name: 'Revoke Approvals Older Than N Days' }) as HTMLButtonElement).disabled
+    ).toBe(true)
+    fireEvent.click(screen.getByRole('button', { name: 'Revoke All Persistent Approvals' }))
+    expect((screen.getByLabelText('Days') as HTMLInputElement).disabled).toBe(true)
+    fireEvent.click(screen.getByRole('button', { name: 'Revoke All Persistent Approvals' }))
+    expect(mocks.revoke).toHaveBeenCalledOnce()
+    await act(async () => finish!())
+  })
+  it('reports a persistence failure and leaves the controls usable', async () => {
+    mocks.revoke.mockRejectedValueOnce(new Error('Disk full'))
+    show()
+    fireEvent.click(screen.getByRole('button', { name: 'Revoke All Persistent Approvals' }))
+    await waitFor(() => expect(mocks.toast).toHaveBeenCalledWith('Failed to revoke approvals. Please try again.'))
+    expect(mocks.error).toHaveBeenCalled()
+    expect(
+      (screen.getByRole('button', { name: 'Revoke All Persistent Approvals' }) as HTMLButtonElement).disabled
+    ).toBe(false)
+  })
+})

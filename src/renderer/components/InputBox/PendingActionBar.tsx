@@ -1,8 +1,8 @@
 import {
-  APPROVAL_RESPONSE_TIMEOUT_MS,
   type ApprovalDenyReason,
   type ApprovalPauseReason,
   canRememberToolApproval,
+  getApprovalResponseTimeout,
   listPendingPauseInteractions,
   type PendingPauseInteraction,
 } from '@chatbox/core/message-approval'
@@ -31,6 +31,7 @@ import LinkTargetBlank from '@/components/common/Link'
 import { useIsSmallScreen } from '@/hooks/useScreenChange'
 import { GLASS_TINT_CLASS } from '@/lib/glass-surface'
 import { getLogger } from '@/lib/utils'
+import { getApprovalProjectId, resolveApprovalProjectId } from '@/packages/approval-project'
 import {
   formatComputePointsRemainingRatio,
   getComputePointsRemainingRatio,
@@ -85,10 +86,14 @@ export const PENDING_ACTION_ARMING_MS = 300
 const APPROVAL_COUNTDOWN_URGENT_MS = 10_000
 const APPROVAL_COUNTDOWN_TICK_MS = 250
 
-type PendingAction = 'approve' | 'approve_always' | 'deny' | 'continue' | 'stop'
+type PendingAction = 'approve' | 'approve_always' | 'approve_chat' | 'approve_project' | 'deny' | 'continue' | 'stop'
+
+function isPersistentAction(action: PendingAction): boolean {
+  return action === 'approve_always' || action === 'approve_chat' || action === 'approve_project'
+}
 
 function isResolveAction(action: PendingAction): boolean {
-  return action === 'approve' || action === 'approve_always' || action === 'continue'
+  return action === 'approve' || isPersistentAction(action) || action === 'continue'
 }
 
 function getInteractionKey(interaction: PendingPauseInteraction): string {
@@ -423,9 +428,14 @@ type ApprovalCountdown = { remainingMs: number; paused: boolean }
  * Time left before an unanswered approval is denied. Counts only while `running`
  * and restarts at the full timeout whenever `key` (the displayed decision) changes.
  */
-function useApprovalCountdown(key: string | undefined, running: boolean, onExpire: () => void): number {
-  const [state, setState] = useState({ key, remainingMs: APPROVAL_RESPONSE_TIMEOUT_MS })
-  const remainingMs = state.key === key ? state.remainingMs : APPROVAL_RESPONSE_TIMEOUT_MS
+function useApprovalCountdown(
+  key: string | undefined,
+  running: boolean,
+  timeoutMs: number,
+  onExpire: () => void
+): number {
+  const [state, setState] = useState({ key, timeoutMs, remainingMs: timeoutMs })
+  const remainingMs = state.key === key && state.timeoutMs === timeoutMs ? state.remainingMs : timeoutMs
 
   useEffect(() => {
     if (!running) return
@@ -436,11 +446,15 @@ function useApprovalCountdown(key: string | undefined, running: boolean, onExpir
       last = now
       setState((prev) => ({
         key,
-        remainingMs: Math.max(0, (prev.key === key ? prev.remainingMs : APPROVAL_RESPONSE_TIMEOUT_MS) - elapsed),
+        timeoutMs,
+        remainingMs: Math.max(
+          0,
+          (prev.key === key && prev.timeoutMs === timeoutMs ? prev.remainingMs : timeoutMs) - elapsed
+        ),
       }))
     }, APPROVAL_COUNTDOWN_TICK_MS)
     return () => window.clearInterval(timer)
-  }, [key, running])
+  }, [key, running, timeoutMs])
 
   const onExpireRef = useRef(onExpire)
   onExpireRef.current = onExpire
@@ -473,7 +487,7 @@ const CountdownHint: FC<{ countdown: ApprovalCountdown }> = ({ countdown }) => {
 }
 
 /** 2px line along the bottom edge that drains as the approval timeout runs out. */
-const CountdownLine: FC<{ remainingMs: number }> = ({ remainingMs }) => {
+const CountdownLine: FC<{ remainingMs: number; timeoutMs: number }> = ({ remainingMs, timeoutMs }) => {
   const urgent = remainingMs <= APPROVAL_COUNTDOWN_URGENT_MS
   return (
     <Box
@@ -486,7 +500,7 @@ const CountdownLine: FC<{ remainingMs: number }> = ({ remainingMs }) => {
         style={{
           height: 2,
           borderRadius: '0 2px 2px 0',
-          width: `${(remainingMs / APPROVAL_RESPONSE_TIMEOUT_MS) * 100}%`,
+          width: `${(remainingMs / timeoutMs) * 100}%`,
           backgroundColor: urgent ? 'var(--chatbox-tint-error)' : 'var(--chatbox-tint-warning)',
           transition: `width ${APPROVAL_COUNTDOWN_TICK_MS}ms linear, background-color 200ms ease`,
         }}
@@ -575,6 +589,9 @@ const PendingActionBarContent: FC<PendingActionContentProps> = ({ sessionId, mes
   const { t } = useTranslation()
   const isSmallScreen = useIsSmallScreen()
   const { sessionSettings } = useSessionSettings(sessionId)
+  const { session } = rendererApplication.sessionHooks.useSessionHeader(sessionId)
+  const { folders } = rendererApplication.sessionHooks.useSessionFolders()
+  const projectId = getApprovalProjectId(session, folders ?? [])
   const interactions = useMemo(() => listPendingPauseInteractions([message]), [message])
   const interactionKeys = useMemo(() => interactions.map(getInteractionKey), [interactions])
   const current: PendingPauseInteraction | undefined = interactions[0]
@@ -703,9 +720,14 @@ const PendingActionBarContent: FC<PendingActionContentProps> = ({ sessionId, mes
   const isExplanationExpanded = currentKey !== undefined && expandedExplanationKey === currentKey
   const isActing = acting?.interactionKey === currentKey
   const hasCountdown = current?.kind === 'approval'
+  const approvalTimeoutMs = getApprovalResponseTimeout(
+    currentPart?.type === 'tool-call' ? currentPart.toolName : undefined,
+    current?.kind === 'approval' ? current.pauseReason : undefined
+  )
   const countdownRemainingMs = useApprovalCountdown(
     currentKey,
     hasCountdown && !isExplanationExpanded && !isActing && !imageQuotaUnavailable,
+    approvalTimeoutMs,
     () => {
       if (current?.kind === 'approval') runAction(current, 'deny', 'timeout')
     }
@@ -719,6 +741,7 @@ const PendingActionBarContent: FC<PendingActionContentProps> = ({ sessionId, mes
     denyReason: ApprovalDenyReason = 'user'
   ) {
     if (acting) return
+    if (isPersistentAction(action) && !canRememberApproval) return
     if (isResolveAction(action) && imageQuotaUnavailable) return
     if (Date.now() < (armingRef.current?.until ?? 0)) return
     const interactionKey = getInteractionKey(interaction)
@@ -727,12 +750,22 @@ const PendingActionBarContent: FC<PendingActionContentProps> = ({ sessionId, mes
     const imageDetails =
       interaction.kind === 'approval' ? getImageGenerationDetails(interaction.pauseReason) : undefined
     const continueGeneration = async () => {
-      if (action === 'approve_always') {
+      if (isPersistentAction(action)) {
         const part = message.contentParts.find(
           (part) => part.type === 'tool-call' && part.toolCallId === interaction.toolCallId
         )
         if (!part || part.type !== 'tool-call') throw new Error('The pending tool call is no longer available')
-        await rememberToolApproval(part, { type: 'global' })
+        if (action === 'approve_project') {
+          const actualProjectId = await resolveApprovalProjectId(sessionId)
+          if (!projectId || actualProjectId !== projectId)
+            throw new Error('The chat project changed. Review this approval again.')
+          await rememberToolApproval(part, { type: 'project', id: actualProjectId })
+        } else {
+          await rememberToolApproval(
+            part,
+            action === 'approve_chat' ? { type: 'chat', id: sessionId } : { type: 'global' }
+          )
+        }
       }
       await currentGenerationService.continuePausedToolCall(sessionId, interaction.messageId, interaction.toolCallId)
     }
@@ -814,7 +847,9 @@ const PendingActionBarContent: FC<PendingActionContentProps> = ({ sessionId, mes
       )}
       style={INPUT_SURFACE_STYLE}
     >
-      {hasCountdown && <CountdownLine key={currentKey} remainingMs={countdownRemainingMs} />}
+      {hasCountdown && (
+        <CountdownLine key={currentKey} remainingMs={countdownRemainingMs} timeoutMs={approvalTimeoutMs} />
+      )}
 
       {resolveFlash && (
         <Box
@@ -977,18 +1012,46 @@ const PendingActionBarContent: FC<PendingActionContentProps> = ({ sessionId, mes
             </Button>
           )}
           {current.kind === 'approval' && canRememberApproval && (
-            <Button
-              size="compact-sm"
-              h={32}
-              px={12}
-              radius="md"
-              color="chatbox-brand"
-              loading={isActing && acting?.action === 'approve_always'}
-              disabled={imageQuotaUnavailable || (isActing && acting?.action !== 'approve_always')}
-              onClick={() => runAction(current, 'approve_always')}
-            >
-              {t('Allow Always')}
-            </Button>
+            <Button.Group>
+              <Button
+                size="compact-sm"
+                h={32}
+                px={12}
+                radius="md"
+                color="chatbox-brand"
+                loading={isActing && isPersistentAction(acting?.action ?? 'approve')}
+                disabled={imageQuotaUnavailable || (isActing && !isPersistentAction(acting?.action ?? 'approve'))}
+                onClick={() => runAction(current, 'approve_always')}
+              >
+                {t('Allow Always')}
+              </Button>
+              <Menu key={currentKey} position="top-end" shadow="md" closeOnClickOutside>
+                <Menu.Target>
+                  <Button
+                    size="compact-sm"
+                    h={32}
+                    px={10}
+                    radius="md"
+                    color="chatbox-brand"
+                    disabled={imageQuotaUnavailable || Boolean(acting)}
+                    aria-label={t('More persistent approval options')}
+                    style={{ borderInlineStart: '1px solid color-mix(in srgb, currentColor, transparent 65%)' }}
+                  >
+                    <IconChevronDown size={14} />
+                  </Button>
+                </Menu.Target>
+                <Menu.Dropdown maw="min(22rem, calc(100vw - 1.5rem))">
+                  <Menu.Item style={{ whiteSpace: 'normal' }} onClick={() => runAction(current, 'approve_chat')}>
+                    {t('Allow always in this chat')}
+                  </Menu.Item>
+                  {projectId && (
+                    <Menu.Item style={{ whiteSpace: 'normal' }} onClick={() => runAction(current, 'approve_project')}>
+                      {t('Allow always in this project')}
+                    </Menu.Item>
+                  )}
+                </Menu.Dropdown>
+              </Menu>
+            </Button.Group>
           )}
         </Group>
       </Group>

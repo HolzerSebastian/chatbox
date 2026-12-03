@@ -3,13 +3,24 @@ import { bytesToHex } from '@noble/hashes/utils'
 import { z } from 'zod'
 import type { ApprovalPauseReason } from '../../message-approval'
 
-/** One SHA-256 key per grant; commands, file contents and paths are not duplicated in settings. */
-export const ApprovalRulesSchema = z
+const approvalKey = z.string().regex(/^[a-f0-9]{64}$/)
+const datedApprovalRulesSchema = z
   .object({
-    v: z.literal(1),
-    allow: z.record(z.string().regex(/^[a-f0-9]{64}$/), z.literal(1)),
+    v: z.literal(2),
+    allow: z.record(approvalKey, z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER)),
   })
   .strict()
+/** One SHA-256 key and grant timestamp per decision. Zero means an undated legacy grant. */
+export const ApprovalRulesSchema = z.union([
+  datedApprovalRulesSchema,
+  z
+    .object({ v: z.literal(1), allow: z.record(approvalKey, z.literal(1)) })
+    .strict()
+    .transform((legacy) => ({
+      v: 2 as const,
+      allow: Object.fromEntries(Object.keys(legacy.allow).map((key) => [key, 0])),
+    })),
+])
 export type ApprovalRules = z.infer<typeof ApprovalRulesSchema>
 export type ApprovalScope = { type: 'global' } | { type: 'chat'; id: string } | { type: 'project'; id: string }
 export interface ApprovalRuleContext {
@@ -55,8 +66,49 @@ function ruleKey(task: string, scope: ApprovalScope): string {
   return bytesToHex(sha256(JSON.stringify([scope.type, scope.type === 'global' ? null : scope.id, task])))
 }
 
-export function rememberApproval(rules: ApprovalRules | undefined, task: string, scope: ApprovalScope): ApprovalRules {
-  return { v: 1, allow: { ...rules?.allow, [ruleKey(task, scope)]: 1 } }
+function hasGrant(rules: ApprovalRules | undefined, key: string): boolean {
+  const grantedAt = rules?.allow?.[key]
+  return (
+    rules?.v === 2 &&
+    !!rules.allow &&
+    Object.hasOwn(rules.allow, key) &&
+    typeof grantedAt === 'number' &&
+    Number.isSafeInteger(grantedAt) &&
+    grantedAt >= 0
+  )
+}
+
+export function rememberApproval(
+  rules: ApprovalRules | undefined,
+  task: string,
+  scope: ApprovalScope,
+  now = Date.now()
+): ApprovalRules {
+  const key = ruleKey(task, scope)
+  if (rules && hasGrant(rules, key)) return rules
+  if (!Number.isSafeInteger(now) || now < 0) throw new Error('Invalid approval date')
+  return { v: 2, allow: { ...rules?.allow, [key]: now } }
+}
+
+/** Includes the cutoff date and undated grants; revocation does not refresh surviving grants. */
+export function revokeApprovalRules(
+  rules: ApprovalRules | undefined,
+  olderThanDays?: number,
+  now = Date.now()
+): ApprovalRules {
+  if (
+    olderThanDays !== undefined &&
+    (!Number.isSafeInteger(olderThanDays) || olderThanDays < 1 || olderThanDays > Number.MAX_SAFE_INTEGER / 86_400_000)
+  )
+    throw new Error('Days must be a positive whole number')
+  if (!Number.isSafeInteger(now) || now < 0) throw new Error('Invalid approval date')
+  if (olderThanDays === undefined) return { v: 2, allow: {} }
+  const cutoff = now - olderThanDays * 86_400_000
+  const allow = Object.fromEntries(
+    Object.entries(rules?.allow ?? {}).filter(([, grantedAt]) => grantedAt !== 0 && grantedAt > cutoff)
+  )
+  if (rules && Object.keys(allow).length === Object.keys(rules.allow).length) return rules
+  return { v: 2, allow }
 }
 
 export function hasRememberedApproval(
@@ -64,10 +116,10 @@ export function hasRememberedApproval(
   task: string,
   context: ApprovalRuleContext
 ): boolean {
-  if (!rules || rules.v !== 1) return false
+  if (!rules || rules.v !== 2) return false
   return (
-    rules.allow[ruleKey(task, { type: 'global' })] === 1 ||
-    (!!context.sessionId && rules.allow[ruleKey(task, { type: 'chat', id: context.sessionId })] === 1) ||
-    (!!context.projectId && rules.allow[ruleKey(task, { type: 'project', id: context.projectId })] === 1)
+    hasGrant(rules, ruleKey(task, { type: 'global' })) ||
+    (!!context.sessionId && hasGrant(rules, ruleKey(task, { type: 'chat', id: context.sessionId }))) ||
+    (!!context.projectId && hasGrant(rules, ruleKey(task, { type: 'project', id: context.projectId })))
   )
 }

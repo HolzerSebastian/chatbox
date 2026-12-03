@@ -1,5 +1,6 @@
 import { createFileRoute } from '@tanstack/react-router'
 import { useTranslation } from 'react-i18next'
+import { ApprovalPolicySection } from '@/components/settings/ApprovalPolicySection'
 import { CopilotMemoriesSection, MemoriesSection, SoulEditor } from '@/components/settings/agent-persona'
 import { SettingSwitchRow, SettingsListItem, SettingsPage, SettingsSection } from '@/components/settings/SettingsLayout'
 import { useSettingsStore } from '@/stores/settingsStore'
@@ -27,6 +28,7 @@ export function RouteComponent() {
     >
       <SettingsSection title={t('Behavior')}>
         {showAgentSettings && (
+          // biome-ignore lint/nursery/useUniqueElementIds: Setting ids are stable settings-search anchors, not DOM ids.
           <SettingSwitchRow
             id="smart-switching"
             label={t('Smart Switching')}
@@ -35,6 +37,7 @@ export function RouteComponent() {
             onChange={setAgentModeSmartSwitchingDefault}
           />
         )}
+        {/* biome-ignore lint/nursery/useUniqueElementIds: Setting ids are stable settings-search anchors, not DOM ids. */}
         <SettingSwitchRow
           id="memory"
           label={t('Memory')}
@@ -62,6 +65,7 @@ export function RouteComponent() {
       <MemoriesSection />
 
       <CopilotMemoriesSection />
+      {showAgentSettings && <ApprovalPolicySection />}
     </SettingsPage>
   )
 }

@@ -10,6 +10,14 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 const rowReads = vi.hoisted(() => ({ message: undefined as Message | undefined }))
 const settings = vi.hoisted(() => ({ licenseKey: 'license-a', language: 'en' }))
 const approvalMode = vi.hoisted(() => ({ value: 'smart' as 'smart' | 'always_ask' | 'full_access' }))
+const projectState = vi.hoisted(() => ({ folderId: undefined as string | undefined, folders: [] as { id: string }[] }))
+vi.mock('@/packages/approval-project', () => ({
+  getApprovalProjectId: (session: { folderId?: string } | undefined, folders: { id: string }[]) =>
+    session?.folderId && folders.some((folder) => folder.id === session.folderId) ? session.folderId : undefined,
+  resolveApprovalProjectId: vi.fn(async () =>
+    projectState.folders.some((folder) => folder.id === projectState.folderId) ? projectState.folderId : undefined
+  ),
+}))
 vi.mock('@/stores/session/session-settings', () => ({
   useSessionSettings: () => ({ sessionSettings: { commandApprovalMode: approvalMode.value } }),
 }))
@@ -38,6 +46,8 @@ vi.mock('@/components/common/Link', () => ({
 vi.mock('@/app/renderer-application', () => ({
   rendererApplication: {
     sessionHooks: {
+      useSessionHeader: (sessionId: string) => ({ session: { id: sessionId, folderId: projectState.folderId } }),
+      useSessionFolders: () => ({ folders: projectState.folders }),
       useSessionMessage: (_sessionId: string, messageId: string | null) => ({
         message: rowReads.message?.id === messageId ? rowReads.message : null,
       }),
@@ -79,8 +89,9 @@ vi.mock('@/stores/approvalAttentionStore', () => ({
 
 vi.mock('@/stores/toastActions', () => ({ add: vi.fn() }))
 
-import { APPROVAL_RESPONSE_TIMEOUT_MS } from '@chatbox/core/message-approval'
+import { APPROVAL_RESPONSE_TIMEOUT_MS, DELETE_APPROVAL_RESPONSE_TIMEOUT_MS } from '@chatbox/core/message-approval'
 import { currentGenerationService } from '@/adapters/CurrentGenerationService'
+import { resolveApprovalProjectId } from '@/packages/approval-project'
 import { hasImagePointsConsent, refreshImageLicense, withImagePointsApproval } from '@/packages/image-points-billing'
 import { rememberToolApproval } from '@/packages/remembered-approvals'
 import { getChatboxAIModelList } from '@/packages/remote'
@@ -252,6 +263,8 @@ describe('PendingActionBar', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     approvalMode.value = 'smart'
+    projectState.folderId = undefined
+    projectState.folders = []
     // These English billing fixtures use comma separators regardless of the host's locale.
     const formatNumber = Number.prototype.toLocaleString
     vi.spyOn(Number.prototype, 'toLocaleString').mockImplementation(function (this: number, locales, options) {
@@ -594,6 +607,62 @@ describe('PendingActionBar', () => {
     expect(currentGenerationService.continuePausedToolCall).toHaveBeenCalledWith('session-1', 'msg-1', 'tc-cmd')
   })
 
+  it('opens and closes the persistent options without approving, and offers only chat scope outside a project', async () => {
+    renderBar(makeSession([commandApproval]))
+    armBar()
+    fireEvent.click(screen.getByRole('button', { name: 'More persistent approval options' }))
+    expect(await screen.findByRole('menuitem', { name: 'Allow always in this chat' })).toBeTruthy()
+    expect(screen.queryByRole('menuitem', { name: 'Allow always in this project' })).toBeNull()
+    expect(rememberToolApproval).not.toHaveBeenCalled()
+    expect(currentGenerationService.continuePausedToolCall).not.toHaveBeenCalled()
+    fireEvent.mouseDown(document.body)
+    await waitFor(() => expect(screen.queryByRole('menuitem', { name: 'Allow always in this chat' })).toBeNull())
+    expect(rememberToolApproval).not.toHaveBeenCalled()
+  })
+
+  it('remembers an approval only in the current chat when selected from the dropdown', async () => {
+    renderBar(makeSession([commandApproval]))
+    armBar()
+    fireEvent.click(screen.getByRole('button', { name: 'More persistent approval options' }))
+    const option = await screen.findByRole('menuitem', { name: 'Allow always in this chat' })
+    await act(async () => fireEvent.click(option))
+    expect(rememberToolApproval).toHaveBeenCalledWith(commandApproval, { type: 'chat', id: 'session-1' })
+    expect(currentGenerationService.continuePausedToolCall).toHaveBeenCalledOnce()
+  })
+
+  it('offers project scope for a chat in an existing project without requiring a source directory', async () => {
+    projectState.folderId = 'project-a'
+    projectState.folders = [{ id: 'project-a' }]
+    renderBar(makeSession([commandApproval]))
+    armBar()
+    fireEvent.click(screen.getByRole('button', { name: 'More persistent approval options' }))
+    const option = await screen.findByRole('menuitem', { name: 'Allow always in this project' })
+    await act(async () => fireEvent.click(option))
+    expect(rememberToolApproval).toHaveBeenCalledWith(commandApproval, { type: 'project', id: 'project-a' })
+  })
+
+  it('does not offer project scope for a deleted project', async () => {
+    projectState.folderId = 'missing-project'
+    renderBar(makeSession([commandApproval]))
+    armBar()
+    fireEvent.click(screen.getByRole('button', { name: 'More persistent approval options' }))
+    await screen.findByRole('menuitem', { name: 'Allow always in this chat' })
+    expect(screen.queryByRole('menuitem', { name: 'Allow always in this project' })).toBeNull()
+  })
+
+  it('does not save or execute a project approval if the chat moved while the menu was open', async () => {
+    projectState.folderId = 'project-a'
+    projectState.folders = [{ id: 'project-a' }]
+    vi.mocked(resolveApprovalProjectId).mockResolvedValueOnce('project-b')
+    renderBar(makeSession([commandApproval]))
+    armBar()
+    fireEvent.click(screen.getByRole('button', { name: 'More persistent approval options' }))
+    const option = await screen.findByRole('menuitem', { name: 'Allow always in this project' })
+    await act(async () => fireEvent.click(option))
+    expect(rememberToolApproval).not.toHaveBeenCalled()
+    expect(currentGenerationService.continuePausedToolCall).not.toHaveBeenCalled()
+  })
+
   it('keeps the request paused when saving Allow Always fails', async () => {
     vi.mocked(rememberToolApproval).mockRejectedValueOnce(new Error('Disk full'))
     renderBar(makeSession([commandApproval]))
@@ -931,6 +1000,64 @@ describe('PendingActionBar', () => {
         vi.advanceTimersByTime(ms)
       })
     }
+
+    it('gives deletion requests twice the time, then denies without executing or remembering', () => {
+      const deletion = pausedPart({
+        toolName: 'delete_files',
+        toolCallId: 'delete-a',
+        pauseReason: {
+          type: 'app_action_approval',
+          action: 'files.delete',
+          title: 'Delete',
+          preview: '',
+          approvalPolicy: 'once',
+        },
+      })
+      renderBar(makeSession([deletion]))
+      elapse(APPROVAL_RESPONSE_TIMEOUT_MS)
+      expect(currentGenerationService.stopPausedToolCall).not.toHaveBeenCalled()
+      elapse(DELETE_APPROVAL_RESPONSE_TIMEOUT_MS - APPROVAL_RESPONSE_TIMEOUT_MS - 1)
+      expect(currentGenerationService.stopPausedToolCall).not.toHaveBeenCalled()
+      elapse(1)
+      expect(currentGenerationService.stopPausedToolCall).toHaveBeenCalledWith('session-1', 'msg-1', 'delete-a', {
+        denyReason: 'timeout',
+      })
+      expect(currentGenerationService.continuePausedToolCall).not.toHaveBeenCalled()
+      expect(rememberToolApproval).not.toHaveBeenCalled()
+    })
+
+    it.each([
+      commandApproval,
+      fileApproval,
+      pausedPart({
+        toolCallId: 'escalation',
+        pauseReason: {
+          type: 'command_escalation_approval',
+          command: 'cmd',
+          workdir: '/project',
+          retryOf: 'retry',
+          justification: 'Host',
+        },
+      }),
+      pausedPart({
+        toolCallId: 'action',
+        pauseReason: {
+          type: 'app_action_approval',
+          action: 'other',
+          title: 'Other',
+          preview: '',
+          approvalPolicy: 'once',
+        },
+      }),
+    ])('keeps the 45-second denial for $toolCallId', (part) => {
+      renderBar(makeSession([part]))
+      elapse(APPROVAL_RESPONSE_TIMEOUT_MS - 1)
+      expect(currentGenerationService.stopPausedToolCall).not.toHaveBeenCalled()
+      elapse(1)
+      expect(currentGenerationService.stopPausedToolCall).toHaveBeenCalledWith('session-1', 'msg-1', part.toolCallId, {
+        denyReason: 'timeout',
+      })
+    })
 
     it('stays quiet until the last seconds, then denies with the timeout reason', () => {
       renderBar(makeSession([commandApproval]))

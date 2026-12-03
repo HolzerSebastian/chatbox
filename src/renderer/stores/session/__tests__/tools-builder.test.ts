@@ -166,6 +166,7 @@ vi.mock('@/stores/settingsStore', () => ({
 vi.mock('@/settings-runtime', () => ({
   settingsService: { getSettings: () => getSettingsMock(), flushPersistence: vi.fn().mockResolvedValue(undefined) },
 }))
+vi.mock('@/packages/approval-project', () => ({ resolveApprovalProjectId: vi.fn().mockResolvedValue(undefined) }))
 
 vi.mock('@/packages/remote', () => ({
   getLicenseDetailRealtime: vi.fn(),

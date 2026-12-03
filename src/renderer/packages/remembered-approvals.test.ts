@@ -7,6 +7,8 @@ import { z } from 'zod'
 
 const state = vi.hoisted(() => ({ approvalRules: undefined as ApprovalRules | undefined }))
 const flush = vi.hoisted(() => vi.fn().mockResolvedValue(undefined))
+const warn = vi.hoisted(() => vi.fn())
+vi.mock('@/lib/utils', () => ({ getLogger: () => ({ warn }) }))
 vi.mock('@/settings-runtime', () => ({
   settingsService: {
     getSettings: () => state,
@@ -17,7 +19,7 @@ vi.mock('@/settings-runtime', () => ({
 }))
 
 import { AppActionApprovalPausedError } from './app-action-approval'
-import { rememberToolApproval, withRememberedApprovals } from './remembered-approvals'
+import { rememberToolApproval, revokePersistentApprovals, withRememberedApprovals } from './remembered-approvals'
 import {
   CommandEscalationApprovalPausedError,
   FileMutationApprovalPausedError,
@@ -40,11 +42,210 @@ const part = {
 } as MessageToolCallPart
 const options = { toolCallId: 'new-call', messages: [], context: undefined }
 beforeEach(() => {
+  warn.mockClear()
   state.approvalRules = undefined
   flush.mockReset().mockResolvedValue(undefined)
 })
 
 describe('remembered tool approval execution', () => {
+  it('revokes every scope and serializes a grant followed by revocation', async () => {
+    await rememberToolApproval(part, { type: 'global' })
+    await rememberToolApproval(part, { type: 'chat', id: 'chat-a' })
+    await rememberToolApproval(part, { type: 'project', id: 'project-a' })
+    expect(await revokePersistentApprovals()).toBe(3)
+    expect(state.approvalRules?.allow).toEqual({})
+    const grant = rememberToolApproval(part, { type: 'global' })
+    const revoke = revokePersistentApprovals()
+    await grant
+    expect(await revoke).toBe(1)
+    expect(state.approvalRules?.allow).toEqual({})
+  })
+
+  it('revokes only sufficiently old grants and restores the prior ledger after a write failure', async () => {
+    const now = Date.now(),
+      day = 86_400_000
+    let rules = rememberApproval(undefined, 'old', { type: 'global' }, now - 91 * day)
+    rules = rememberApproval(rules, 'new', { type: 'chat', id: 'chat-a' }, now - 20 * day)
+    state.approvalRules = rules
+    flush.mockRejectedValueOnce(new Error('Disk full'))
+    await expect(revokePersistentApprovals(90)).rejects.toThrow('Disk full')
+    expect(state.approvalRules).toEqual(rules)
+    expect(await revokePersistentApprovals(90)).toBe(1)
+    expect(Object.values(state.approvalRules!.allow)).toEqual([now - 20 * day])
+  })
+
+  it('does not use an automatic approval revoked while persistence was pending', async () => {
+    const error = new UserExecApprovalPausedError(
+      options.toolCallId,
+      pause.command,
+      undefined,
+      undefined,
+      pause.workdir
+    )
+    state.approvalRules = rememberApproval(undefined, approvalTaskIdentity('run_command', args, pause), {
+      type: 'global',
+    })
+    let finish: (() => void) | undefined
+    flush.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          finish = resolve
+        })
+    )
+    const execute = vi.fn(() => {
+      throw error
+    })
+    const request = withRememberedApprovals({ run_command: { inputSchema: z.unknown(), execute } }, {}).run_command
+      .execute!(args, options)
+    const rejected = expect(request).rejects.toBe(error)
+    await vi.waitFor(() => expect(flush).toHaveBeenCalledOnce())
+    state.approvalRules = { v: 2, allow: {} }
+    finish!()
+    await rejected
+    expect(execute).toHaveBeenCalledOnce()
+  })
+
+  it('stops automatic grants as soon as revocation is requested, even behind a pending save', async () => {
+    state.approvalRules = rememberApproval(undefined, approvalTaskIdentity('run_command', args, pause), {
+      type: 'global',
+    })
+    let finish: (() => void) | undefined
+    flush.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          finish = resolve
+        })
+    )
+    const grant = rememberToolApproval(part, { type: 'global' })
+    await vi.waitFor(() => expect(flush).toHaveBeenCalledOnce())
+    const revocation = revokePersistentApprovals()
+    const error = new UserExecApprovalPausedError(
+      options.toolCallId,
+      pause.command,
+      undefined,
+      undefined,
+      pause.workdir
+    )
+    const execute = vi.fn((_args, ctx) => {
+      if (!ctx.approved) throw error
+      return { success: true }
+    })
+    try {
+      await expect(
+        withRememberedApprovals({ run_command: { inputSchema: z.unknown(), execute } }, {}).run_command.execute!(
+          args,
+          options
+        )
+      ).rejects.toBe(error)
+      expect(execute).toHaveBeenCalledOnce()
+    } finally {
+      finish!()
+      await grant
+      await revocation
+    }
+    expect(state.approvalRules?.allow).toEqual({})
+  })
+
+  it('rechecks the project before using an automatic grant', async () => {
+    const error = new UserExecApprovalPausedError(
+      options.toolCallId,
+      pause.command,
+      undefined,
+      undefined,
+      pause.workdir
+    )
+    state.approvalRules = rememberApproval(undefined, approvalTaskIdentity('run_command', args, pause), {
+      type: 'project',
+      id: 'project-a',
+    })
+    const resolveProjectId = vi.fn().mockResolvedValueOnce('project-a').mockResolvedValue('project-b')
+    const execute = vi.fn(() => {
+      throw error
+    })
+    await expect(
+      withRememberedApprovals(
+        { run_command: { inputSchema: z.unknown(), execute } },
+        { sessionId: 'chat', resolveProjectId }
+      ).run_command.execute!(args, options)
+    ).rejects.toBe(error)
+    expect(execute).toHaveBeenCalledOnce()
+  })
+
+  it('requests manual approval when project membership cannot be verified', async () => {
+    const error = new UserExecApprovalPausedError(
+      options.toolCallId,
+      pause.command,
+      undefined,
+      undefined,
+      pause.workdir
+    )
+    state.approvalRules = rememberApproval(undefined, approvalTaskIdentity('run_command', args, pause), {
+      type: 'project',
+      id: 'project-a',
+    })
+    const execute = vi.fn(() => {
+      throw error
+    })
+    const tools = withRememberedApprovals(
+      { run_command: { inputSchema: z.unknown(), execute } },
+      {
+        sessionId: 'chat-a',
+        projectId: 'project-a',
+        resolveProjectId: async () => {
+          throw new Error('Project storage unavailable')
+        },
+      }
+    )
+    await expect(tools.run_command.execute!(args, options)).rejects.toBe(error)
+    expect(execute).toHaveBeenCalledOnce()
+    expect(warn).toHaveBeenCalled()
+  })
+
+  it('uses project grants in other chats of the same project, and not in a different project', async () => {
+    state.approvalRules = rememberApproval(undefined, approvalTaskIdentity('run_command', args, pause), {
+      type: 'project',
+      id: 'project-a',
+    })
+    const execute = vi.fn((_args, ctx) => {
+      if (!ctx.approved)
+        throw new UserExecApprovalPausedError(ctx.toolCallId, pause.command, undefined, undefined, pause.workdir)
+      return { success: true }
+    })
+    for (const sessionId of ['chat-a', 'chat-b']) {
+      const tools = withRememberedApprovals(
+        { run_command: { inputSchema: z.unknown(), execute } },
+        { sessionId, resolveProjectId: async () => 'project-a' }
+      )
+      await expect(tools.run_command.execute!(args, options)).resolves.toMatchObject({ success: true })
+    }
+    const other = withRememberedApprovals(
+      { run_command: { inputSchema: z.unknown(), execute } },
+      { sessionId: 'chat-c', resolveProjectId: async () => 'project-b' }
+    )
+    await expect(other.run_command.execute!(args, options)).rejects.toBeInstanceOf(UserExecApprovalPausedError)
+  })
+
+  it.each(['global', 'chat'] as const)('does not require project metadata for a %s grant', async (type) => {
+    state.approvalRules = rememberApproval(
+      undefined,
+      approvalTaskIdentity('run_command', args, pause),
+      type === 'global' ? { type } : { type, id: 'chat-a' }
+    )
+    const resolveProjectId = vi.fn(async () => {
+      throw new Error('Project storage unavailable')
+    })
+    const execute = vi.fn((_args, ctx) => {
+      if (!ctx.approved)
+        throw new UserExecApprovalPausedError(ctx.toolCallId, pause.command, undefined, undefined, pause.workdir)
+      return { success: true }
+    })
+    const tools = withRememberedApprovals(
+      { run_command: { inputSchema: z.unknown(), execute } },
+      { sessionId: 'chat-a', resolveProjectId }
+    )
+    await expect(tools.run_command.execute!(args, options)).resolves.toMatchObject({ success: true })
+    expect(resolveProjectId).not.toHaveBeenCalled()
+  })
   it('refuses remembered grants for deletion even if an imported pause omits its policy', async () => {
     const deletion = {
       ...part,
@@ -136,7 +337,7 @@ describe('remembered tool approval execution', () => {
   it('rolls back a grant when persistence fails', async () => {
     flush.mockRejectedValueOnce(new Error('Disk full'))
     await expect(rememberToolApproval(part, { type: 'global' })).rejects.toThrow('Disk full')
-    expect(state.approvalRules?.allow).toEqual({})
+    expect(state.approvalRules).toBeUndefined()
   })
 
   it('binds remembered edits to the freshly previewed file version', async () => {
