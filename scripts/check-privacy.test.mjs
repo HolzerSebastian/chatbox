@@ -89,3 +89,38 @@ test('startup and restored content retain on-demand network guards', () => {
   assert.match(read('src/main/knowledge-base/db.ts'), /args: \['paused', 'processing', 'pending'\]/)
   assert.match(read('src/main/session-attachment-rag/db.ts'), /args: \['failed', 'indexing', 'pending'\]/)
 })
+
+test('repeat audit prevents implicit Chatbox requests and browser pings', () => {
+  const read = file => fs.readFileSync(file, 'utf8')
+  const links = read('src/renderer/stores/sessionHelpers.ts').split('async function preprocessLinkAccepted')[1]
+  assert.doesNotMatch(links, /parseUserLinkPro|isPro\(/)
+  assert.match(read('src/renderer/routes/guide/-utils/guideApi.ts'), /if \(!accessToken \|\| !refreshToken\)/)
+  assert.doesNotMatch(read('src/renderer/pages/RemoteDialogWindow.tsx'), /setInterval|remote\.|getDialogConfig/)
+  assert.match(read('src/renderer/routes/image-creator/-components/HistoryItem.tsx'), /isRemoteResource\(firstThumbnail\)/)
+  const images = read('src/renderer/packages/image-model-catalog.ts').split('export async function getAvailableImageModels')[1]
+  assert.doesNotMatch(images, /loadRemoteModels|fetchQuery/)
+  for (const file of [
+    'src/renderer/hooks/useCopilots.ts',
+    'src/renderer/routes/settings/provider/chatbox-ai/-components/LoggedInView.tsx',
+    'packages/chatbox-react/src/copilots/copilot-query-options.ts',
+  ]) {
+    assert.match(read(file), /refetchOnReconnect: false/, file)
+    assert.match(read(file), /refetchOnWindowFocus: false/, file)
+  }
+  assert.match(read('packages/chatbox-react/src/copilots/copilot-hooks.ts'), /enabled = false/)
+  const publishing = read('src/main/skills/builtin/vibedrop.ts')
+  assert.doesNotMatch(publishing, /share, deploy, publish, or preview|host, or preview/)
+  assert.match(publishing, /does not authorize an upload/)
+  assert.match(read('src/shared/skills/chatbox-product-info.ts'), /Use local settings, cached account details/)
+  for (const file of ['src/main/proxy.ts', 'src/main/built-in-browser/controller.ts']) {
+    assert.match(read(file), /mode: 'direct'/, file)
+  }
+  const main = read('src/main/main.ts')
+  assert.match(read('src/main/qa-runtime.ts'), /startAppUpdater: false/)
+  assert.match(read('packages/chatbox-core/src/domain/settings/settings-schema.ts'), /autoUpdate: z\.boolean\(\)\.default\(false\)/)
+  for (const flag of ['disable-background-networking', 'disable-component-update', 'disable-domain-reliability', 'no-pings']) {
+    assert.ok(main.includes(`'${flag}'`), flag)
+  }
+  const startup = main.split('.whenReady()')[1]
+  assert.ok(startup.indexOf('await proxy.init()') < startup.indexOf('await createWindow()'))
+})

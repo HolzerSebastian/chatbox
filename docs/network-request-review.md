@@ -1,5 +1,7 @@
 # Second network review
 
+The [2026-12-04 repeat audit](network-request-review-2026-12-04.md) found and removed additional implicit paths, including licensed URL forwarding, unsigned guide chat, query reconnect refreshes, remote image-history thumbnails and bundled-skill upload instructions. It also records the latest verification.
+
 This review first inventories literal addresses across tracked text files, including source, workspace packages, assets, tests, documentation, build scripts and configuration. [The address table](network-addresses.md) and [full file/line records](network-addresses.json) preserve candidates found before the changes below. URL hosts, bare domain/email/comment candidates, IPv4 and IPv6 are included. Version numbers, schema names and static links are candidates, not demonstrated requests. Dynamic URLs require tracing request entry points as well as searching literals.
 
 The request review covers fetch/ofetch/axios, XMLHttpRequest, native HTTP/IPC adapters, provider SDK transports, MCP transports and subprocess startup, OAuth callbacks/refresh, browser navigation, remote resources in rendered/exported content, and timers/query effects. Third-party AI provider endpoints are configured destinations used by submitted requests; static provider help links are opened by clicks. Loopback/private IP entries include local model servers, development servers and test fixtures. No remote endpoint was contacted during the review.

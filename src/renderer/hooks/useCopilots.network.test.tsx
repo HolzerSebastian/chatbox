@@ -30,6 +30,12 @@ it('keeps home-page recommendations offline until the user browses the remote ca
   expect(list).not.toHaveBeenCalled()
   rerender({ enabled: true })
   await waitFor(() => expect(list).toHaveBeenCalledOnce())
+  await act(async () => {
+    await client.invalidateQueries({ refetchType: 'none' })
+    client.getQueryCache().onFocus()
+    client.getQueryCache().onOnline()
+  })
+  expect(list).toHaveBeenCalledOnce()
   cleanup()
   client.clear()
 })

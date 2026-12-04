@@ -136,6 +136,29 @@ it('does not request account or license data on mount, focus or reconnect', asyn
   cleanup()
   client.clear()
 })
+
+it('does not refresh requested account details again on focus or reconnect', async () => {
+  vi.mocked(getUserProfile).mockResolvedValue({ email: 'user@example.com', id: 'user', created_at: '' })
+  vi.mocked(listLicensesByUser).mockResolvedValue([])
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  render(
+    <MantineProvider>
+      <QueryClientProvider client={client}>
+        <LoggedInView language="en" onLogout={() => {}} onSwitchToLicenseKey={() => {}} />
+      </QueryClientProvider>
+    </MantineProvider>
+  )
+  fireEvent.click(screen.getByText('Load account details online'))
+  await waitFor(() => expect(getUserProfile).toHaveBeenCalledOnce())
+  await waitFor(() => expect(listLicensesByUser).toHaveBeenCalledOnce())
+  await act(async () => {
+    client.getQueryCache().onFocus()
+    client.getQueryCache().onOnline()
+  })
+  expect(getUserProfile).toHaveBeenCalledOnce()
+  expect(listLicensesByUser).toHaveBeenCalledOnce()
+  client.clear()
+})
 it('activates the only usable license after an explicit login', async () => {
   const modal = mount([license('expired', 'active', '2020-01-01'), license('valid', 'inactive')], vi.fn(), true)
   await waitFor(() =>

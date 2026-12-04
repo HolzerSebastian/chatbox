@@ -100,9 +100,11 @@ describe('on-demand Chatbox catalog', () => {
       await result.current.refetch()
     })
     expect(mocks.getChatboxAIModelList).toHaveBeenCalledOnce()
-    expect(result.current.chatboxAIImageModels).toEqual([
-      expect.objectContaining({ nickname: 'Image', description: 'Image model', pointsPerImage: 27000 }),
-    ])
+    await waitFor(() =>
+      expect(result.current.chatboxAIImageModels).toEqual([
+        expect.objectContaining({ nickname: 'Image', description: 'Image model', pointsPerImage: 27000 }),
+      ])
+    )
   })
   it('marks changed entitlements stale without making a request, then supports explicit refresh', async () => {
     const { result, rerender } = mount()

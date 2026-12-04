@@ -1,5 +1,7 @@
 # Telemetry and background network audit
 
+See the [2026-12-04 repeat audit](network-request-review-2026-12-04.md) for additional findings, current behavior and the latest verification.
+
 The later [domain and request review](network-request-review.md) found additional paths missed by this audit, including local-parser uploads, third-party provider routing through Chatbox and device metadata. That review and its address inventory describe the latest changes; the earlier verification counts below refer to their respective passes.
 
 The audit was completed before changes. [The candidate inventory](telemetry-candidates.md) records matching files and original line numbers from 2,596 tracked text files, including source, workspace packages, tests, scripts, build configuration, assets and documentation. It distinguishes potential reporting from ordinary network operations. Binary artifacts, installed dependencies and ignored build caches are not a line-by-line source audit; dependency behavior was checked at the integration points described below.

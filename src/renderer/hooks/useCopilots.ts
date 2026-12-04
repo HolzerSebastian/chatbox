@@ -57,6 +57,9 @@ export function useRemoteCopilotTags(enabled = false) {
   const { data: tags, ...others } = useQuery({
     queryKey: ['remote-copilot-tags', language],
     enabled,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+    refetchOnMount: false,
     queryFn: () => remote.listCopilotTags(language),
     initialData: [],
     initialDataUpdatedAt: 0,
@@ -77,6 +80,9 @@ export function useRemoteCopilotsByCursor(filters?: RemoteCopilotsByCursorFilter
 
   const { data, fetchNextPage, hasNextPage, isFetchingNextPage, ...others } = useInfiniteQuery({
     enabled,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+    refetchOnMount: false,
     queryKey: ['remote-copilots-cursor', language, limit, tag, search],
     queryFn: ({ pageParam }) => remote.listCopilotsByCursor(language, { limit, cursor: pageParam, tag, search }),
     getNextPageParam: (lastPage) => lastPage.next_cursor,

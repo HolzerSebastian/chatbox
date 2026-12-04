@@ -19,6 +19,9 @@ export function createCopilotQueryDefinitions(client: FeaturedCopilotClient) {
       queryKey: ['copilots', 'tags', lang] as const,
       queryFn: ({ signal }: { signal: AbortSignal }) => client.tags(lang, signal),
       staleTime: 60 * 60 * 1000,
+      refetchOnWindowFocus: false,
+      refetchOnReconnect: false,
+      refetchOnMount: false,
       retry: 3,
     }),
     list: (lang: string, tag?: string, search?: string) => ({
@@ -44,6 +47,9 @@ export function createCopilotQueryDefinitions(client: FeaturedCopilotClient) {
       initialPageParam: undefined as string | undefined,
       getNextPageParam: (lastPage: FeaturedCopilotPage) => lastPage.next_cursor ?? undefined,
       staleTime: 60 * 1000,
+      refetchOnWindowFocus: false,
+      refetchOnReconnect: false,
+      refetchOnMount: false,
       retry: 3,
     }),
   }

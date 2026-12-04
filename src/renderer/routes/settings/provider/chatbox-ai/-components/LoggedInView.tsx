@@ -97,6 +97,8 @@ export const LoggedInView = forwardRef<HTMLDivElement, LoggedInViewProps>(
       staleTime: 0, // 数据立即过期，总是刷新
       gcTime: 24 * 60 * 60 * 1000, // 缓存保留24小时
       refetchOnWindowFocus: false,
+      refetchOnReconnect: false,
+      refetchOnMount: false,
       placeholderData: (previousData) => previousData, // 使用之前的数据作为占位符
       enabled: (accountRequested || afterLogin) && !initialAccountData,
       initialData: initialAccountData?.userProfile,
@@ -112,6 +114,8 @@ export const LoggedInView = forwardRef<HTMLDivElement, LoggedInViewProps>(
       staleTime: 0, // 数据立即过期，总是刷新
       gcTime: 24 * 60 * 60 * 1000, // 缓存保留24小时
       refetchOnWindowFocus: false,
+      refetchOnReconnect: false,
+      refetchOnMount: false,
       placeholderData: (previousData) => previousData, // 使用之前的数据作为占位符
       enabled: (accountRequested || afterLogin) && !initialAccountData,
       initialData: initialAccountData?.licenses,
@@ -136,6 +140,8 @@ export const LoggedInView = forwardRef<HTMLDivElement, LoggedInViewProps>(
       staleTime: 0, // 数据立即过期，总是刷新
       gcTime: 24 * 60 * 60 * 1000, // 缓存保留24小时
       refetchOnWindowFocus: false,
+      refetchOnReconnect: false,
+      refetchOnMount: false,
       initialData: initialAccountData?.licenseDetailResponse,
     })
 

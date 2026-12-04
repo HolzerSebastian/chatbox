@@ -185,7 +185,7 @@ export class BuiltInBrowserController {
   }
 
   async setProxy(proxy: string | undefined): Promise<void> {
-    await this.getSession().setProxy(proxy ? { proxyRules: proxy } : {})
+    await this.getSession().setProxy(proxy ? { proxyRules: proxy } : { mode: 'direct' })
   }
 
   getState(): BuiltInBrowserState {

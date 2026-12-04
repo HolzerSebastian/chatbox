@@ -3,6 +3,7 @@ import { act, cleanup, renderHook } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { JK_EVENTS } from '@/analytics/jk-events'
 import { useGuideSession } from './useGuideSession'
+import { sendGuideMessage } from '../-utils/guideApi'
 
 const fixture = vi.hoisted(() => ({
   settings: { language: 'zh-Hans', languageInited: true, licenseKey: '', providers: {} },
@@ -73,6 +74,16 @@ function toolNames(result: ReturnType<typeof renderGuide>['result']) {
 function renderGuide() {
   return renderHook(() => useGuideSession())
 }
+
+it('offers login locally without uploading a BYOK user guide message', async () => {
+  fixture.settings.providers = { openai: { apiKey: 'key' } }
+  const { result } = renderGuide()
+  await settle()
+  await settle(() => result.current.sendMessage('Private input'))
+  expect(sendGuideMessage).not.toHaveBeenCalled()
+  expect(toolNames(result)).toContain('show_login_button')
+  expect(result.current.messages.some((message) => message.content === 'Private input')).toBe(false)
+})
 
 describe('guide import choice', () => {
   it('offers import after existing-plan setup and starts redirect only after declining once', async () => {

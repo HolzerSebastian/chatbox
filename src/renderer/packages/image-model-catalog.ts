@@ -1,5 +1,6 @@
 import {
   buildImageModelGroups,
+  manualImageModelToOption,
   getConfiguredImageProviders,
   type RemoteImageModels,
   isOpenAIImageGenerationAuthSupported as supportsOpenAIImageAuth,
@@ -19,7 +20,12 @@ import type { RemoteModelInfo } from '@/packages/remote'
 import platform from '@/platform'
 import { queryClient } from '@/stores/queryClient'
 import { settingsStore } from '@/stores/settingsStore'
-import { type ImageModelCatalogOptions, type ImageModelOption, loadProviderImageModels } from './image-model-provider'
+import {
+  getLocalProviderImageModels,
+  type ImageModelCatalogOptions,
+  type ImageModelOption,
+  loadProviderImageModels,
+} from './image-model-provider'
 
 const log = getLogger('image-model-catalog')
 
@@ -82,6 +88,9 @@ export function providerImageModelsQueryOptions(provider: ModelProviderEnum, opt
   return queryOptions({
     queryKey: ['provider-image-models', provider, options.language, revision],
     staleTime: 3600 * 1000,
+    refetchOnMount: false,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
     queryFn: () => loadProviderImageModels(provider, options),
   })
 }
@@ -173,11 +182,14 @@ export async function getAvailableImageModels(
       )
   )
   const remoteModels: RemoteImageModels = {}
-  await Promise.all(
-    remoteProviders.map(async (provider) => {
-      remoteModels[provider] = await loadRemoteModels(provider, settings)
-    })
-  )
+  for (const provider of remoteProviders) {
+    // Listing/resolving models for another provider must not contact Chatbox or OpenRouter.
+    remoteModels[provider] = getLocalProviderImageModels(provider)
+    if (provider === ModelProviderEnum.ChatboxAI) {
+      const saved = settings.providers?.[provider]?.models?.filter((model) => model.type === 'image') ?? []
+      if (saved.length) remoteModels[provider] = saved.map(manualImageModelToOption)
+    }
+  }
   return buildImageModelGroups({ providers, settings, platform: platform.type, remoteModels }).flatMap((group) =>
     group.models.map((model) => ({
       provider: group.providerId,

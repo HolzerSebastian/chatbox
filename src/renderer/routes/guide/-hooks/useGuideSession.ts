@@ -652,6 +652,19 @@ Chatbox is an **all-in-one AI chat client** that supports 30+ mainstream models 
    */
   const sendMessage = useCallback(
     async (content: string) => {
+      const auth = authInfoStore.getState()
+      if (!auth.accessToken || !auth.refreshToken) {
+        await streamFixedMessage(t('Log in to Chatbox AI before using online guide chat.'), [
+          {
+            type: 'tool-show_login_button',
+            toolCallId: `guide-login-${Date.now()}`,
+            toolName: 'show_login_button',
+            state: 'result',
+            result: { displayed: true },
+          },
+        ])
+        return
+      }
       // Add user message first
       const userMessage: GuideUIMessage = {
         id: generateMessageId(),
@@ -760,7 +773,7 @@ Chatbox is an **all-in-one AI chat client** that supports 30+ mainstream models 
         abortControllerRef.current = null
       }
     },
-    [userMessageCount, hasValidConfig, messages, onboardingStep, streamFixedMessage, markGuideCompleted, t]
+    [userMessageCount, hasValidConfig, messages, onboardingStep, isLoggedIn, streamFixedMessage, markGuideCompleted, t]
   )
 
   /**

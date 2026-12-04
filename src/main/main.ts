@@ -84,6 +84,15 @@ import * as windowState from './window_state'
 import { loadWorkspaceInstructions } from './workspace-instructions'
 
 const IS_HARMONY_BUILD = process.env.CHATBOX_BUILD_TARGET === 'harmony_app'
+// Disable Chromium's unsolicited reporting, component updates and hyperlink pings before ready.
+for (const flag of [
+  'disable-background-networking',
+  'disable-component-update',
+  'disable-domain-reliability',
+  'no-pings',
+]) {
+  app.commandLine.appendSwitch(flag)
+}
 const IS_HARMONY_KB_ENABLED = process.env.CHATBOX_HARMONY_KB_ENABLED === 'true'
 const MAIN_RUNTIME_POLICY = getMainRuntimePolicy(process.env, {
   isHarmonyBuild: IS_HARMONY_BUILD,
@@ -727,6 +736,7 @@ if (quitForInstallRequested) {
   app
     .whenReady()
     .then(async () => {
+      await proxy.init()
       // Main is a separate JS context from the renderer, so it selects its own Chatbox API origin.
       await knowledgeBaseInitPromise
       await createWindow()
@@ -774,7 +784,6 @@ if (quitForInstallRequested) {
         }
       })
       registerShortcuts()
-      proxy.init()
       app.on('will-quit', () => {
         try {
           unregisterShortcuts()
