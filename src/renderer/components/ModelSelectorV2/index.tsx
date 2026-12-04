@@ -31,6 +31,7 @@ import { useProviders } from '@/hooks/useProviders'
 import { useIsSmallScreen } from '@/hooks/useScreenChange'
 import { GLASS_HOST_CLASS } from '@/lib/glass-surface'
 import { collapsedProvidersAtom } from '@/stores/atoms/uiAtoms'
+import { useAuthInfoStore } from '@/stores/authInfoStore'
 import { useSettingsStore } from '@/stores/settingsStore'
 import { useUIStore } from '@/stores/uiStore'
 import { ScalableIcon } from '../common/ScalableIcon'
@@ -76,8 +77,25 @@ export const ModelSelectorV2 = forwardRef<HTMLDivElement, ModelSelectorV2Props>(
   ) => {
     const { t } = useTranslation()
     const isMobile = useIsSmallScreen()
-    const { providers, favoritedModels, favoriteModel, unfavoriteModel, isFavoritedModel } = useProviders()
-    const { chatboxAIModelList, chatboxAIModels } = useChatboxAIModels()
+    const {
+      providers,
+      favoritedModels: allFavoritedModels,
+      favoriteModel,
+      unfavoriteModel,
+      isFavoritedModel,
+    } = useProviders()
+    const isLoggedIn = useAuthInfoStore((state) => Boolean(state.accessToken && state.refreshToken))
+    const hasLicenseKey = useSettingsStore((state) => Boolean(state.licenseKey?.trim()))
+    const showChatboxAI = isLoggedIn || hasLicenseKey
+    const { chatboxAIModelList: availableChatboxAIModelList, chatboxAIModels } = useChatboxAIModels()
+    const chatboxAIModelList = showChatboxAI ? availableChatboxAIModelList : null
+    const favoritedModels = useMemo(
+      () =>
+        allFavoritedModels?.filter(
+          (favorite) => showChatboxAI || favorite.provider?.id !== ModelProviderEnum.ChatboxAI
+        ),
+      [allFavoritedModels, showChatboxAI]
+    )
     const proTrial = useChatboxAIProTrial(chatboxAIModelList?.license)
     const favoritedModelsSetting = useSettingsStore((state) => state.favoritedModels)
     const chatboxAIExcludedModels = useSettingsStore(
@@ -148,7 +166,7 @@ export const ModelSelectorV2 = forwardRef<HTMLDivElement, ModelSelectorV2Props>(
 
     const genericProviders = useMemo(() => {
       const manifestBackedChatboxProviders =
-        !chatboxAIModelList && chatboxAIModels.length > 0
+        showChatboxAI && !chatboxAIModelList && chatboxAIModels.length > 0
           ? [
               {
                 id: ModelProviderEnum.ChatboxAI,
@@ -175,7 +193,7 @@ export const ModelSelectorV2 = forwardRef<HTMLDivElement, ModelSelectorV2Props>(
           ),
         }))
         .filter((provider) => provider.models?.length)
-    }, [chatboxAIModelList, chatboxAIModels, providers, modelFilter, search])
+    }, [showChatboxAI, chatboxAIModelList, chatboxAIModels, providers, modelFilter, search])
 
     const chatboxFilter = useCallback(
       (model: ChatboxAIModel) =>
@@ -513,6 +531,7 @@ export const ModelSelectorV2 = forwardRef<HTMLDivElement, ModelSelectorV2Props>(
                 />
               )}
               <GenericProviderRows
+                showMoreProviders={showChatboxAI}
                 hasChatboxCatalog={!!chatboxAIModelList}
                 favoriteOnly
                 favoritedModels={favoritedModels}
@@ -567,6 +586,7 @@ export const ModelSelectorV2 = forwardRef<HTMLDivElement, ModelSelectorV2Props>(
                 />
               )}
               <GenericProviderRows
+                showMoreProviders={showChatboxAI}
                 hasChatboxCatalog={!!chatboxAIModelList}
                 favoriteOnly={false}
                 favoritedModels={favoritedModels}

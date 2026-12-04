@@ -22,6 +22,7 @@ function renderRows(favoriteOnly: boolean, hasChatboxCatalog: boolean, withByok 
     <GenericProviderRows
       favoriteOnly={favoriteOnly}
       hasChatboxCatalog={hasChatboxCatalog}
+      showMoreProviders
       genericProviders={[
         { ...provider, models: [model] },
         ...(withByok ? [{ id: 'custom', name: 'Custom', models: [{ modelId: 'byok-chat' }] }] : []),

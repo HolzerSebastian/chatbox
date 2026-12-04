@@ -33,6 +33,7 @@ function ByokSectionDivider({ mobile }: { mobile: boolean }) {
 export function GenericProviderRows({
   favoriteOnly,
   hasChatboxCatalog,
+  showMoreProviders,
   favoritedModels,
   genericProviders,
   collapsedProviders,
@@ -53,6 +54,7 @@ export function GenericProviderRows({
 }: {
   favoriteOnly: boolean
   hasChatboxCatalog: boolean
+  showMoreProviders: boolean
   favoritedModels?: FavoriteModel[]
   genericProviders: FilteredProvider[]
   collapsedProviders: Record<string, boolean>
@@ -91,7 +93,8 @@ export function GenericProviderRows({
           })
       : (provider as FilteredProvider).models || []
     if (models.length === 0) return null
-    const showByokDivider = !favoriteOnly && provider.id !== ModelProviderEnum.ChatboxAI && !byokDividerShown
+    const showByokDivider =
+      showMoreProviders && !favoriteOnly && provider.id !== ModelProviderEnum.ChatboxAI && !byokDividerShown
     if (showByokDivider) byokDividerShown = true
     return (
       <div key={provider.id}>
