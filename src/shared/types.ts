@@ -341,7 +341,6 @@ export function remapCompactionPoints(
       const newSummaryId = idMapping.get(cp.summaryMessageId)
       const newBoundaryId = idMapping.get(cp.boundaryMessageId)
       if (!newSummaryId || !newBoundaryId) {
-        console.warn(`[${logContext}] Skipping compactionPoint with unmapped IDs`, cp)
         return null
       }
       return {

@@ -131,9 +131,7 @@ export async function generateMore(sessionId: string, msgId: string) {
 async function saveEditWithoutResend(sessionId: string, editedMessage: Message) {
   try {
     await modifyMessage(sessionId, editedMessage, true)
-  } catch (error) {
-    console.warn('Failed to save the edited message after Save & Resend was aborted:', error)
-  }
+  } catch (error) {}
 }
 
 /**

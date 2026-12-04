@@ -23,7 +23,6 @@ export class BochaSearch extends WebSearch {
       })
       return { items }
     } catch (error) {
-      console.error('BoCha search error:', error)
       throw error
     }
   }

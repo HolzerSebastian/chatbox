@@ -20,7 +20,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { currentBlobStorage } from '@/adapters/CurrentBlobStorage'
 import { JK_PAGE_NAMES } from '@/analytics/jk-events'
-import { trackPageView } from '@/analytics/page-view'
+
 import { createPageViewVisitGate } from '@/analytics/page-view-visit-gate'
 import { AppProviders } from '@/components/AppProviders'
 import { ErrorBoundary } from '@/components/common/ErrorBoundary'
@@ -44,7 +44,7 @@ import SettingsModal from '@/modals/Settings'
 import { navigateToSettings } from '@/modals/settings-navigation'
 import { prefetchModelRegistry } from '@/packages/model-registry'
 import { getOS } from '@/packages/navigator'
-import * as remote from '@/packages/remote'
+
 import { sessionStartupRecovery, useSessionStartupLoadTarget } from '@/packages/session-startup-recovery'
 import ClientNotificationWindow from '@/pages/ClientNotificationWindow'
 import PictureDialog from '@/pages/PictureDialog'
@@ -173,13 +173,7 @@ function Root() {
       await Promise.all([initSettingsStore(), initOnboardingStore()])
       void prefetchModelRegistry()
 
-      const syncRemoteConfig = async () => {
-        const remoteConfig = await remote
-          .getRemoteConfig('setting_chatboxai_first')
-          .catch(() => ({ setting_chatboxai_first: false }) as RemoteConfig)
-        setRemoteConfig(async (prev) => ({ ...(await prev), ...remoteConfig }))
-        return remoteConfig
-      }
+      const syncRemoteConfig = async () => ({ setting_chatboxai_first: false }) as RemoteConfig
 
       const launchOptions = getRendererDevLaunchOptions()
       const skipOnboarding = shouldSkipOnboardingGuide(launchOptions)
@@ -334,8 +328,6 @@ function Root() {
     }
 
     if (!pageName || !shouldTrackPageView) return
-
-    void trackPageView(pageName, pageViewSessionLoadTarget ?? undefined)
   }, [location.pathname, pageViewSessionLoadTarget, settingsSearch])
 
   const { needRoomForMacWindowControls } = useNeedRoomForWinControls()

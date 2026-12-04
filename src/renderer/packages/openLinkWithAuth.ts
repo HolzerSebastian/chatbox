@@ -51,9 +51,7 @@ async function openExternalLink(url: string) {
       const { AppLauncher } = await import('@capacitor/app-launcher')
       await AppLauncher.openUrl({ url })
       return
-    } catch (error) {
-      console.warn('Failed to open link with AppLauncher, falling back to platform browser:', error)
-    }
+    } catch (error) {}
   }
 
   await platform.openLink(url)
@@ -83,7 +81,6 @@ export async function openLinkWithAuth(url: string): Promise<void> {
     }
     await openExternalLink(authUrl)
   } catch (error) {
-    console.warn('Failed to generate web auth token, falling back to direct link:', error)
     if (popupRef) {
       popupRef.location.href = targetUrl.toString()
       return

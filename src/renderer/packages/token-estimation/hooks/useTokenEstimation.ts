@@ -2,7 +2,7 @@ import { useRowTokenHistory } from '@chatbox/react/token-estimation'
 import type { Message } from '@shared/types/session'
 import { useEffect, useMemo, useState } from 'react'
 import { rendererApplication } from '@/app/renderer-application'
-import { reportError } from '@/utils/sentry'
+
 import { analyzeCurrentInputTokens } from '../analyzer'
 import {
   estimateDraftTokensImmediately,
@@ -79,8 +79,6 @@ function useDraftTextTokens(options: { text: string; tokenizerType: TokenizerTyp
         .catch((error: unknown) => {
           if (controller.signal.aborted) return
           setWorkerResult({ text, tokenizerType, tokens: immediateTokens, isExact: false })
-          console.error('Failed to tokenize long draft in worker', error)
-          reportError(error, { domain: 'token-estimation', operation: 'draft-tokenizer-worker' })
         })
     }, LONG_DRAFT_TOKENIZATION_DEBOUNCE_MS)
 

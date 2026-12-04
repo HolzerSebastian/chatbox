@@ -85,8 +85,6 @@ const safeSettings: SafeSettingSpec[] = [
       ['chat.auto-generate-title', 'Automatically name new chats.', 'autoGenerateTitle', 'Chat'],
       ['chat.auto-compaction', 'Automatically compact long contexts.', 'autoCompaction', 'Context & Compaction'],
       ['app.auto-launch', 'Launch Chatbox at system startup.', 'autoLaunch', 'About & Updates'],
-      ['app.auto-update', 'Automatically check for stable updates.', 'autoUpdate', 'About & Updates'],
-      ['app.beta-update', 'Include beta updates.', 'betaUpdate', 'About & Updates'],
     ] as const
   ).map(
     ([key, description, field, page]): SafeSettingSpec => ({

@@ -75,7 +75,6 @@ export class SearxngSearch extends WebSearch {
 
       return { items }
     } catch (error) {
-      console.error('SearXNG search error:', error)
       throw error
     }
   }

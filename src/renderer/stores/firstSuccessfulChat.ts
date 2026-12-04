@@ -109,7 +109,6 @@ export async function getHasCompletedFirstSuccessfulChat(): Promise<boolean> {
     writeStoredValue(inferred ? '1' : '0')
     return inferred
   } catch (error) {
-    console.warn('[firstSuccessfulChat] failed to infer first successful chat state:', error)
     return true
   }
 }

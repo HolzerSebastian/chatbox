@@ -5,7 +5,7 @@ import { type FC, type ReactNode, useCallback, useEffect, useState } from 'react
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { v4 as uuid } from 'uuid'
-import { bucketPlausibleCount } from '@/analytics/plausible'
+
 import { ScalableIcon } from '@/components/common/ScalableIcon'
 import MCPStatus from '@/components/mcp/MCPStatus'
 import { SettingRow, SettingsListItem, SettingsSection } from '@/components/settings/SettingsLayout'
@@ -15,7 +15,7 @@ import type { MCPServerConfig } from '@/packages/mcp/types'
 import { toastError } from '@/packages/toast'
 import platform from '@/platform'
 import { useMcpSettings, useSettingsStore } from '@/stores/settingsStore'
-import { trackEvent } from '@/utils/track'
+
 import { ConfigModal } from './ConfigModal'
 import type { MCPRegistryEntry } from './registries'
 import ServerRegistrySpotlight from './ServerRegistrySpotlight'
@@ -181,7 +181,7 @@ const CustomServersSection: FC<Props> = (props) => {
       return
     }
     const servers = parseServersFromJson(content)
-    trackEvent('import_mcp_servers_from_json', { count: bucketPlausibleCount(servers.length) })
+
     if (!servers.length) {
       toastError(t('No MCP servers parsed from clipboard'))
       return

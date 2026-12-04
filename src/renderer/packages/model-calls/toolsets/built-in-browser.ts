@@ -17,7 +17,7 @@ import type { AppActionApprovalDetails } from '@shared/types'
 import { formatFileSize } from '@shared/utils'
 import { validatedToolSchema } from '@shared/validated-tool-schema'
 import type { ToolSet } from 'ai'
-import { trackAgentModeFullAccessBypass } from '@/analytics/agent-mode'
+
 import { requestAppActionApproval } from '@/packages/app-action-approval'
 import type { BuiltInBrowser } from '@/platform/interfaces'
 import { BUILT_IN_BROWSER_SKILL_NAME } from './built-in-browser-skill'
@@ -353,7 +353,6 @@ async function uploadFiles(
   const pending = page.upload
   if (pending.code === 'approval_required' && pending.files && pending.approvalVersion) {
     if (fileAccess?.fullAccess) {
-      trackAgentModeFullAccessBypass({ tool: 'browser_upload' })
     } else {
       // Approval binds to these files; files that differ when the approved call runs are asked about again.
       const approved = await requestAppActionApproval(

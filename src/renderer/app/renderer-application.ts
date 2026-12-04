@@ -11,7 +11,7 @@ import { createRendererQueryLifecycle } from '@/react-bindings/renderer-query-li
 import { authInfoStore } from '@/stores/authInfoStore'
 import { getCopilotName } from '@/stores/copilotStore'
 import { initLastUsedModelStore, lastUsedModelStore } from '@/stores/lastUsedModelStore'
-import { reportError } from '@/utils/sentry'
+
 import {
   type CreateRendererApplicationOptions,
   createRendererApplication,
@@ -60,10 +60,7 @@ const common: Omit<CreateRendererApplicationOptions, 'host'> = {
     // Open the session record, row and meta stores up front so a database this
     // build cannot read raises its guard dialog before the first session read.
     // The failure must not reject bootstrap, or that dialog never renders.
-    () =>
-      sessionRepository.initialize().catch((error: unknown) => {
-        reportError(error, { domain: 'storage', operation: 'initialize-session-repository', priority: 'high' })
-      }),
+    () => sessionRepository.initialize().catch((error: unknown) => {}),
     async () => void (await initLastUsedModelStore()),
   ],
 }

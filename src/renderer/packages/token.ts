@@ -1,4 +1,3 @@
-import { reportError } from '@/utils/sentry'
 import type { Message } from '../../shared/types'
 import { TOKEN_CACHE_KEYS, type TokenCacheKey } from '../../shared/types/session'
 import { getMessageText, isEmptyMessage } from '../../shared/utils/message'
@@ -107,10 +106,6 @@ export function estimateTokensFromMessages(
     // ret += 3 // every reply is primed with <|start|>assistant<|message|>
     return ret
   } catch (e) {
-    reportError(e, {
-      domain: 'token-estimation',
-      operation: 'estimate_messages',
-    })
     return 0
   }
 }

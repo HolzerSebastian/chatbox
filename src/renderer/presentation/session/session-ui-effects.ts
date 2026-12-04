@@ -18,9 +18,7 @@ async function cleanupAttachmentRagEntries(event: Extract<SessionApplicationEven
   await runInChunks(event.ids, 10, async (sessionId) => {
     try {
       await platform.getSessionAttachmentRagController().deleteSessionAttachments(sessionId)
-    } catch (error) {
-      console.warn(`Failed to cleanup session attachment RAG entries for ${event.operation}:`, error)
-    }
+    } catch (error) {}
   })
 }
 
@@ -32,9 +30,7 @@ function cleanupDeletedSessionRuntimeState(sessionId: string): void {
   platform.builtInBrowser
     ?.forSession(sessionId)
     .dispose()
-    .catch((error: unknown) => {
-      console.warn('Failed to release the deleted conversation browser:', error)
-    })
+    .catch((error: unknown) => {})
   clearSessionNameGenerationState(sessionId)
   clearSessionActivity(sessionId)
   platform.sandboxReset?.({ sessionId }).catch(() => {})
@@ -64,9 +60,7 @@ export function registerSessionUiEffects(events: SessionEventBus): () => void {
     }
     if (event.type === 'session-command-committed') {
       if (event.meta && !event.delta.header.hidden) {
-        void syncSessionAutoTitleOnOpen(event.delta.header, () => true).catch((error: unknown) => {
-          console.warn('Failed to synchronize session title:', error)
-        })
+        void syncSessionAutoTitleOnOpen(event.delta.header, () => true).catch((error: unknown) => {})
       }
       return
     }

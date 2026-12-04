@@ -24,11 +24,11 @@ export function useMyCopilots() {
   }, [copilots])
 
   const addOrUpdate = (target: CopilotDetail) => {
-    addOrUpdateMyCopilot(target).catch((error) => console.error('useMyCopilots: failed to save copilot', error))
+    addOrUpdateMyCopilot(target).catch((error) => void 0)
   }
 
   const remove = (id: string) => {
-    removeMyCopilot(id).catch((error) => console.error('useMyCopilots: failed to remove copilot', error))
+    removeMyCopilot(id).catch((error) => void 0)
   }
 
   return {
@@ -46,7 +46,7 @@ export function useCopilotMemory() {
 
   const setEnabled = (owner: CopilotMemoryOwner, enabled: boolean) => {
     const update = enabled ? enableCopilotMemory(owner) : disableCopilotMemory(owner.id)
-    update.catch((error) => console.error('useCopilotMemory: failed to save memory ownership', error))
+    update.catch((error) => void 0)
   }
 
   return { owners, isEnabled, readEnabled: readCopilotMemoryEnabled, setEnabled }

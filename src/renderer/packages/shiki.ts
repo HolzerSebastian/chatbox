@@ -108,9 +108,7 @@ export async function preloadLanguage(language: string): Promise<void> {
   try {
     const h = await init()
     await ensureLang(h, normalizeLanguage(language))
-  } catch (error) {
-    console.error(`Failed to preload highlight language "${language}"`, error)
-  }
+  } catch (error) {}
 }
 
 export async function highlight(code: string, language: string, theme: ShikiTheme): Promise<string | null> {
@@ -127,7 +125,7 @@ export async function highlight(code: string, language: string, theme: ShikiThem
   } catch (error) {
     // The caller renders a plain <pre> fallback; a broken highlighter must not
     // surface an unhandled rejection for every code block (issue 1125).
-    console.error(`Failed to highlight code block (language: ${language})`, error)
+
     return null
   }
 }

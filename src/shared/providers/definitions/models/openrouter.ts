@@ -110,7 +110,6 @@ export default class OpenRouter extends AbstractAISDKModel {
       },
       this.dependencies
     ).catch((err) => {
-      console.error(err)
       return []
     })
   }

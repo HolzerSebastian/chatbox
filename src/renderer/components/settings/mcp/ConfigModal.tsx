@@ -23,7 +23,7 @@ import { useMCPServerStatus } from '@/hooks/mcp'
 import { MCPServer, mcpController } from '@/packages/mcp/controller'
 import type { MCPServerConfig } from '@/packages/mcp/types'
 import platform from '@/platform'
-import { trackEvent } from '@/utils/track'
+
 import { getConfigFromFormValues, getFormValuesFromConfig, type MCPServerConfigFormValues } from './utils'
 
 interface ConnectionTestingResult {
@@ -130,7 +130,7 @@ const ConfigForm: FC<{
     const config = getConfigFromFormValues(form.getValues())
     setTesting(true)
     setTestingResult(null)
-    trackEvent('test_mcp_server_connection', { type: config.transport.type })
+
     const server = new MCPServer(config)
     const controller = new AbortController()
     testingAbortController.current = controller
@@ -160,7 +160,6 @@ const ConfigForm: FC<{
   }
 
   const handleSubmit = (values: typeof form.values) => {
-    trackEvent('save_mcp_server', { type: values.transport.type })
     return props.onSave(getConfigFromFormValues(values))
   }
 

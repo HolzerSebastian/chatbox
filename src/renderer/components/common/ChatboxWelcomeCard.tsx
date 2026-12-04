@@ -1,8 +1,7 @@
 import { Button, Flex, Paper, Stack, Text } from '@mantine/core'
 import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { trackJkClickEvent } from '@/analytics/jk'
-import { JK_EVENTS } from '@/analytics/jk-events'
+
 import { navigateToSettings } from '@/modals/settings-navigation'
 import { openLinkWithAuth } from '@/packages/openLinkWithAuth'
 import * as remote from '@/packages/remote'
@@ -55,19 +54,14 @@ export function ChatboxWelcomeCard(props: { mode: HomeWelcomeCardMode; pageName:
                   if (pendingActionRef.current) return
 
                   pendingActionRef.current = true
-                  trackJkClickEvent(JK_EVENTS.FREE_LICENSE_CLAIM_CLICK, {
-                    pageName,
-                    content: 'welcome_card_expired',
-                  })
+
                   setPendingAction('purchase-plan')
                   openLinkWithAuth(
                     remote.buildChatboxUrl(
                       `/redirect_app/view_more_plans/${language}/?utm_source=app&utm_content=provider_cb_login_purchase`
                     )
                   )
-                    .catch((err) => {
-                      console.error('Failed to open purchase plan link:', err)
-                    })
+                    .catch((err) => {})
                     .finally(() => {
                       pendingActionRef.current = false
                       setPendingAction(null)
@@ -103,19 +97,14 @@ export function ChatboxWelcomeCard(props: { mode: HomeWelcomeCardMode; pageName:
                   if (pendingActionRef.current) return
 
                   pendingActionRef.current = true
-                  trackJkClickEvent(JK_EVENTS.FREE_LICENSE_CLAIM_CLICK, {
-                    pageName,
-                    content: 'welcome_card',
-                  })
+
                   setPendingAction('claim-free-plan')
                   openLinkWithAuth(
                     remote.buildChatboxUrl(
                       `/redirect_app/claim_free_plan/${language}/?utm_source=app&utm_content=provider_cb_login_claim_free`
                     )
                   )
-                    .catch((err) => {
-                      console.error('Failed to open claim free plan link:', err)
-                    })
+                    .catch((err) => {})
                     .finally(() => {
                       pendingActionRef.current = false
                       setPendingAction(null)
@@ -143,9 +132,7 @@ export function ChatboxWelcomeCard(props: { mode: HomeWelcomeCardMode; pageName:
                       `/redirect_app/view_more_plans/${language}/?utm_source=app&utm_content=provider_cb_login_more_plans`
                     )
                   )
-                    .catch((err) => {
-                      console.error('Failed to open view more plans link:', err)
-                    })
+                    .catch((err) => {})
                     .finally(() => {
                       pendingActionRef.current = false
                       setPendingAction(null)
@@ -167,9 +154,6 @@ export function ChatboxWelcomeCard(props: { mode: HomeWelcomeCardMode; pageName:
                 fw={600}
                 flex="0 1 auto"
                 onClick={() => {
-                  trackJkClickEvent(JK_EVENTS.LOGIN_BUTTON_CLICK, {
-                    pageName,
-                  })
                   navigateToSettings('chatbox-ai')
                 }}
               >

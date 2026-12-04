@@ -79,9 +79,7 @@ export function SessionMenu({
     try {
       await deleteSession(sessionId)
       router.navigate({ to: '/', replace: true })
-    } catch (error) {
-      console.error('Failed to delete session:', error)
-    }
+    } catch (error) {}
   }
 
   const handleViewSessionJson = useCallback(async () => {
@@ -98,7 +96,6 @@ export function SessionMenu({
     try {
       await copyAndSwitchSession(sessionId)
     } catch (error) {
-      console.error('Failed to duplicate conversation:', error)
       toastActions.add(t('Failed to duplicate conversation'))
     } finally {
       toastActions.remove(progressToast)

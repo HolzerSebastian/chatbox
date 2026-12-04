@@ -2,7 +2,7 @@ import { App } from '@capacitor/app'
 import { Browser } from '@capacitor/browser'
 import { Device } from '@capacitor/device'
 import type { SessionRowStorePort } from '@chatbox/core/ports'
-import { type AnalyticsEventParams, GOOGLE_ANALYTICS_MEASUREMENT_ID } from '@shared/analytics'
+import { type AnalyticsEventParams } from '@shared/analytics'
 import * as defaults from '@shared/defaults'
 import type { Config, Settings, ShortcutSetting } from '@shared/types'
 import localforage from 'localforage'
@@ -18,7 +18,6 @@ import { getBrowser, getOS } from '../packages/navigator'
 import type { Platform, PlatformType } from './interfaces'
 import type { KnowledgeBaseController } from './knowledge-base/interface'
 import MobileExporter from './mobile_exporter'
-import mobileLogger from './mobile_logger'
 import type { SessionAttachmentRagController } from './session-attachment-rag/interface'
 import { MobileSQLiteStorage } from './storages'
 import { parseFileLocallyInBrowser } from './web_platform_utils'
@@ -36,10 +35,8 @@ export default class MobilePlatform extends MobileSQLiteStorage implements Platf
 
   constructor() {
     super()
-    mobileLogger.init().catch((e) => console.error('Failed to init mobile logger:', e))
     // 监听深度链接 (Deep Links)
     App.addListener('appUrlOpen', (event) => {
-      console.debug('App URL opened:', event.url)
       this.handleDeepLink(event.url)
     })
   }
@@ -63,11 +60,7 @@ export default class MobilePlatform extends MobileSQLiteStorage implements Platf
       if (parsedUrl.hostname === 'auth' && parsedUrl.pathname === '/callback') {
         // 不需要，实际跳回到 app 后业务hooks useLogin 会处理后续动作
       }
-
-      console.warn('Unhandled deep link:', url)
-    } catch (error) {
-      console.error('Failed to handle deep link:', error)
-    }
+    } catch (error) {}
   }
 
   // 触发导航
@@ -75,7 +68,6 @@ export default class MobilePlatform extends MobileSQLiteStorage implements Platf
     if (this.navigationCallback) {
       this.navigationCallback(path)
     } else {
-      console.warn('Navigation callback not set, path:', path)
     }
   }
 
@@ -132,9 +124,7 @@ export default class MobilePlatform extends MobileSQLiteStorage implements Platf
           void handle.remove()
         }
       })
-      .catch((error) => {
-        console.warn('Failed to listen appStateChange:', error)
-      })
+      .catch((error) => {})
 
     document.addEventListener('visibilitychange', onVisibilityChange)
 
@@ -165,7 +155,6 @@ export default class MobilePlatform extends MobileSQLiteStorage implements Platf
         url,
       })
     } catch (error) {
-      console.error('Failed to open link with Browser plugin:', error)
       // 降级方案：使用 window.open（但在异步调用后可能被阻止）
       window.open(url)
     }
@@ -191,7 +180,6 @@ export default class MobilePlatform extends MobileSQLiteStorage implements Platf
       // 降级到 model 或 platform
       return info.model || info.platform || getOS()
     } catch (error) {
-      console.error('Failed to get device info:', error)
       // 降级方案：返回 OS 信息
       return getOS()
     }
@@ -243,37 +231,20 @@ export default class MobilePlatform extends MobileSQLiteStorage implements Platf
     return localforage.keys()
   }
 
-  public async initTracking() {
-    const conf = await this.getConfig()
-    window.gtag('config', GOOGLE_ANALYTICS_MEASUREMENT_ID, {
-      app_name: 'chatbox',
-      user_id: conf.uuid,
-      client_id: conf.uuid,
-      app_version: await this.getVersion(),
-      chatbox_platform_type: 'mobile',
-      chatbox_platform: await this.getPlatform(),
-      app_platform: await this.getPlatform(),
-    })
-  }
-  public trackingEvent(name: string, params: AnalyticsEventParams) {
-    window.gtag('event', name, params)
-  }
+  public async initTracking() {}
+  public trackingEvent(name: string, params: AnalyticsEventParams) {}
 
   public async shouldShowAboutDialogWhenStartUp(): Promise<boolean> {
     return false
   }
 
-  public async appLog(level: string, message: string): Promise<void> {
-    mobileLogger.log(level, message)
-  }
+  public async appLog(level: string, message: string): Promise<void> {}
 
   public async exportLogs(): Promise<string> {
-    return mobileLogger.exportLogs()
+    return ''
   }
 
-  public async clearLogs(): Promise<void> {
-    return mobileLogger.clearLogs()
-  }
+  public async clearLogs(): Promise<void> {}
 
   public async ensureAutoLaunch(enable: boolean) {
     return
@@ -321,7 +292,7 @@ export default class MobilePlatform extends MobileSQLiteStorage implements Platf
   }
 
   installUpdate(): Promise<void> {
-    throw new Error('Method not implemented.')
+    throw new Error('Software updates are disabled in this build')
   }
 
   public getKnowledgeBaseController(): KnowledgeBaseController {

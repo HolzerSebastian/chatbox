@@ -60,7 +60,7 @@ function onMobileBackButton(callback: () => void) {
       }
       removeListener = () => void handle.remove()
     })
-    .catch((error) => console.warn('Failed to listen for mobile back button:', error))
+    .catch((error) => void 0)
 
   return () => {
     cancelled = true
@@ -134,7 +134,6 @@ export function ClientNotificationWindow({ dependencies }: { dependencies: Clien
         })
         return nextNotification
       } catch (error) {
-        console.warn('Failed to load client notification:', error)
         return null
       }
     }
@@ -164,7 +163,7 @@ export function ClientNotificationWindow({ dependencies }: { dependencies: Clien
           setClaimedBatchId(notification.batch_id)
         })
       })
-      .catch((error) => console.warn('Failed to claim client notification:', error))
+      .catch((error) => void 0)
     return () => {
       active = false
       setClaimedBatchId(null)
@@ -189,30 +188,20 @@ export function ClientNotificationWindow({ dependencies }: { dependencies: Clien
     displayedRef.current = true
     try {
       dependencies.markBatchDisplayed(notification.batch_id)
-    } catch (error) {
-      console.warn('Failed to mark client notification as displayed:', error)
-    }
+    } catch (error) {}
     try {
       dependencies.trackImpression(notification)
-    } catch (error) {
-      console.warn('Failed to track client notification impression:', error)
-    }
+    } catch (error) {}
   }
 
   const openBodyLink = (url: string) => {
     if (!notification) return
     try {
       dependencies.trackLinkClick(notification)
-    } catch (error) {
-      console.warn('Failed to track client notification link click:', error)
-    }
+    } catch (error) {}
     try {
-      void Promise.resolve(dependencies.openLink(url)).catch((error) => {
-        console.warn('Failed to open client notification link:', error)
-      })
-    } catch (error) {
-      console.warn('Failed to open client notification link:', error)
-    }
+      void Promise.resolve(dependencies.openLink(url)).catch((error) => {})
+    } catch (error) {}
   }
 
   return (

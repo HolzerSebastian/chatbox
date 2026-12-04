@@ -128,7 +128,6 @@ export function createAfetch(
         // 状态码不在 200～299 之间，一般是接口报错了，这里也需要抛错后重试
         if (!res.ok) {
           const response = await res.text().catch((e: unknown) => {
-            console.error('[afetch] Failed to read error response body:', e)
             return ''
           })
           const requestId = getChatboxRequestId(response, res.headers)
@@ -297,8 +296,6 @@ export function createAuthenticatedAfetch(config: AuthenticatedAfetchConfig) {
 
         // 检查 401 Unauthorized
         if (res.status === 401) {
-          console.debug('🔄 Access token expired, refreshing...')
-
           // 防止并发刷新：如果已有刷新请求，等待它完成
           if (!refreshPromise) {
             refreshPromise = (async () => {
@@ -308,12 +305,10 @@ export function createAuthenticatedAfetch(config: AuthenticatedAfetchConfig) {
                   throw new ApiError('No refresh token available')
                 }
 
-                console.debug('🔑 Refreshing access token with refresh token...')
                 const newTokens = await refreshTokens(currentTokens.refreshToken)
-                console.debug('✅ Token refreshed successfully')
+
                 return newTokens
               } catch (error) {
-                console.error('❌ Failed to refresh token:', error)
                 // 刷新失败，清除所有 tokens
                 await clearTokens()
                 throw new ApiError('Token refresh failed, please login again')
@@ -332,12 +327,10 @@ export function createAuthenticatedAfetch(config: AuthenticatedAfetchConfig) {
             headers: buildHeaders(newTokens.accessToken),
           }
 
-          console.debug('🔄 Retrying request with new token...')
           const retryRes = await fetch(url as RequestInfo, init)
 
           if (!retryRes.ok) {
             const response = await retryRes.text().catch((e: unknown) => {
-              console.error('[authenticatedAfetch] Failed to read retry error response body:', e)
               return ''
             })
             const requestId = getChatboxRequestId(response, retryRes.headers)
@@ -363,7 +356,6 @@ export function createAuthenticatedAfetch(config: AuthenticatedAfetchConfig) {
         // 其他错误状态码
         if (!res.ok) {
           const response = await res.text().catch((e: unknown) => {
-            console.error('[authenticatedAfetch] Failed to read error response body:', e)
             return ''
           })
           const requestId = getChatboxRequestId(response, res.headers)

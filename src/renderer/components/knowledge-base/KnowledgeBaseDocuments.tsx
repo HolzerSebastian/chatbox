@@ -41,16 +41,14 @@ import type React from 'react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
-import { trackJkClickEvent } from '@/analytics/jk'
-import { JK_EVENTS, JK_PAGE_NAMES } from '@/analytics/jk-events'
-import { bucketPlausibleCount } from '@/analytics/plausible'
+
 import { AppTooltip as Tooltip } from '@/components/ui/tooltip'
 import { useKnowledgeBaseFiles, useKnowledgeBaseFilesActions, useKnowledgeBaseFilesCount } from '@/hooks/knowledge-base'
 import { useChunksPreview } from '@/hooks/useChunksPreview'
 import { toastError } from '@/packages/toast'
 import platform from '@/platform'
 import { useSettingsStore } from '@/stores/settingsStore'
-import { trackEvent } from '@/utils/track'
+
 import ChunksPreviewModal from './ChunksPreviewModal'
 import { KnowledgeBaseFileErrorButton } from './KnowledgeBaseFileErrorButton'
 import {
@@ -302,7 +300,7 @@ const KnowledgeBaseDocuments: React.FC<KnowledgeBaseDocumentsProps> = ({ knowled
         uploadResults.forEach((result, index) => {
           if (result.status === 'rejected') {
             const fileName = correctedFiles[index]?.name || 'Unknown file'
-            console.error(`[Upload] Failed to upload file ${fileName}:`, result.reason)
+
             toastError(
               t('Failed to upload {{filename}}: {{error}}', {
                 filename: fileName,
@@ -332,12 +330,6 @@ const KnowledgeBaseDocuments: React.FC<KnowledgeBaseDocumentsProps> = ({ knowled
         // Track successful uploads only
         if (successfulUploads.length > 0) {
           const uploadedFileTypes = new Set(correctedFiles.map((file) => file.type || 'unknown'))
-          trackEvent('knowledge_base_document_added', {
-            file_count: bucketPlausibleCount(successfulUploads.length),
-            attempted_file_count: bucketPlausibleCount(files.length),
-            failed_file_count: bucketPlausibleCount(blockedUploadCount),
-            file_type_count: bucketPlausibleCount(uploadedFileTypes.size),
-          })
 
           // Immediately refresh the data to show the new files
           await Promise.all([refetch(), refetchCount()])
@@ -351,7 +343,6 @@ const KnowledgeBaseDocuments: React.FC<KnowledgeBaseDocumentsProps> = ({ knowled
           }
         }
       } catch (error) {
-        console.error('[Upload] Upload operation failed:', error)
         toastError(
           t('Upload failed: {{error}}', {
             error: (error as Error)?.message || 'Unknown error',
@@ -469,9 +460,7 @@ const KnowledgeBaseDocuments: React.FC<KnowledgeBaseDocumentsProps> = ({ knowled
         if (knowledgeBase?.id) {
           invalidateFiles(knowledgeBase.id)
         }
-      } catch (error) {
-        console.error('Failed to delete file:', error)
-      }
+      } catch (error) {}
     },
     [knowledgeBase?.id, invalidateFiles]
   )
@@ -488,9 +477,7 @@ const KnowledgeBaseDocuments: React.FC<KnowledgeBaseDocumentsProps> = ({ knowled
           refetchCount()
           invalidateFiles(knowledgeBase.id)
         }
-      } catch (error) {
-        console.error('Failed to retry file:', error)
-      }
+      } catch (error) {}
     },
     [knowledgeBase?.id, refetch, refetchCount, invalidateFiles]
   )
@@ -507,9 +494,7 @@ const KnowledgeBaseDocuments: React.FC<KnowledgeBaseDocumentsProps> = ({ knowled
           refetchCount()
           invalidateFiles(knowledgeBase.id)
         }
-      } catch (error) {
-        console.error('Failed to pause file:', error)
-      }
+      } catch (error) {}
     },
     [knowledgeBase?.id, refetch, refetchCount, invalidateFiles]
   )
@@ -526,9 +511,7 @@ const KnowledgeBaseDocuments: React.FC<KnowledgeBaseDocumentsProps> = ({ knowled
           refetchCount()
           invalidateFiles(knowledgeBase.id)
         }
-      } catch (error) {
-        console.error('Failed to resume file:', error)
-      }
+      } catch (error) {}
     },
     [knowledgeBase?.id, refetch, refetchCount, invalidateFiles]
   )
@@ -587,7 +570,6 @@ const KnowledgeBaseDocuments: React.FC<KnowledgeBaseDocumentsProps> = ({ knowled
         )
       }
     } catch (error) {
-      console.error('Error formatting date:', timestamp, error)
       return 'Invalid date'
     }
   }
@@ -688,7 +670,6 @@ const KnowledgeBaseDocuments: React.FC<KnowledgeBaseDocumentsProps> = ({ knowled
         input.click()
       }, 10)
     } catch (error) {
-      console.error('Failed to upload file:', error)
       toastError(
         t('Failed to open file dialog: {{error}}', {
           error: (error as Error)?.message || 'Unknown error',
@@ -881,10 +862,6 @@ const KnowledgeBaseDocuments: React.FC<KnowledgeBaseDocumentsProps> = ({ knowled
                         c="dimmed"
                         className="cursor-pointer hover:text-blue-500 transition-colors"
                         onClick={() => {
-                          trackJkClickEvent(JK_EVENTS.FREE_LICENSE_CLAIM_CLICK, {
-                            pageName: JK_PAGE_NAMES.SETTING_PAGE,
-                            content: 'kb_error',
-                          })
                           platform.openLink('https://chatboxai.app/login')
                         }}
                       >

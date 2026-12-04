@@ -29,7 +29,6 @@ export class QueritSearch extends WebSearch {
       })
       return { items }
     } catch (error) {
-      console.error('Querit search error:', error)
       throw error
     }
   }

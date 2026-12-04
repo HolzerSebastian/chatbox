@@ -126,7 +126,6 @@ export function parseProviderFromJson(
   } catch (err) {
     // In test environment, don't log expected errors
     if (process.env.NODE_ENV !== 'test') {
-      console.error('Failed to parse provider config:', err)
     }
     return undefined
   }
@@ -147,7 +146,6 @@ export function validateProviderConfig(config: unknown): ProviderConfig | undefi
   } catch (err) {
     // In test environment, don't log expected errors
     if (process.env.NODE_ENV !== 'test') {
-      console.error('Provider config validation failed:', err)
     }
     return undefined
   }

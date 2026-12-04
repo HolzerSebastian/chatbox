@@ -232,7 +232,6 @@ export const SkillsSection: FC = () => {
       })
       notifySkillsChanged()
     } catch (err) {
-      console.error('Failed to discover skills:', err)
     } finally {
       setLoading(false)
     }
@@ -287,9 +286,7 @@ export const SkillsSection: FC = () => {
   const handleOpenFolder = useCallback(async () => {
     try {
       await skillsController.openSkillsDirectory()
-    } catch (err) {
-      console.error('Failed to open skills directory:', err)
-    }
+    } catch (err) {}
   }, [])
 
   const parseGitHubRepo = useCallback((url: string): { owner: string; repo: string } | null => {

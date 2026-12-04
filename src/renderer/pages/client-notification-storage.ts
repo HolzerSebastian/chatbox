@@ -3,7 +3,7 @@ export const CLIENT_NOTIFICATION_DISPLAYED_BATCHES_KEY = 'chatbox.client-notific
 export async function withWebNotificationDisplayLock(display: () => Promise<void>): Promise<void> {
   if (!navigator.locks) {
     // Cross-tab delivery requires an atomic same-origin lock; skip when the browser cannot provide it.
-    console.warn('Client notifications require Web Locks in the browser')
+
     return
   }
   // ponytail: one visible notification per origin; use batch-specific locks only if concurrent dialogs become necessary.

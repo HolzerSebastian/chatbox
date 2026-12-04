@@ -44,7 +44,7 @@ import { nonSessionStorageKey } from '@/storage/non-session-key'
 import { StorageKeyGenerator } from '@/storage/StoreStorage'
 import { authInfoStore } from '@/stores/authInfoStore'
 import { getChatboxAIParserAccountError } from '@/utils/file-parse-error'
-import { reportError } from '@/utils/sentry'
+
 import * as defaults from '../../shared/defaults'
 import { SESSION_ATTACHMENT_RAG_LOG_PREFIX } from '../../shared/session-attachment-rag/logging'
 import { createMessage, type Message, SessionSettingsSchema, TOKEN_CACHE_KEYS } from '../../shared/types'
@@ -197,21 +197,6 @@ async function reportFilePreprocessFailure(
   extraTags?: Record<string, string | number>
 ): Promise<void> {
   const storageTags = failure.code === FILE_STORAGE_QUOTA_EXCEEDED_ERROR ? await getStorageEstimateTags() : {}
-  reportError(createSafeReportedError(failure.originalError, failure.code), {
-    domain: 'file-attachment',
-    operation: 'preprocess-file',
-    priority: 'high',
-    tags: {
-      error_type: getSafeErrorType(failure.originalError),
-      file_extension: getSafeFileExtension(file.name),
-      file_size_bucket: getFileSizeBucket(file.size),
-      platform_type: platform.type,
-      preprocess_stage: failure.stage,
-      user_error_code: failure.code,
-      ...storageTags,
-      ...extraTags,
-    },
-  })
 }
 
 function normalizeFilePreprocessFailure(error: unknown, stage: FilePreprocessStage): FilePreprocessFailure | undefined {

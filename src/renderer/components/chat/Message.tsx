@@ -34,7 +34,6 @@ import {
   IconFileZip,
   IconInfoCircle,
   IconLoader2,
-  IconMessageReport,
   IconPencil,
   IconPhotoPlus,
   IconPlayerStopFilled,
@@ -48,9 +47,8 @@ import clsx from 'clsx'
 import type React from 'react'
 import { type FC, forwardRef, type MouseEventHandler, memo, useCallback, useMemo, useRef, useState } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
-import { trackAgentModeSuggestionAction } from '@/analytics/agent-mode'
-import { trackJkClickEvent } from '@/analytics/jk'
-import { JK_EVENTS, JK_PAGE_NAMES } from '@/analytics/jk-events'
+
+import { JK_EVENTS } from '@/analytics/jk-events'
 import { rendererApplication } from '@/app/renderer-application'
 import Markdown from '@/components/Markdown'
 import StreamingTextFade from '@/components/StreamingTextFade'
@@ -328,17 +326,6 @@ const _Message: FC<Props> = (props) => {
         .then(([read, previousUser]) => {
           const session = read?.header
           const fileCount = previousUser?.files?.length ?? 0
-          trackAgentModeSuggestionAction({
-            action,
-            hasFiles: fileCount > 0,
-            fileCount,
-            context: {
-              sessionId,
-              mode: action === 'accept' ? 'work_mode' : 'chat_mode',
-              provider: session?.settings?.provider,
-              model: session?.settings?.modelId,
-            },
-          })
         })
         .catch(() => {})
     },
@@ -449,10 +436,6 @@ const _Message: FC<Props> = (props) => {
       }
     }
 
-  const onReport = useCallback(async () => {
-    await NiceModal.show('report-content', { contentId: getMessageText(msg) || msg.id })
-  }, [msg])
-
   const onDelMsg = useCallback(async () => {
     const shouldConfirmCacheBreak =
       confirmCacheBreakingDelete || (await shouldConfirmPromptCacheDelete?.(msg.id, 'message')) === true
@@ -545,10 +528,6 @@ const _Message: FC<Props> = (props) => {
   const trackWithSessionName = useCallback(
     async (event: string) => {
       const read = await rendererApplication.sessions.getSessionHeader(sessionId).catch(() => null)
-      trackJkClickEvent(event, {
-        pageName: JK_PAGE_NAMES.CHAT_PAGE,
-        content: read?.header.name,
-      })
     },
     [sessionId]
   )
@@ -771,15 +750,6 @@ const _Message: FC<Props> = (props) => {
       },
       ...(compactHereMenuItem ? [compactHereMenuItem] : []),
       { divider: true },
-      ...(msg.role === 'assistant'
-        ? [
-            {
-              text: t('report'),
-              icon: IconMessageReport,
-              onClick: onReport,
-            },
-          ]
-        : []),
       ...(process.env.NODE_ENV === 'development'
         ? [
             {
@@ -807,7 +777,6 @@ const _Message: FC<Props> = (props) => {
     [
       t,
       msg.role,
-      onReport,
       quoteMsg,
       onDelMsg,
       onViewMessageJson,
@@ -839,7 +808,7 @@ const _Message: FC<Props> = (props) => {
           .then((confirm) => {
             if (actionMenuRequest.current === request) setConfirmCacheBreakingDelete(confirm === true)
           })
-          .catch((error) => console.error('Unable to read delete context', error))
+          .catch((error) => void 0)
       }
     },
     [canDeleteMessage, msg.id, shouldConfirmPromptCacheDelete]
@@ -1086,7 +1055,7 @@ const _Message: FC<Props> = (props) => {
           ))}
         </Box>
         {props.sessionType === 'picture' && contentParts.filter((p) => p.type === 'image').length > 0 && (
-          <PictureGallery pictures={contentParts.filter((p) => p.type === 'image')} onReport={onReport} />
+          <PictureGallery pictures={contentParts.filter((p) => p.type === 'image')} />
         )}
         {isBubbleLayout && errorTipsElement}
         <Modal

@@ -1,3 +1,5 @@
+> Historical documentation: telemetry, diagnostic logging and software update checks have been removed from this build. See [the current audit](../telemetry-removal.md).
+
 # 自动更新系统
 
 > Last updated: 2026-04

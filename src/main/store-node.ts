@@ -75,7 +75,7 @@ export function getSettings(): Settings {
     // Keep the persisted value intact for recovery, and do not infer telemetry consent from invalid settings.
     return { ...defaults.settings(), allowReportingAndTracking: false }
   }
-  return settings
+  return { ...settings, allowReportingAndTracking: false, autoUpdate: false, betaUpdate: false }
 }
 
 export function getConfig(): Config {

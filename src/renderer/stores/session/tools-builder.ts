@@ -11,7 +11,7 @@ import type { UserExecApprovalSource } from '@shared/types/user-exec'
 import { getMessageText } from '@shared/utils/message'
 import { validatedToolSchema } from '@shared/validated-tool-schema'
 import type { ModelMessage, ToolSet } from 'ai'
-import { trackAgentModeFullAccessBypass } from '@/analytics/agent-mode'
+
 import { languageNameMap } from '@/i18n/locales'
 import { mcpController } from '@/packages/mcp/controller'
 import { generateCommandExplanation } from '@/packages/model-calls/command-explanation'
@@ -365,18 +365,14 @@ export async function buildToolsForSession(
   if (knowledgeBase && kbSupported) {
     try {
       kbToolSet = await getKBToolSet(knowledgeBase.id, knowledgeBase.name)
-    } catch (err) {
-      console.error('Failed to load knowledge base toolset:', err)
-    }
+    } catch (err) {}
   }
 
   let sessionAttachmentRagToolSet: Awaited<ReturnType<typeof getSessionAttachmentRagToolSet>> | null = null
   if (needSessionAttachmentRagToolSet) {
     try {
       sessionAttachmentRagToolSet = await getSessionAttachmentRagToolSet(sessionAttachmentIds)
-    } catch (err) {
-      console.error('Failed to load session attachment RAG toolset:', err)
-    }
+    } catch (err) {}
   }
 
   const userWorkingDirectories = options.sessionSettings?.workingDirectories?.filter((dir) => dir.trim().length > 0)
@@ -698,9 +694,7 @@ function buildLoadSkillTool(
       // Trigger agent mode activation
       try {
         options.onAgentModeActivated?.()
-      } catch (err) {
-        console.warn('onAgentModeActivated callback failed:', err)
-      }
+      } catch (err) {}
 
       return {
         instructions: result.body,
@@ -766,9 +760,7 @@ function buildInstallSkillTool(options: BuildToolsOptions): ToolSet[string] {
       // Trigger agent mode activation
       try {
         options.onAgentModeActivated?.()
-      } catch (err) {
-        console.warn('onAgentModeActivated callback failed:', err)
-      }
+      } catch (err) {}
 
       return {
         success: true,
@@ -873,7 +865,6 @@ function buildUserExecTool(options: BuildToolsOptions): ToolSet[string] {
         // Track when Full Access skipped an approval, regardless of whether the
         // command later succeeds — failed bypassed attempts are the audit signal.
         if (!alreadyApproved && agentFullAccess) {
-          trackAgentModeFullAccessBypass({ tool: 'user_exec' })
         }
         throwIfAborted(toolOptions.abortSignal)
         hostExecutionStarted = true

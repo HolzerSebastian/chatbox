@@ -51,7 +51,6 @@ const SessionFolderCreate = NiceModal.create(() => {
     try {
       close(await createSessionFolder(trimmed, directory))
     } catch (error) {
-      console.error('Failed to create project:', error)
       toastActions.add(t('Failed to create project. Please try again.') || '')
       setCreating(false)
     }

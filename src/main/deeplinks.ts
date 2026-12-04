@@ -1,5 +1,5 @@
 import type { BrowserWindow } from 'electron'
-import log from 'electron-log/main'
+import { disabledLogger as log } from '../shared/utils/disabled-logger'
 
 export function isDesktopDeepLink(link: string): boolean {
   // Accept old links passed to an already-running app without registering old schemes.

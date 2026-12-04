@@ -34,7 +34,7 @@ export default function MobileExecutionHost() {
       .then(({ isActive }) => {
         if (!cancelled && !receivedState) capacitorExecution.setForeground(isActive)
       })
-      .catch((error) => console.warn('Failed to read execution app state:', error))
+      .catch((error) => void 0)
     return () => {
       cancelled = true
       void subscription.then((listener) => listener.remove()).catch(() => undefined)

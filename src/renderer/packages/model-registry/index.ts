@@ -134,9 +134,7 @@ export function getModelContextWindowWithDefault(modelId: string): number {
  * Backward-compatible with the old model-context module.
  */
 export function prefetchModelContextData(): void {
-  prefetchModelRegistry().catch((error: unknown) => {
-    console.error('[model-registry] Prefetch failed:', error)
-  })
+  prefetchModelRegistry().catch((error: unknown) => {})
 }
 
 export function useModelRegistryVersion(): number {

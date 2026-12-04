@@ -43,8 +43,7 @@ import {
   useState,
 } from 'react'
 import { useTranslation } from 'react-i18next'
-import { trackAgentModeSelect, trackSmartSwitchingClick, trackWebSearchClick } from '@/analytics/agent-mode'
-import { rendererApplication } from '@/app/renderer-application'
+
 import { AppTooltip as Tooltip } from '@/components/ui/tooltip'
 import { useKnowledgeBases } from '@/hooks/knowledge-base'
 import { useMCPServerStatus, useToggleMCPServer } from '@/hooks/mcp'
@@ -303,7 +302,6 @@ const AgentModePanel = forwardRef<AgentModePanelHandle, AgentModePanelProps>(fun
       try {
         await setSessionAgentMode(sessionId, value)
       } catch (error) {
-        console.error('Failed to save chat mode', error)
         toastActions.add(t('Failed to save settings'))
       } finally {
         setPendingMode(null)
@@ -319,12 +317,7 @@ const AgentModePanel = forwardRef<AgentModePanelHandle, AgentModePanelProps>(fun
         return
       }
       if (entry.value === value) return
-      trackAgentModeSelect({
-        sessionId,
-        mode: value === 'on' ? 'work_mode' : 'chat_mode',
-        provider: providerId,
-        model: modelId,
-      })
+
       // Remember the explicit choice so new chats start in the same mode.
       if (value !== 'auto') {
         setAgentModeLastSelected(value)
@@ -335,15 +328,6 @@ const AgentModePanel = forwardRef<AgentModePanelHandle, AgentModePanelProps>(fun
   )
   const handleSmartSwitchingChange = useCallback(
     (enabled: boolean) => {
-      trackSmartSwitchingClick(
-        {
-          sessionId,
-          mode: 'chat_mode',
-          provider: providerId,
-          model: modelId,
-        },
-        enabled
-      )
       setAgentModeSmartSwitchingDefault(enabled)
       void saveMode(enabled ? 'auto' : 'off')
     },
@@ -1128,16 +1112,7 @@ const AgentModePanel = forwardRef<AgentModePanelHandle, AgentModePanelProps>(fun
                       size="xs"
                       onChange={(e) => {
                         const enabled = e.currentTarget.checked
-                        trackWebSearchClick(
-                          {
-                            sessionId,
-                            mode: agentModeUIState.isActive ? 'work_mode' : 'chat_mode',
-                            provider: providerId,
-                            model: modelId,
-                          },
-                          enabled,
-                          webSearchProvider
-                        )
+
                         onWebBrowsingChange(enabled)
                       }}
                     />

@@ -31,7 +31,6 @@ class CrossPlatformStorage {
         const store = localforage.createInstance({ name: this.name })
         return await store.getItem<string>(key)
       } catch (error) {
-        console.error('Error accessing localforage:', error)
         return this.memoryFallback.get(key) || null
       }
     }
@@ -49,7 +48,6 @@ class CrossPlatformStorage {
         await store.setItem(key, value)
         return
       } catch (error) {
-        console.error('Error accessing localforage:', error)
         this.memoryFallback.set(key, value)
         return
       }
@@ -68,7 +66,6 @@ class CrossPlatformStorage {
         await store.removeItem(key)
         return
       } catch (error) {
-        console.error('Error accessing localforage:', error)
         this.memoryFallback.delete(key)
         return
       }
@@ -99,9 +96,7 @@ async function cacheWithStorage<T>(
     if (cachedStr) {
       try {
         cache = JSON.parse(cachedStr)
-      } catch (e) {
-        console.error(`Error parsing cache for key ${key}:`, e)
-      }
+      } catch (e) {}
     }
   }
 

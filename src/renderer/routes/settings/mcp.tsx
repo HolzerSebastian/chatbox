@@ -46,9 +46,7 @@ export function RouteComponent() {
       try {
         const config = parseServerFromJson(decodeBase64(searchParams.install))
         setInstallConfig(config)
-      } catch (err) {
-        console.error(err)
-      }
+      } catch (err) {}
       // Clear search params immediately after reading
       navigate({
         to: '/settings/mcp',

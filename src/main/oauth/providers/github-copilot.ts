@@ -1,4 +1,4 @@
-import log from 'electron-log/main'
+import { disabledLogger as log } from '../../../shared/utils/disabled-logger'
 import type { DeviceCodeOAuthProvider } from '../types'
 
 const decode = (s: string) => Buffer.from(s, 'base64').toString()

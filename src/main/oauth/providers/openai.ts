@@ -1,4 +1,4 @@
-import log from 'electron-log/main'
+import { disabledLogger as log } from '../../../shared/utils/disabled-logger'
 import type { OAuthCredentials } from '../../../shared/oauth'
 import { createCallbackServer } from '../callback-server'
 import { generatePKCE, generateState } from '../pkce'

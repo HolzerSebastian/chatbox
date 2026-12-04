@@ -284,65 +284,7 @@ export async function deleteSkill(skillName: string): Promise<DeleteResult> {
 }
 
 export async function checkForUpdates(skillName: string): Promise<UpdateCheckResult> {
-  try {
-    if (!skillName || !isValidSkillName(skillName)) {
-      return { hasUpdate: false, error: 'Invalid skill name' }
-    }
-
-    const skillDir = resolveSkillDir(skillName)
-    if (!skillDir) {
-      return { hasUpdate: false, error: 'Invalid skill name' }
-    }
-
-    const source = readSourceJson(skillDir)
-
-    if (!source) {
-      return { hasUpdate: false, error: 'No source.json found for this skill' }
-    }
-
-    if (!source.repo) {
-      return { hasUpdate: false, error: 'Skill has no repository information' }
-    }
-
-    const parsed = parseGitHubUrl(source.repo)
-    if (!parsed) {
-      return { hasUpdate: false, error: `Invalid repo format: ${source.repo}` }
-    }
-
-    // Preferred path: compare the per-skill subtree SHA recorded at install time.
-    // This only changes when files under the skill path change, so unrelated
-    // commits to the repo (or to sibling skills) don't trigger false updates.
-    if (source.treeSha) {
-      const latestTreeSha = await getSkillTreeSha(parsed.owner, parsed.repo, source.skillPath || '')
-      if (!latestTreeSha) {
-        return { hasUpdate: false, error: 'Could not fetch latest skill tree' }
-      }
-      return {
-        hasUpdate: source.treeSha !== latestTreeSha,
-        currentHash: source.treeSha,
-        latestHash: latestTreeSha,
-      }
-    }
-
-    // Legacy fallback: skills installed before per-skill tree tracking recorded the
-    // repository HEAD commit, so compare against that (still avoids the per-path
-    // commits API, at the cost of false positives from unrelated repo commits).
-    const latestHash = await getLatestCommitHash(parsed.owner, parsed.repo, '')
-    if (!latestHash) {
-      return { hasUpdate: false, error: 'Could not fetch latest commit hash' }
-    }
-
-    const currentHash = source.commitHash
-    return {
-      hasUpdate: !!currentHash && currentHash !== latestHash,
-      currentHash: currentHash || undefined,
-      latestHash,
-    }
-  } catch (error) {
-    const message = error instanceof Error ? error.message : 'Unknown error'
-    log.error(`Failed to check updates for "${skillName}"`, error)
-    return { hasUpdate: false, error: message }
-  }
+  return { hasUpdate: false }
 }
 
 const MAX_SKILL_SIZE_BYTES = 50 * 1024 * 1024 // 50MB

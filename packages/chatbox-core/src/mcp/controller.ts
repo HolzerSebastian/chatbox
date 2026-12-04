@@ -276,7 +276,6 @@ async function createAutoClient(
       throw error
     }
 
-    console.error('Streamable HTTP connection failed, trying legacy SSE', formatMCPError(error, transportConfig))
     try {
       const fallbackTransport = new NegotiatingSSEClientTransport(url, transportOptions)
       register(fallbackTransport)
@@ -315,7 +314,6 @@ async function createLegacyClient(
           name,
           transport,
           onUncaughtError(error: unknown) {
-            console.error('mcp:client:onUncaughtError', formatMCPError(error, transportConfig))
             errorMessage += formatMCPError(error, transportConfig)
           },
         }),
@@ -323,9 +321,7 @@ async function createLegacyClient(
         dependencies.reportSchemaWarning
       )
     } catch (err) {
-      transport
-        .close()
-        .catch((error: unknown) => console.error('MCP close failed', formatMCPError(error, transportConfig)))
+      transport.close().catch((error: unknown) => void 0)
       let message = (err as Error).message
       if (errorMessage && !message.includes(errorMessage)) {
         message += `\n${errorMessage}`
@@ -344,9 +340,7 @@ async function createLegacyClient(
         await createMCPClient({
           name,
           transport,
-          onUncaughtError(error: unknown) {
-            console.error('mcp:client:onUncaughtError', formatMCPError(error, transportConfig))
-          },
+          onUncaughtError(error: unknown) {},
         }),
         dependencies.mobile,
         dependencies.reportSchemaWarning
@@ -354,7 +348,7 @@ async function createLegacyClient(
     } catch (err) {
       const status = err && typeof err === 'object' && 'code' in err ? err.code : undefined
       if (dependencies.mobile && status !== 404 && status !== 405) throw err
-      console.error('Streamable HTTP connection failed', formatMCPError(err, transportConfig))
+
       try {
         const fallbackTransport = new LegacySSEClientTransport(new URL(transportConfig.url), {
           requestInit: { headers: transportConfig.headers },
@@ -365,9 +359,7 @@ async function createLegacyClient(
           await createMCPClient({
             name,
             transport: fallbackTransport,
-            onUncaughtError(error: unknown) {
-              console.error('mcp:client:onUncaughtError', formatMCPError(error, transportConfig))
-            },
+            onUncaughtError(error: unknown) {},
           }),
           dependencies.mobile,
           dependencies.reportSchemaWarning

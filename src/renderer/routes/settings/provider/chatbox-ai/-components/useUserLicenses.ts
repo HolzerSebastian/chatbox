@@ -28,7 +28,6 @@ export function useUserLicenses({ loginState }: UseUserLicensesParams) {
             setSelectedLicenseKey(userLicenses[0].key)
           }
         } catch (error) {
-          console.error('Failed to fetch licenses:', error)
         } finally {
           setLoadingLicenses(false)
         }
@@ -51,7 +50,6 @@ export function useUserLicenses({ loginState }: UseUserLicensesParams) {
           const detail = await getLicenseDetail({ licenseKey: selectedLicenseKey })
           setLicenseDetail(detail)
         } catch (error) {
-          console.error('Failed to fetch license detail:', error)
           setLicenseDetail(null)
         } finally {
           setLoadingLicenseDetail(false)
