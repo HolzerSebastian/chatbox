@@ -383,8 +383,8 @@ export async function withTransaction<T>(operation: () => Promise<T>): Promise<T
 export async function cleanupInterruptedIndexingAttachments() {
   try {
     const result = await db.execute({
-      sql: 'UPDATE session_attachment SET status = ?, processing_started_at = NULL, completed_at = NULL WHERE status = ?',
-      args: ['failed', 'indexing'],
+      sql: 'UPDATE session_attachment SET status = ?, processing_started_at = NULL, completed_at = NULL WHERE status IN (?, ?)',
+      args: ['failed', 'indexing', 'pending'],
     })
     const affectedRows = result.rowsAffected || 0
     if (affectedRows > 0) {
@@ -396,7 +396,7 @@ export async function cleanupInterruptedIndexingAttachments() {
   } catch (error) {
     log.error(`${SESSION_ATTACHMENT_RAG_LOG_PREFIX} [DB] Failed to cleanup interrupted indexing attachments:`, error)
 
-    return 0
+    throw error
   }
 }
 

@@ -120,15 +120,23 @@ function PendingActionBar({ session }: { session: Session }) {
   )
 }
 
-function renderBar(session: Session) {
+function renderBar(session: Session, checkCost = true) {
   const queryClient = new QueryClient()
-  return render(<PendingActionBar session={session} />, {
+  const view = render(<PendingActionBar session={session} />, {
     wrapper: ({ children }) => (
       <QueryClientProvider client={queryClient}>
         <MantineProvider>{children}</MantineProvider>
       </QueryClientProvider>
     ),
   })
+  if (checkCost) {
+    const button = screen.queryByRole('button', { name: 'Check image cost' })
+    if (button) {
+      armBar()
+      fireEvent.click(button)
+    }
+  }
+  return view
 }
 
 /** Let the input-protection window elapse so decision clicks register. */
@@ -194,8 +202,7 @@ const imageApproval = pausedPart({
   },
 })
 const alwaysAllowLabel = 'Always allow this license to use compute points for images on this device'
-const chargeLine =
-  'This request will use 1 image quota first, then charge 2 × 27,000 points/image = 54,000 points. Approving confirms this charge.'
+const chargeLine = `This request will use 1 image quota first, then charge 2 × ${(27000).toLocaleString()} points/image = ${(54000).toLocaleString()} points. Approving confirms this charge.`
 const quotaOnlyLine = 'This request will consume 1 image quota.'
 const pointsFallbackLine =
   'This request may use remaining image quota first, with any additional images charged in compute points.'
@@ -227,6 +234,14 @@ function withImageCount(count: number): MessageToolCallPart {
 const chargedImageApproval = withImageCount(3)
 
 describe('PendingActionBar', () => {
+  it('does not contact the billing server for a restored image approval until cost is requested', async () => {
+    renderBar(makeSession([imageApproval]), false)
+    expect(refreshImageLicense).not.toHaveBeenCalled()
+    armBar()
+    fireEvent.click(screen.getByRole('button', { name: 'Check image cost' }))
+    await screen.findByText('Image quota remaining: 5 / 200')
+    expect(refreshImageLicense).toHaveBeenCalledOnce()
+  })
   beforeAll(() => {
     Object.defineProperty(window, 'matchMedia', {
       writable: true,
@@ -279,7 +294,7 @@ describe('PendingActionBar', () => {
         expect((screen.getByTestId(TestId.toolCall.approve) as HTMLButtonElement).disabled).toBe(false)
       )
       expect(screen.getByText(chargeLine)).toBeTruthy()
-      expect(screen.getByText('Compute points remaining: 80,000')).toBeTruthy()
+      expect(screen.getByText(`Compute points remaining: ${(80000).toLocaleString()}`)).toBeTruthy()
       expect(getChatboxAIModelList).toHaveBeenCalledWith(
         { licenseKey: 'license-a', language: 'en' },
         expect.any(AbortSignal)
@@ -323,7 +338,7 @@ describe('PendingActionBar', () => {
       await screen.findByText(/Already allowed to use compute points/)
       expect(screen.queryByRole('checkbox', { name: alwaysAllowLabel })).toBeNull()
       expect(screen.queryByText(/Approving confirms this charge/)).toBeNull()
-      expect(screen.getByText(used === 199 ? /54,000 points/ : /81,000 points/)).toBeTruthy()
+      expect(screen.getByText(new RegExp(`${(used === 199 ? 54000 : 81000).toLocaleString()} points`))).toBeTruthy()
       expect(hasImagePointsConsent).toHaveBeenCalledWith('license-a')
       expect(currentGenerationService.continuePausedToolCall).not.toHaveBeenCalled()
       armBar()
@@ -339,6 +354,7 @@ describe('PendingActionBar', () => {
     await screen.findByText(/Already allowed to use compute points/)
     settings.licenseKey = 'license-b'
     rerender(<PendingActionBar session={makeSession([chargedImageApproval])} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Check image cost' }))
     await screen.findByRole('checkbox', { name: alwaysAllowLabel })
     expect(screen.queryByText(/Already allowed to use compute points/)).toBeNull()
     expect(hasImagePointsConsent).toHaveBeenCalledWith('license-b')
@@ -348,7 +364,7 @@ describe('PendingActionBar', () => {
     vi.mocked(refreshImageLicense).mockResolvedValue({ ...realtimeQuota, image_used_count: 200 })
     renderBar(makeSession([withImageCount(2)]))
     await screen.findByText(
-      'This request will use compute points: 2 × 27,000 points/image = 54,000 points. Approving confirms this charge.'
+      `This request will use compute points: 2 × ${(27000).toLocaleString()} points/image = ${(54000).toLocaleString()} points. Approving confirms this charge.`
     )
     expect(screen.queryByText(/image quota first/)).toBeNull()
     expect(screen.getByRole('checkbox', { name: alwaysAllowLabel })).toBeTruthy()
@@ -410,12 +426,15 @@ describe('PendingActionBar', () => {
     fireEvent.click(await checkbox())
     settings.licenseKey = 'license-b'
     rerender(<PendingActionBar session={makeSession([chargedImageApproval])} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Check image cost' }))
     expect((await checkbox()).checked).toBe(false)
     settings.licenseKey = 'license-a'
     rerender(<PendingActionBar session={makeSession([chargedImageApproval])} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Check image cost' }))
     expect((await checkbox()).checked).toBe(false)
     fireEvent.click(await checkbox())
     rerender(<PendingActionBar session={makeSession([{ ...chargedImageApproval, toolCallId: 'other' }])} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Check image cost' }))
     expect((await checkbox()).checked).toBe(false)
   })
 
@@ -466,7 +485,7 @@ describe('PendingActionBar', () => {
         })
     )
     renderBar(makeSession([imageApproval]))
-    expect(screen.getByText('Loading license details...')).toBeTruthy()
+    await screen.findByText('Loading license details...')
     expect(screen.queryByText('Image quota remaining: 0 / 100')).toBeNull()
     armBar()
     fireEvent.click(screen.getByTestId(TestId.toolCall.approve))
@@ -523,11 +542,13 @@ describe('PendingActionBar', () => {
     const firstSignal = vi.mocked(refreshImageLicense).mock.calls[0][1]
     settings.licenseKey = 'license-b'
     rerender(<PendingActionBar session={makeSession([imageApproval])} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Check image cost' }))
     await screen.findByText('Image quota remaining: 5 / 200')
     expect(firstSignal?.aborted).toBe(true)
     await act(async () => resolve({ ...realtimeQuota, image_used_count: 0 }))
     expect(screen.queryByText('Image quota remaining: 200 / 200')).toBeNull()
     rerender(<PendingActionBar session={makeSession([{ ...imageApproval, toolCallId: 'other' }])} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Check image cost' }))
     await waitFor(() => expect(refreshImageLicense).toHaveBeenCalledTimes(3))
     unmount()
     renderBar(makeSession([imageApproval]))

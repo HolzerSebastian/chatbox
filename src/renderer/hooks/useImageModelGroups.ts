@@ -1,3 +1,4 @@
+import { getLocalProviderImageModels } from '@/packages/image-model-provider'
 import { buildImageModelGroups, type ImageModelGroup } from '@chatbox/core/application/image-generation'
 import { ModelProviderEnum, ModelProviderType, type ProviderSettings } from '@shared/types'
 import { useQuery } from '@tanstack/react-query'
@@ -30,27 +31,28 @@ export function useProviderImageModels(
     enabled,
   })
 
-  return data || []
+  return data || getLocalProviderImageModels(provider)
 }
 
-export function useImageModelGroups(): ImageModelGroup[] {
+export function useImageModelGroups(enabled = false): ImageModelGroup[] {
   const { providers } = useProviders()
-  const { chatboxAIImageModels } = useChatboxAIModels()
+  const licenseKey = useSettingsStore((state) => state.licenseKey)
+  const { chatboxAIImageModels } = useChatboxAIModels(enabled && !!licenseKey)
   const providerSettingsMap = useSettingsStore((state) => state.providers)
 
   const openAIProvider = providers.find((p) => p.id === ModelProviderEnum.OpenAI)
   const openRouterProvider = providers.find((p) => p.id === ModelProviderEnum.OpenRouter)
   const geminiProvider = providers.find((p) => p.id === ModelProviderEnum.Gemini)
   const customGeminiProviders = providers.filter((p) => p.isCustom && p.type === ModelProviderType.Gemini)
-  const openAIImageModels = useProviderImageModels(ModelProviderEnum.OpenAI, !!openAIProvider)
+  const openAIImageModels = useProviderImageModels(ModelProviderEnum.OpenAI, enabled && !!openAIProvider)
   const openRouterImageModels = useProviderImageModels(
     ModelProviderEnum.OpenRouter,
-    !!openRouterProvider,
+    enabled && !!openRouterProvider,
     providerSettingsMap?.[ModelProviderEnum.OpenRouter]
   )
   const geminiImageModels = useProviderImageModels(
     ModelProviderEnum.Gemini,
-    !!geminiProvider || customGeminiProviders.length > 0
+    enabled && (!!geminiProvider || customGeminiProviders.length > 0)
   )
 
   return useMemo(

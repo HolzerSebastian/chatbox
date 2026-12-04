@@ -29,7 +29,7 @@ vi.mock('react-i18next', () => ({
 }))
 vi.mock('@/hooks/useScreenChange', () => ({ useIsSmallScreen: () => state.mobile }))
 vi.mock('@/hooks/useChatboxAIModels', () => ({
-  default: () => ({ chatboxAIModelList: state.catalog, chatboxAIModels: state.cachedModels }),
+  default: () => ({ chatboxAIModelList: state.catalog, chatboxAIModels: state.cachedModels, refetch: vi.fn() }),
 }))
 vi.mock('@/hooks/useProviders', () => ({
   useProviders: () => ({

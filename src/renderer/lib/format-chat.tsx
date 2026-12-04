@@ -13,6 +13,7 @@ import ReactDOMServer from 'react-dom/server'
 import { currentBlobStorage } from '@/adapters/CurrentBlobStorage'
 import Markdown, { BlockCodeCollapsedStateProvider } from '@/components/Markdown'
 import * as base64 from '@/packages/base64'
+import { isRemoteResource } from '@/utils/remote-resource'
 
 // Plain-text Markdown / TXT exporters are shared with the native mobile shell.
 export { formatChatAsMarkdown, formatChatAsTxt } from '@chatbox/core/utils/chat-export'
@@ -78,8 +79,12 @@ async function renderMessageHtml(message: Message): Promise<string> {
           data = b64
         }
         url = `data:${type};base64,${data}`
-      } else if ('url' in part) {
-        url = part.url as string
+      } else if ('url' in part && typeof part.url === 'string') {
+        if (isRemoteResource(part.url)) {
+          content += `<a href="${escapeHtml(part.url)}" rel="noreferrer">Load external image</a>\n`
+          continue
+        }
+        url = part.url
       }
       content += `<img src="${escapeHtml(url)}" class="my-2" />\n`
     }

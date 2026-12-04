@@ -205,8 +205,8 @@ async function cleanupProcessingFiles() {
   try {
     log.debug('[DB] Cleaning up processing files from previous session...')
     const result = await db.execute({
-      sql: 'UPDATE kb_file SET status = ?, processing_started_at = NULL WHERE status = ?',
-      args: ['paused', 'processing'],
+      sql: 'UPDATE kb_file SET status = ?, processing_started_at = NULL WHERE status IN (?, ?)',
+      args: ['paused', 'processing', 'pending'],
     })
     const affectedRows = result.rowsAffected || 0
     if (affectedRows > 0) {
@@ -214,6 +214,7 @@ async function cleanupProcessingFiles() {
     }
   } catch (err) {
     log.error('[DB] Failed to cleanup processing files:', err)
+    throw err
   }
 }
 

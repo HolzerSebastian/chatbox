@@ -284,6 +284,8 @@ describe('Markdown images', () => {
   it('opens a rendered image in the shared viewer and preserves image metadata', async () => {
     render(<Markdown>{'![Generated preview](https://example.com/image.png?x=1&y=2 "Result")'}</Markdown>)
 
+    expect(screen.queryByRole('img', { name: 'Generated preview' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Load external image: Generated preview' }))
     const image = screen.getByRole('img', { name: 'Generated preview' })
     const viewerItem = screen.getByTestId('image-viewer-item')
     expect(image.getAttribute('title')).toBe('Result')
@@ -309,6 +311,7 @@ describe('Markdown images', () => {
   it('opens linked images without navigating the enclosing link', () => {
     render(<Markdown>{'[![Linked preview](https://example.com/image.png)](https://example.com/destination)'}</Markdown>)
 
+    fireEvent.click(screen.getByRole('button', { name: 'Load external image: Linked preview' }))
     const image = screen.getByRole('img', { name: 'Linked preview' })
     expect(fireEvent.click(image)).toBe(false)
     expect(openViewer).toHaveBeenCalledOnce()

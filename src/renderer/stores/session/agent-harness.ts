@@ -335,6 +335,7 @@ export async function prepareAgentGenerationHarness(
     instructions: toolInstructions,
     prepareStepMessages,
   } = await buildToolsForSession(model, {
+    signal,
     sessionId: session.id,
     webBrowsing,
     knowledgeBase,

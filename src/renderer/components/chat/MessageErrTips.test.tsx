@@ -45,6 +45,8 @@ vi.mock('@/platform', () => ({
     type: 'desktop',
     isDesktopLike: true,
     openLink: platformMocks.openLink,
+    setStoreValue: vi.fn(async () => undefined),
+    getStoreValue: vi.fn(async () => null),
   },
 }))
 
@@ -224,7 +226,7 @@ test.each([
     agentMode: true,
     action: 'upgrade',
   },
-] as const)('tracks exposure and click for $name', ({ errorCode, plan, agentMode, action }) => {
+] as const)('does not track exposure or clicks for $name', ({ errorCode, plan, agentMode, action }) => {
   settingsStore.setState((state) => ({
     ...state,
     language: 'en',
@@ -266,16 +268,14 @@ test.each([
     </MantineProvider>
   )
 
-  expect(trackingMocks.trackTokenExhaustedCard).toHaveBeenCalledOnce()
-  expect(trackingMocks.trackTokenExhaustedCard).toHaveBeenCalledWith('exposure', expectedContext)
+  expect(trackingMocks.trackTokenExhaustedCard).not.toHaveBeenCalled()
+  expect(trackingMocks.trackTokenExhaustedCard).not.toHaveBeenCalled()
 
   fireEvent.click(screen.getByRole('button', { name: action === 'buy_token' ? 'Buy expansion pack' : 'Upgrade plan' }))
 
-  expect(trackingMocks.trackTokenExhaustedCard).toHaveBeenCalledTimes(2)
-  expect(trackingMocks.trackTokenExhaustedCard).toHaveBeenLastCalledWith('click', expectedContext)
-  expect(platformMocks.openLink).toHaveBeenCalledWith(
-    'https://chatboxai.app/redirect_app/view_more_plans/en?utm_source=app&utm_content=msg_quota_exhausted'
-  )
+  expect(trackingMocks.trackTokenExhaustedCard).not.toHaveBeenCalled()
+  expect(trackingMocks.trackTokenExhaustedCard).not.toHaveBeenCalled()
+  expect(platformMocks.openLink).toHaveBeenCalledWith('https://chatboxai.app/redirect_app/view_more_plans/en')
 })
 
 test('renders file preprocessing errors as generic backend errors instead of OCR quota cards', () => {
@@ -333,14 +333,7 @@ test('resolves a missing generation mode from the cached session header before t
   )
 
   expect(trackingMocks.useSessionHeader).toHaveBeenCalledWith('session-123')
-  expect(trackingMocks.trackTokenExhaustedCard).toHaveBeenCalledWith('exposure', {
-    sessionId: 'session-123',
-    mode: 'work_mode',
-    provider: 'chatbox-ai',
-    model: 'claude-opus-5',
-    action: 'upgrade-plan',
-    plan: 'pro',
-  })
+  expect(trackingMocks.trackTokenExhaustedCard).not.toHaveBeenCalled()
 })
 
 test('keeps raw details copyable while collapsed and supports expanding them without retrying', () => {
@@ -455,69 +448,40 @@ function renderCustomError() {
   )
 }
 
-test('refreshes persisted quota and shares a fresh query across error cards', async () => {
+test('uses cached quota without fetching across error cards', async () => {
   settingsStore.setState({ licenseKey: 'license-a', licenseDetail: availableLicenseDetail })
-  remoteMocks.getLicenseDetailRealtime.mockResolvedValue({
-    data: {
-      ...availableLicenseDetail,
-      unified_token_usage_details: [{ type: 'plan', token_limit: 50000, token_usage: 40000 }],
-    },
-  })
-  const first = renderCustomError()
-  await screen.findByText(/10.00K plan points/)
-  expect(screen.queryByText(/50.00K plan points/)).toBeNull()
   renderCustomError()
-  expect(remoteMocks.getLicenseDetailRealtime).toHaveBeenCalledTimes(1)
-  first.unmount()
+  await screen.findByText(/50.00K plan points/)
+  expect(remoteMocks.getLicenseDetailRealtime).not.toHaveBeenCalled()
 })
 
-test('refetches quota when an error is shown after the cache becomes stale', async () => {
+test('does not refetch stale quota while showing an error', async () => {
   settingsStore.setState({ licenseKey: 'license-a', licenseDetail: availableLicenseDetail })
   queryClient.setQueryData(['chatbox-ai-error-quota', 'license-a'], availableLicenseDetail, {
     updatedAt: Date.now() - 61000,
   })
-  remoteMocks.getLicenseDetailRealtime.mockResolvedValue({ data: proPlusLicenseDetail })
   renderCustomError()
-  await waitFor(() => expect(remoteMocks.getLicenseDetailRealtime).toHaveBeenCalledOnce())
-  await waitFor(() => expect(screen.queryByText(/Switch to a model under/)).toBeNull())
+  await screen.findByText(/50.00K plan points/)
+  expect(remoteMocks.getLicenseDetailRealtime).not.toHaveBeenCalled()
 })
 
 test('hides quota on logout and does not reuse it for another license', async () => {
-  settingsStore.setState({ licenseKey: 'license-a' })
-  remoteMocks.getLicenseDetailRealtime
-    .mockResolvedValueOnce({ data: availableLicenseDetail })
-    .mockResolvedValueOnce({ data: proPlusLicenseDetail })
+  settingsStore.setState({ licenseKey: 'license-a', licenseDetail: availableLicenseDetail })
   renderCustomError()
   await screen.findByText(/50.00K plan points/)
   act(() => settingsStore.setState({ licenseKey: undefined, licenseDetail: undefined }))
   expect(screen.queryByText(/Switch to a model under/)).toBeNull()
   act(() => settingsStore.setState({ licenseKey: 'license-b' }))
   expect(screen.queryByText(/50.00K plan points/)).toBeNull()
-  await waitFor(() =>
-    expect(remoteMocks.getLicenseDetailRealtime).toHaveBeenLastCalledWith({ licenseKey: 'license-b' })
-  )
-  await waitFor(() =>
-    expect(queryClient.getQueryState(['chatbox-ai-error-quota', 'license-b'])?.status).toBe('success')
-  )
-  expect(screen.queryByText(/Switch to a model under/)).toBeNull()
+  expect(remoteMocks.getLicenseDetailRealtime).not.toHaveBeenCalled()
 })
 
-test('ignores an old license response that arrives after switching licenses', async () => {
-  let resolveOld: (value: { data: ChatboxAILicenseDetail }) => void = () => {}
-  settingsStore.setState({ licenseKey: 'license-a' })
-  remoteMocks.getLicenseDetailRealtime
-    .mockImplementationOnce(
-      () =>
-        new Promise((resolve) => {
-          resolveOld = resolve
-        })
-    )
-    .mockResolvedValueOnce({ data: proPlusLicenseDetail })
+test('does not start requests when switching the cached license', async () => {
+  settingsStore.setState({ licenseKey: 'license-a', licenseDetail: availableLicenseDetail })
   renderCustomError()
-  act(() => settingsStore.setState({ licenseKey: 'license-b' }))
-  await waitFor(() => expect(remoteMocks.getLicenseDetailRealtime).toHaveBeenCalledTimes(2))
-  await act(async () => resolveOld({ data: availableLicenseDetail }))
-  expect(screen.queryByText(/Switch to a model under/)).toBeNull()
+  act(() => settingsStore.setState({ licenseKey: 'license-b', licenseDetail: proPlusLicenseDetail }))
+  expect(screen.queryByText(/50.00K plan points/)).toBeNull()
+  expect(remoteMocks.getLicenseDetailRealtime).not.toHaveBeenCalled()
 })
 
 test.each([
@@ -562,6 +526,7 @@ test('shows custom provider name, network advice and login guidance after a netw
 test('shows available Chatbox AI points after a custom provider network failure', async () => {
   settingsStore.setState({ licenseKey: 'license-a', language: 'en' })
   remoteMocks.getLicenseDetailRealtime.mockResolvedValue({ data: availableLicenseDetail })
+  settingsStore.setState({ licenseDetail: availableLicenseDetail })
   render(
     <MantineProvider>
       <MessageErrTips
@@ -578,17 +543,11 @@ test('shows available Chatbox AI points after a custom provider network failure'
   expect(screen.getByRole('alert').textContent).toContain('connection with api.example.test')
 })
 
-test('does not advertise quota when the server rejects the license', async () => {
-  settingsStore.setState({ licenseKey: 'license-a', licenseDetail: availableLicenseDetail })
-  remoteMocks.getLicenseDetailRealtime.mockResolvedValue({
-    data: availableLicenseDetail,
-    error: { code: 'expired_license' },
-  })
+test('does not fetch quota when there is no cached detail', async () => {
+  settingsStore.setState({ licenseKey: 'license-a', licenseDetail: undefined })
   renderCustomError()
-  await waitFor(() =>
-    expect(queryClient.getQueryState(['chatbox-ai-error-quota', 'license-a'])?.status).toBe('success')
-  )
   expect(screen.queryByText(/Switch to a model under/)).toBeNull()
+  expect(remoteMocks.getLicenseDetailRealtime).not.toHaveBeenCalled()
 })
 
 test.each(['token_expire_time', 'plan expires_at'] as const)(
@@ -598,6 +557,21 @@ test.each(['token_expire_time', 'plan expires_at'] as const)(
     const expiredAt = new Date(Date.now() - 60_000).toISOString()
     remoteMocks.getLicenseDetailRealtime.mockResolvedValue({
       data: {
+        ...availableLicenseDetail,
+        token_expire_time: expiryField === 'token_expire_time' ? expiredAt : undefined,
+        unified_token_usage_details: [
+          {
+            type: 'plan',
+            token_limit: 50000,
+            token_usage: 0,
+            expires_at: expiryField === 'plan expires_at' ? expiredAt : undefined,
+          },
+        ],
+        expansion_pack_limit: 2000,
+      },
+    })
+    settingsStore.setState({
+      licenseDetail: {
         ...availableLicenseDetail,
         token_expire_time: expiryField === 'token_expire_time' ? expiredAt : undefined,
         unified_token_usage_details: [
@@ -630,6 +604,12 @@ test.each([
         expansion_pack_limit: 2000,
       },
     })
+    settingsStore.setState({
+      licenseDetail: {
+        ...availableLicenseDetail,
+        expansion_pack_limit: 2000,
+      },
+    })
     renderCustomError()
     await waitFor(() => expect(screen.getByRole('alert').textContent).toContain(planPoints))
     expect(screen.getByRole('alert').textContent).toContain(expansionPoints)
@@ -638,13 +618,9 @@ test.each([
   }
 })
 
-test('hides cached quota if a refresh fails', async () => {
-  settingsStore.setState({ licenseKey: 'license-a' })
-  queryClient.setQueryData(['chatbox-ai-error-quota', 'license-a'], availableLicenseDetail, {
-    updatedAt: Date.now() - 61000,
-  })
-  remoteMocks.getLicenseDetailRealtime.mockRejectedValue(new Error('offline'))
+test('displays cached quota without an automatic refresh', async () => {
+  settingsStore.setState({ licenseKey: 'license-a', licenseDetail: availableLicenseDetail })
   renderCustomError()
-  await waitFor(() => expect(queryClient.getQueryState(['chatbox-ai-error-quota', 'license-a'])?.status).toBe('error'))
-  await waitFor(() => expect(screen.queryByText(/Switch to a model under/)).toBeNull())
+  await screen.findByText(/50.00K plan points/)
+  expect(remoteMocks.getLicenseDetailRealtime).not.toHaveBeenCalled()
 })

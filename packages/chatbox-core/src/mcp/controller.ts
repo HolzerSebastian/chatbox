@@ -584,20 +584,15 @@ export function createMCPController(dependencies: MCPPlatformDependencies) {
     _statusSubscribers: new Map<string, Set<(status: MCPServerStatus) => void>>(),
 
     bootstrap(serverConfigs: MCPServerConfig[]) {
-      if (dependencies.mobile) return
-      for (const serverConfig of serverConfigs) {
-        if (serverConfig.enabled) {
-          void this.startServer(serverConfig, { interactive: false })
-        }
-      }
+      for (const config of serverConfigs) if (config.enabled) this.registerServer(config)
     },
 
-    async startServer(serverConfig: MCPServerConfig, options?: MCPServerStartOptions) {
+    registerServer(serverConfig: MCPServerConfig) {
       if (!serverConfig.enabled) {
         return
       }
       const existing = this.servers.get(serverConfig.id)
-      if (existing && isEqual(existing.config, serverConfig)) return existing.instance.start(options)
+      if (existing && isEqual(existing.config, serverConfig)) return existing.instance
       if (existing) {
         existing.instance.clearListeners()
         void existing.instance.stop()
@@ -613,7 +608,11 @@ export function createMCPController(dependencies: MCPPlatformDependencies) {
         })
       }
 
-      await server.start(options)
+      return server
+    },
+
+    async startServer(serverConfig: MCPServerConfig, options?: MCPServerStartOptions) {
+      await this.registerServer(serverConfig)?.start(options)
     },
 
     async stopServer(id: string) {

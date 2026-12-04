@@ -73,15 +73,15 @@ describe('AssistantAvatar', () => {
     }
   })
 
-  it('shows a custom provider icon URL', () => {
-    settings.customProviders = [{ id: 'custom-with-icon', iconUrl: 'https://example.com/icon.png' }]
+  it('shows a local custom provider icon', () => {
+    settings.customProviders = [{ id: 'custom-with-icon', iconUrl: '/icons/custom.png' }]
     const img = renderAvatar({ aiProvider: 'custom-with-icon' }).querySelector('img')
-    expect(img?.getAttribute('src')).toBe('https://example.com/icon.png')
+    expect(img?.getAttribute('src')).toBe('/icons/custom.png')
     expect(img?.style.objectFit).toBe('cover')
   })
 
   it('falls back to the default avatar when a custom provider icon fails to load', () => {
-    settings.customProviders = [{ id: 'custom-with-icon', iconUrl: 'https://example.com/broken.png' }]
+    settings.customProviders = [{ id: 'custom-with-icon', iconUrl: '/icons/broken.png' }]
     const container = renderAvatar({ aiProvider: 'custom-with-icon' })
     const img = container.querySelector('img')
     if (!img) throw new Error('expected the custom provider icon')

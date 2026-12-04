@@ -7,7 +7,9 @@ import { QueryClient } from '@tanstack/react-query'
  * Electron, Web, Capacitor, and React Native can each provide their own cache.
  */
 export function createChatQueryClient(): QueryClient {
-  const queryClient = new QueryClient()
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { refetchOnWindowFocus: false, refetchOnReconnect: false } },
+  })
   queryClient.setQueryDefaults(['chat-session-message'], { structuralSharing: false, gcTime: 0 })
   return queryClient
 }

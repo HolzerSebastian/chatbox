@@ -82,7 +82,11 @@ export const ModelSelectorV2 = forwardRef<HTMLDivElement, ModelSelectorV2Props>(
     const isLoggedIn = useAuthInfoStore((state) => Boolean(state.accessToken && state.refreshToken))
     const hasLicenseKey = useSettingsStore((state) => Boolean(state.licenseKey?.trim()))
     const showChatboxAI = isLoggedIn || hasLicenseKey
-    const { chatboxAIModelList: availableChatboxAIModelList, chatboxAIModels } = useChatboxAIModels()
+    const {
+      chatboxAIModelList: availableChatboxAIModelList,
+      chatboxAIModels,
+      refetch: refetchChatboxAIModels,
+    } = useChatboxAIModels()
     const chatboxAIModelList = showChatboxAI ? availableChatboxAIModelList : null
     const favoritedModels = useMemo(
       () =>
@@ -111,9 +115,8 @@ export const ModelSelectorV2 = forwardRef<HTMLDivElement, ModelSelectorV2Props>(
 
     const handleDropdownOpen = useCallback(() => {
       onDropdownOpen?.()
-      if (pageName) {
-      }
-    }, [onDropdownOpen, pageName, selectedModelId])
+      if (showChatboxAI && selectedProviderId === ModelProviderEnum.ChatboxAI) void refetchChatboxAIModels()
+    }, [onDropdownOpen, showChatboxAI, selectedProviderId, refetchChatboxAIModels])
 
     const combobox = useCombobox({
       onDropdownOpen: handleDropdownOpen,
@@ -293,12 +296,14 @@ export const ModelSelectorV2 = forwardRef<HTMLDivElement, ModelSelectorV2Props>(
 
     const handleMobileOpenChange = (open: boolean) => {
       setMobileOpen(open)
+      if (open && showChatboxAI && selectedProviderId === ModelProviderEnum.ChatboxAI) void refetchChatboxAIModels()
       if (open && pageName) {
       }
       blurActiveElement()
     }
 
     const toggleProvider = (providerId: string) => {
+      if (providerId === ModelProviderEnum.ChatboxAI && collapsedProviders[providerId]) void refetchChatboxAIModels()
       setCollapsedProviders((prev) => ({ ...prev, [providerId]: !prev[providerId] }))
     }
 

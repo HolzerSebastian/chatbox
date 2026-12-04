@@ -70,11 +70,12 @@ type RemoteCopilotsByCursorFilters = {
   search?: string
 }
 
-export function useRemoteCopilotsByCursor(filters?: RemoteCopilotsByCursorFilters) {
+export function useRemoteCopilotsByCursor(filters?: RemoteCopilotsByCursorFilters, enabled = true) {
   const language = useLanguage()
   const { limit = 12, tag, search } = filters ?? {}
 
   const { data, fetchNextPage, hasNextPage, isFetchingNextPage, ...others } = useInfiniteQuery({
+    enabled,
     queryKey: ['remote-copilots-cursor', language, limit, tag, search],
     queryFn: ({ pageParam }) => remote.listCopilotsByCursor(language, { limit, cursor: pageParam, tag, search }),
     getNextPageParam: (lastPage) => lastPage.next_cursor,

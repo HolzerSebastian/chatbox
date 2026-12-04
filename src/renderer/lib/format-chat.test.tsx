@@ -31,12 +31,32 @@ vi.mock('@/platform', () => ({
 }))
 
 import { formatChatAsHtml, formatChatAsInteractiveHtml } from './format-chat'
+import { currentBlobStorage } from '@/adapters/CurrentBlobStorage'
 
 function message(id: string, role: 'user' | 'assistant', text: string): Message {
   const value = createMessage(role, text)
   value.id = id
   return value
 }
+
+test('exports an unavailable remote image as a link requiring a click', async () => {
+  const storedImage = vi.spyOn(currentBlobStorage, 'get').mockResolvedValueOnce(null)
+  try {
+    const value = createMessage('assistant', '')
+    value.contentParts = [
+      { type: 'image', storageKey: 'missing-image', url: 'https://external.example/private.png' },
+    ] as Message['contentParts']
+    const html = await formatChatAsHtml('Images', [{ name: 'Images', messages: [value] }])
+    const dom = new JSDOM(html)
+    expect(dom.window.document.querySelector('img[src="https://external.example/private.png"]')).toBeNull()
+    expect(dom.window.document.querySelector('a[href="https://external.example/private.png"]')?.textContent).toBe(
+      'Load external image'
+    )
+    dom.window.close()
+  } finally {
+    storedImage.mockRestore()
+  }
+})
 
 test('exports previewable HTML code blocks without interactive controls', async () => {
   const threads: SessionThread[] = [

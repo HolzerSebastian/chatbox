@@ -1,3 +1,4 @@
+import { isRemoteResource } from '@/utils/remote-resource'
 import { Avatar, type AvatarProps, type PolymorphicComponentProps, useComputedColorScheme } from '@mantine/core'
 import { ModelProviderEnum } from '@shared/types/provider'
 import {
@@ -107,7 +108,9 @@ export const AssistantAvatar: FC<AssistantAvatarProps> = ({
   })
   // An image URL that fails to load (e.g. a stale custom provider icon) shows the default avatar instead.
   const source: AssistantAvatarSource =
-    resolved.type === 'image' && resolved.url === failedImageUrl ? { type: 'default' } : resolved
+    resolved.type === 'image' && (resolved.url === failedImageUrl || isRemoteResource(resolved.url))
+      ? { type: 'default' }
+      : resolved
   // A custom provider icon fills the circle; session pictures keep the theme's `contain` fit.
   const isProviderImage = source.type === 'image' && !picUrl
   const providerOutline = source.type === 'provider' ? getProviderAvatarOutline(source.icon.bg, colorScheme) : undefined

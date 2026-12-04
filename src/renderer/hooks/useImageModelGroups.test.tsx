@@ -11,7 +11,10 @@ const mocks = vi.hoisted(() => ({
   loadProviderImageModels: vi.fn(),
 }))
 
-vi.mock('@/packages/image-model-provider', () => ({ loadProviderImageModels: mocks.loadProviderImageModels }))
+vi.mock('@/packages/image-model-provider', () => ({
+  loadProviderImageModels: mocks.loadProviderImageModels,
+  getLocalProviderImageModels: () => [],
+}))
 vi.mock('@/stores/queryClient', () => ({ queryClient: {} }))
 
 vi.mock('@/stores/settingsStore', () => ({

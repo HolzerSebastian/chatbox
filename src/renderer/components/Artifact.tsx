@@ -2,7 +2,6 @@ import NiceModal from '@ebay/nice-modal-react'
 import ReplayOutlinedIcon from '@mui/icons-material/ReplayOutlined'
 import StopCircleOutlinedIcon from '@mui/icons-material/StopCircleOutlined'
 import { ButtonGroup, IconButton } from '@mui/material'
-import { debounce } from 'lodash'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useIsSmallScreen } from '@/hooks/useScreenChange'
@@ -259,47 +258,51 @@ export function ArtifactWithButtons(props: {
 
 export function Artifact(props: { htmlCode: string; previewUrl?: string; reloadSign?: number; className?: string }) {
   const { htmlCode, previewUrl, reloadSign, className } = props
-  const ref = useRef<HTMLIFrameElement>(null)
-  const iframeOrigin = 'https://artifact-preview.chatboxai.app/preview'
-
-  const sendIframeMsg = useCallback((type: 'html', code: string) => {
-    if (!ref.current) {
-      return
+  const [allowExternalResources, setAllowExternalResources] = useState(false)
+  const [document, setDocument] = useState(htmlCode)
+  useEffect(() => {
+    const timer = setTimeout(() => setDocument(htmlCode), 300)
+    return () => clearTimeout(timer)
+  }, [htmlCode])
+  const localDocument = useMemo(() => {
+    // Template contents stay inert while inspected, including their image URLs.
+    const template = globalThis.document.createElement('template')
+    template.innerHTML = document
+    // CSP does not reliably prevent iframe navigation via meta refresh.
+    for (const meta of Array.from(template.content.querySelectorAll('meta[http-equiv]'))) {
+      if (meta.getAttribute('http-equiv')?.toLowerCase() === 'refresh') meta.remove()
     }
-    ref.current.contentWindow?.postMessage({ type, code }, '*')
-  }, [])
-  // 当 reloadSign 改变时，重新加载 iframe 内容
-  useEffect(() => {
-    if (previewUrl) return
-    void (async () => {
-      void reloadSign
-      sendIframeMsg('html', '')
-      await new Promise((resolve) => setTimeout(resolve, 1500))
-      sendIframeMsg('html', htmlCode)
-    })()
-  }, [htmlCode, previewUrl, reloadSign, sendIframeMsg])
-
-  // 当 htmlCode 改变时，防抖地刷新 iframe 内容
-  const updateIframe = useMemo(
-    () =>
-      debounce(() => {
-        sendIframeMsg('html', htmlCode)
-      }, 300),
-    [htmlCode, sendIframeMsg]
-  )
-  useEffect(() => {
-    if (previewUrl) return
-    updateIframe()
-    return () => updateIframe.cancel()
-  }, [previewUrl, updateIframe])
-
+    return template.innerHTML
+  }, [document])
+  const policy = allowExternalResources
+    ? ''
+    : '<meta http-equiv="Content-Security-Policy" content="default-src data: blob:; script-src &#39;unsafe-inline&#39; &#39;unsafe-eval&#39; data: blob:; style-src &#39;unsafe-inline&#39; data: blob:; connect-src &#39;none&#39;; frame-src &#39;none&#39;; form-action &#39;none&#39;; base-uri &#39;none&#39;">'
   return (
-    <iframe
-      key={`${previewUrl || iframeOrigin}:${reloadSign ?? 0}`}
-      className={cn('w-full', 'border-none', 'h-[400px]', className)}
-      sandbox={previewUrl ? 'allow-scripts allow-forms allow-same-origin' : 'allow-scripts allow-forms'}
-      src={previewUrl || iframeOrigin}
-      ref={ref}
-    />
+    <>
+      {!previewUrl && (
+        <button
+          type="button"
+          className="px-3 py-2 text-sm"
+          aria-pressed={allowExternalResources}
+          onClick={() => setAllowExternalResources((value) => !value)}
+        >
+          {allowExternalResources ? 'Block external resources' : 'Load external resources'}
+        </button>
+      )}
+      <iframe
+        key={(previewUrl || 'local-preview') + ':' + (reloadSign ?? 0)}
+        className={cn('w-full', 'border-none', 'h-[400px]', className)}
+        sandbox={
+          previewUrl
+            ? 'allow-scripts allow-forms allow-same-origin'
+            : allowExternalResources
+              ? 'allow-scripts allow-forms'
+              : ''
+        }
+        src={previewUrl}
+        srcDoc={previewUrl ? undefined : allowExternalResources ? document : policy + localDocument}
+        referrerPolicy="no-referrer"
+      />
+    </>
   )
 }

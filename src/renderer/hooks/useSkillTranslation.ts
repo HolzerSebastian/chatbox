@@ -17,17 +17,20 @@ function getSkillTranslationKey(skill: SkillInfo): string {
 
 export function useSkillTranslation(skills: SkillInfo[]): UseSkillTranslationResult {
   const language = useLanguage()
-  const translationEnabled = useSettingsStore((state) => state.skills?.translationEnabled ?? true)
+  const [translationRequested, setTranslationRequested] = useState(false)
+  const savedTranslationEnabled = useSettingsStore((state) => state.skills?.translationEnabled ?? true)
+  const translationEnabled = translationRequested && savedTranslationEnabled
   const [translatedSkills, setTranslatedSkills] = useState<SkillInfo[]>(skills)
   const [translatedNameMap, setTranslatedNameMap] = useState<Map<string, string>>(new Map())
   const [isTranslating, setIsTranslating] = useState(false)
   const cacheRef = useRef<Map<string, string>>(new Map())
 
   const toggleTranslation = () => {
+    setTranslationRequested(!translationEnabled)
     settingsStore.setState((state) => ({
       skills: {
         ...state.skills,
-        translationEnabled: !state.skills?.translationEnabled,
+        translationEnabled: !translationEnabled,
       },
     }))
   }
