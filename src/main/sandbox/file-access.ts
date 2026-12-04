@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto'
-import { existsSync, realpathSync, statSync } from 'node:fs'
+import { closeSync, existsSync, openSync, realpathSync, statSync } from 'node:fs'
 import { userInfo } from 'node:os'
 import path from 'node:path'
 import {
@@ -67,6 +67,28 @@ export function describeFileAccess(
       .update(JSON.stringify([1, policyIdentity, effectiveSandboxBackend(undefined, policy)]))
       .digest('hex'),
   }
+}
+
+/** MXC cannot create a missing file through an exact-file policy entry. */
+export function prepareMxcFileAccess(capability: FileAccessCapability): void {
+  if (capability.access !== 'write' || capability.resourceType !== 'file') return
+  // Called only with main-owned, consumed approvals, immediately before the MXC launch.
+  // Revalidate before any host mutation; never provision a parent or truncate existing data.
+  if (!sameFileAccessCapability(describeFileAccess(capability.path, capability.access), capability))
+    throw new Error('Resource or policy changed before file creation')
+  if (!existsSync(capability.canonicalPath)) {
+    try {
+      closeSync(openSync(capability.canonicalPath, 'wx'))
+    } catch (error) {
+      // Another invocation may have created the target. It must still pass revalidation below.
+      if (!(error instanceof Error && 'code' in error && error.code === 'EEXIST'))
+        throw new Error('Could not prepare the approved file. Its parent must exist and permit file creation.', {
+          cause: error,
+        })
+    }
+  }
+  if (!sameFileAccessCapability(describeFileAccess(capability.path, capability.access), capability))
+    throw new Error('Resource or policy changed during file creation')
 }
 
 /** A freshly reviewed capability extends one sandbox launch, never host execution. */

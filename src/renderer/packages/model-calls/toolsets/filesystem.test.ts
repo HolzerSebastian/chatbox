@@ -6,16 +6,18 @@ vi.mock('./file-access', () => ({
 }))
 
 import { execFile } from 'node:child_process'
-import { mkdtemp, readFile, rm, truncate, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, truncate, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { promisify } from 'node:util'
 import type { FileEditResult } from '@shared/file-edits'
 import type { SandboxExecResult, SandboxOperationResult, SandboxProvider } from '@shared/sandbox-provider'
+import { sanitizedWorkEnvironment } from '@shared/work-mode-policy'
 import { asSchema } from 'ai'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 
 const { logWarn } = vi.hoisted(() => ({ logWarn: vi.fn() }))
 vi.mock('@/lib/utils', () => ({ getLogger: () => ({ warn: logWarn }) }))
+vi.mock('electron', () => ({ app: { isPackaged: false } }))
 
 const fsWrite = vi.fn(async (..._args: unknown[]) => ({ success: true }))
 const fsEdit = vi.fn(
@@ -75,6 +77,8 @@ vi.mock('./file-mutation-stats', async (importOriginal) => {
 })
 
 import platform from '@/platform'
+import { describeFileAccess, FileAccessApprovals, prepareMxcFileAccess } from '../../../../main/sandbox/file-access'
+import { runMxc } from '../../../../main/sandbox/mxc'
 import { buildFilesystemTools, SANDBOX_EDIT_RESULT_PREFIX } from './filesystem'
 
 const exec = vi.fn(
@@ -159,6 +163,78 @@ describe('filesystem write to sandbox-writable temp (/tmp)', () => {
     expect(exec).toHaveBeenCalledTimes(1)
     expect(result).toEqual({ success: true, file_path: '/tmp/output.txt' })
   })
+
+  test.skipIf(process.platform !== 'win32')(
+    'MXC write_file creates and rewrites an exact outside file without granting its parent',
+    async () => {
+      const root = await mkdtemp(path.join(tmpdir(), 'chatbox-scoped-write-'))
+      const workspace = path.join(root, 'workspace')
+      const outside = path.join(root, 'write-a')
+      const file = path.join(outside, 'repeat.txt')
+      await mkdir(workspace)
+      await mkdir(outside)
+      let approvedCapability = describeFileAccess(file, 'write')
+      const approvals = new FileAccessApprovals()
+      const tools = buildFilesystemTools({
+        sessionId: 'scoped-write',
+        provider: { ...provider, type: 'local' } as SandboxProvider,
+      }).tools
+      const runScript = async (...args: unknown[]) => {
+        const { code } = args[0] as { code: string }
+        const token = approvals.issue(1, 'scoped-write', 'tool-call-id', approvedCapability)
+        const capability = approvals.consume(1, 'scoped-write', 'tool-call-id', token)
+        prepareMxcFileAccess(capability)
+        const result = await runMxc({
+          argv: [process.execPath],
+          script: code,
+          cwd: workspace,
+          readPaths: [process.env.SystemRoot || 'C:\\Windows', path.dirname(process.execPath)],
+          writePaths: [workspace, capability.canonicalPath],
+          denyPaths: [],
+          env: {
+            ...sanitizedWorkEnvironment(process.env),
+            LOCALAPPDATA: process.env.LOCALAPPDATA ?? workspace,
+            USERPROFILE: workspace,
+            HOME: workspace,
+            TEMP: workspace,
+            TMP: workspace,
+          },
+          timeout: 10_000,
+          onChild: () => {},
+        })
+        if (result.exitCode !== 0) throw new Error(result.stderr)
+        return result
+      }
+      try {
+        for (const content of ['first', 'second']) {
+          exec.mockImplementationOnce(runScript)
+          expect(await execute(tools.write_file, { file_path: file, content })).toEqual({
+            success: true,
+            file_path: file,
+          })
+          expect(await readFile(file, 'utf8')).toBe(content)
+        }
+        exec.mockImplementationOnce(async (...args: unknown[]) => {
+          await expect(runScript(...args)).rejects.toThrow()
+          return { stdout: '', stderr: 'denied sibling write', exitCode: 1 }
+        })
+        const sibling = path.join(outside, 'new.txt')
+        expect(await execute(tools.write_file, { file_path: sibling, content: 'blocked' })).toHaveProperty('error')
+        await expect(readFile(sibling)).rejects.toMatchObject({ code: 'ENOENT' })
+        approvedCapability = describeFileAccess(sibling, 'write')
+        exec.mockImplementationOnce(runScript)
+        expect(await execute(tools.write_file, { file_path: sibling, content: 'new' })).toEqual({
+          success: true,
+          file_path: sibling,
+        })
+        expect(await readFile(sibling, 'utf8')).toBe('new')
+        expect(await readFile(file, 'utf8')).toBe('second')
+      } finally {
+        await rm(root, { recursive: true, force: true })
+      }
+    },
+    45_000
+  )
 
   test('write_file maps structured results to readable model text', async () => {
     await expect(

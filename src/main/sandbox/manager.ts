@@ -65,6 +65,7 @@ import {
   recordAttachmentSeed,
 } from './attachment-seed-store'
 import { buildSandboxStdinScript, stripCodesignNoise } from './exec-script'
+import { prepareMxcFileAccess } from './file-access'
 import { buildSandboxReadScript } from './file-read'
 import { getLoginShellPath } from './login-shell-env'
 import {
@@ -1232,6 +1233,8 @@ export async function execCode(params: {
         path.join(grant.root, name)
       )
     )
+    for (const capability of [params.fileAccess, ...(params.fileAccesses ?? [])])
+      if (capability) prepareMxcFileAccess(capability)
     const result = await runMxc({
       argv: [cmd, ...args],
       script: buildSandboxStdinScript(params.code, params.language, process.execPath, false, true, envOverrides.TEMP),

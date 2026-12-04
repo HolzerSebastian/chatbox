@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
@@ -12,7 +12,7 @@ vi.mock('./mxc', () => ({
 vi.mock('../work-mode-policy', () => ({ readUnixManagedWorkPolicy: mocks.policy }))
 vi.mock('../util', () => ({ getLogger: () => ({ warn: mocks.warn }) }))
 
-import { describeFileAccess, FileAccessApprovals } from './file-access'
+import { describeFileAccess, FileAccessApprovals, prepareMxcFileAccess } from './file-access'
 import { configureSandboxPreferences, effectiveSandboxBackend } from './preferences'
 import { trustedFileAccess, validateTrustedFolder } from './trusted-folders'
 
@@ -29,6 +29,39 @@ afterEach(() => {
   rmSync(root, { recursive: true, force: true })
 })
 describe('main-owned trusted folders and backend selection', () => {
+  test('exact-file preparation creates only the approved file and preserves its capability and existing data', () => {
+    const file = path.join(root, 'new.txt')
+    const capability = describeFileAccess(file, 'write')
+    prepareMxcFileAccess(capability)
+    expect(readFileSync(file, 'utf8')).toBe('')
+    expect(describeFileAccess(file, 'write')).toEqual(capability)
+    expect(existsSync(path.join(root, 'sibling.txt'))).toBe(false)
+    writeFileSync(file, 'existing content')
+    prepareMxcFileAccess(capability)
+    expect(readFileSync(file, 'utf8')).toBe('existing content')
+  })
+  test('read and directory capabilities never provision files; missing parents are not created', () => {
+    const file = path.join(root, 'read-only.txt')
+    prepareMxcFileAccess(describeFileAccess(file, 'read'))
+    prepareMxcFileAccess(describeFileAccess(root, 'write'))
+    expect(existsSync(file)).toBe(false)
+    const parent = path.join(root, 'missing-parent')
+    expect(() => prepareMxcFileAccess(describeFileAccess(path.join(parent, 'new.txt'), 'write'))).toThrow(
+      'parent must exist'
+    )
+    expect(existsSync(parent)).toBe(false)
+  })
+  test('changed resource and policy identities prevent provisioning', () => {
+    const file = path.join(root, 'new.txt')
+    const capability = describeFileAccess(file, 'write')
+    expect(() => prepareMxcFileAccess({ ...capability, canonicalPath: path.join(root, 'other.txt') })).toThrow(
+      'changed before'
+    )
+    expect(() => prepareMxcFileAccess({ ...capability, policyKey: '0'.repeat(64) })).toThrow('changed before')
+    expect(existsSync(file)).toBe(false)
+    mkdirSync(file)
+    expect(() => prepareMxcFileAccess(capability)).toThrow('changed before')
+  })
   test('global trusted reads, opt-in low-risk writes, and regular resources use separate permissions', () => {
     const folder = validateTrustedFolder(root)
     preferences.trustedFolders = [folder]

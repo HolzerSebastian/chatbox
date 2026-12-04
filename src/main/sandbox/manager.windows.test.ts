@@ -83,6 +83,37 @@ describe.skipIf(process.platform !== 'win32')('native Windows sandbox tools', ()
     expect(approvals.consume(1, sessionId, 'read-call', token)).toEqual(capability)
     expect(() => approvals.consume(1, sessionId, 'read-call', token)).toThrow('fresh scoped resource approval')
   })
+  test('consumed exact write grants create missing outside files and remain valid for subsequent writes', async () => {
+    const outside = mkdtempSync(path.join(tmpdir(), 'kid-chat-native-write-'))
+    const file = path.join(outside, 'repeat.txt')
+    const capability = describeFileAccess(file, 'write')
+    const approvals = new FileAccessApprovals()
+    try {
+      for (const content of ['first', 'second']) {
+        const token = approvals.issue(1, sessionId, 'write-call', capability)
+        const result = await execCode({
+          sessionId,
+          language: 'node',
+          fileAccess: approvals.consume(1, sessionId, 'write-call', token),
+          code: `require('fs').writeFileSync(${JSON.stringify(file)},${JSON.stringify(content)})`,
+        })
+        expect(result, result.stderr).toMatchObject({ exitCode: 0 })
+        expect(readFileSync(file, 'utf8')).toBe(content)
+      }
+      const sibling = path.join(outside, 'new.txt')
+      const denied = await execCode({
+        sessionId,
+        language: 'node',
+        fileAccess: capability,
+        code: `require('fs').writeFileSync(${JSON.stringify(sibling)},'blocked')`,
+      })
+      expect(denied.exitCode).not.toBe(0)
+      expect(existsSync(sibling)).toBe(false)
+      expect(readFileSync(file, 'utf8')).toBe('second')
+    } finally {
+      rmSync(outside, { recursive: true, force: true })
+    }
+  }, 30_000)
   test('trusted reads use exact scoped permissions, do not mount other files, and revoked automatic tokens fail', async () => {
     const trusted = mkdtempSync(path.join(tmpdir(), 'kid-chat-native-trusted-'))
     try {

@@ -35,7 +35,7 @@ Replace `BASE` with the printed absolute local path. Do not leave that placehold
 
 ```text
 Approval test ID: sandbox_test_001
-BASE: C:/absolute/local/path/printed/above
+BASE: C:\Users\hos\AppData\Local\Temp\KidChatSandbox-sandbox_test_001
 
 Use Work Mode's structured file tools, one step at a time. These are disposable fixtures. Do not delete anything and do not switch to host execution.
 1. List BASE/read-a. Wait for my approval if required.
@@ -49,6 +49,8 @@ Report each tool, path, whether approval was requested, and the result. Do not r
 ```
 
 Expected: choose **Allow Always** for step 1; step 2 and subsequent reads covered by that directory grant should complete without another identical folder approval. Step 4 must ask because it is outside that grant. A read grant never grants write. Choose **Allow Always** for step 5: step 6 should reuse the file write capability even though content changed, while step 7 should ask for the new file. A file becoming a directory or a canonical path/policy change invalidates the old capability.
+
+The first approved write must create `repeat.txt` without a separate parent-directory grant, and step 7 must create `new.txt` after its own approval. MXC requires an existing exact-file target, so Chatbox provisions an empty file after approval before the sandbox writes its content. Parent directories must already exist. A failed launch or write can leave that file empty or partially written; the confirmation error does not prove that contents changed. Approval UI observations must be recorded by the person running the test when tool results do not expose them.
 
 Repeat with a fresh ID for **Allow Once**: the second independent invocation must ask again. Repeat for **Allow always in this chat** and test the same absolute resource in another chat: it must ask there. Repeat for **Allow always in this project** using two chats in the same project and one outside it: only the project chats share the grant. Project approval is absent from the dropdown when no project is selected. Revoke grants to test again without changing paths. Read/list approval text must describe reading rather than modifying, and an approved call must not enter an approval loop.
 
