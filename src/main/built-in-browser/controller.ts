@@ -37,7 +37,7 @@ import { scriptSyntaxError } from './script-run'
 import { normalizeBrowserUrl } from './url'
 
 /** Persistent profile of the built-in browser; sign-ins made in the sidebar are kept here. */
-export const BUILT_IN_BROWSER_PARTITION = 'persist:chatbox-built-in-browser'
+export const BUILT_IN_BROWSER_PARTITION = 'persist:KidChatDesktop-built-in-browser'
 
 const MAX_HTML_CHARS = 3_000_000
 const SNAPSHOT_DEFAULT_CHARS = 12_000

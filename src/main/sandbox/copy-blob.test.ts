@@ -36,7 +36,7 @@ describe('copyBlobToSandbox attachment seeding', () => {
     blobs.clear()
     getStoreBlob.mockClear()
     sessionId = `copy-blob-${randomUUID()}`
-    workDir = path.join(tmpdir(), 'chatbox-sandbox-copy-blob', sessionId)
+    workDir = path.join(tmpdir(), 'KID-Chat-Desktop-sandbox-copy-blob', sessionId)
     mkdirSync(workDir, { recursive: true })
     await expect(initSandbox(workDir, sessionId)).resolves.toMatchObject({ success: true })
   })

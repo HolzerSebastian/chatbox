@@ -34,7 +34,7 @@ function writeMigrationDebugFile(debugPath: string, state: MigrationDebugState) 
 function migrateLegacyKnowledgeBaseDatabase() {
   const userDataPath = app.getPath('userData')
   const legacyDbPath = path.join(userDataPath, 'databases', 'chatbox_kb.db')
-  const targetDbPath = path.join(userDataPath, 'chatbox-databases', 'chatbox_kb.db')
+  const targetDbPath = path.join(userDataPath, 'KID-Chat-Desktop-databases', 'chatbox_kb.db')
   const targetDir = path.dirname(targetDbPath)
   const debugPath = path.join(targetDir, 'chatbox_kb_migration_debug.txt')
 

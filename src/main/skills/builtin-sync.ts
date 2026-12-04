@@ -57,6 +57,11 @@ export function getBuiltinSkillsDir(): string {
   return path.join(app.getPath('userData'), 'builtin-skills')
 }
 
+function getSnapshotDirectoryName(name: string): string {
+  // Keep the remote skill identifier intact while branding its on-disk directory.
+  return name === 'chatbox-product-info' ? 'kid-chat-desktop-product-info' : name
+}
+
 function getManifestPath(): string {
   return path.join(getBuiltinSkillsDir(), MANIFEST_FILE)
 }
@@ -196,7 +201,7 @@ function writeSnapshotSkill(
   files: RemoteSkillFile[] = [],
   options: { replaceDir?: boolean } = {}
 ): void {
-  const skillDir = path.join(getBuiltinSkillsDir(), name)
+  const skillDir = path.join(getBuiltinSkillsDir(), getSnapshotDirectoryName(name))
   const fileTargets = prepareSnapshotFiles(name, skillDir, files)
   if (options.replaceDir) {
     fs.rmSync(skillDir, { recursive: true, force: true })
@@ -236,7 +241,7 @@ export function ensureBuiltinSeeded(): void {
       const name = seed.metadata.name
       const seedHash = hashSkillContent(seed.body)
       const entry = manifest.skills[name]
-      const skillMdPath = path.join(getBuiltinSkillsDir(), name, 'SKILL.md')
+      const skillMdPath = path.join(getBuiltinSkillsDir(), getSnapshotDirectoryName(name), 'SKILL.md')
       const needsWrite = !entry || !fs.existsSync(skillMdPath) || (entry.origin === 'seed' && entry.hash !== seedHash)
       if (needsWrite) {
         writeSnapshotSkill(name, seed.metadata, seed.body)
@@ -369,10 +374,11 @@ export function discoverBuiltinSkills(): SkillInfo[] {
     const skillMdPath = path.join(dir, entry.name, 'SKILL.md')
     if (!fs.existsSync(skillMdPath)) continue
 
-    const parsed = parseSkillFile(skillMdPath, entry.name)
+    const skillName = entry.name === 'kid-chat-desktop-product-info' ? 'chatbox-product-info' : entry.name
+    const parsed = parseSkillFile(skillMdPath, skillName)
     if (!parsed) continue
 
-    const meta = manifest.skills[entry.name]
+    const meta = manifest.skills[parsed.metadata.name]
     result.push({
       ...parsed.metadata,
       path: path.join(dir, entry.name),

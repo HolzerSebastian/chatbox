@@ -853,7 +853,8 @@ const DesktopCreateDownloadUI: FC<{ part: MessageToolCallPart } & ToolCallAction
   const filePath = (result?.file_path as string) || ((part.args as Record<string, unknown>)?.file_path as string) || ''
   const fileName = filePath ? getLocalFileName(filePath) : 'File'
   const isDownloadable = result?.downloadable === true
-  const isSandboxPath = filePath.includes('/chatbox-sandbox/') || filePath.includes('\\chatbox-sandbox\\')
+  const isSandboxPath =
+    filePath.includes('/KID-Chat-Desktop-sandbox/') || filePath.includes('\\KID-Chat-Desktop-sandbox\\')
   const canPreview = isDownloadable && !!filePath && isImageFile(filePath) && isSandboxPath
   const canPreviewHtml = isDownloadable && !!filePath && isHtmlFile(filePath) && isSandboxPath
   const canPreviewText = isDownloadable && !!filePath && isTextFile(filePath) && isSandboxPath

@@ -11,7 +11,7 @@ afterEach(async () => {
 async function fixture() {
   const directory = await mkdtemp(join(tmpdir(), 'chatbox-backup-resource-'))
   directories.push(directory)
-  const blobs = join(directory, 'chatbox-blobs')
+  const blobs = join(directory, 'KID-Chat-Desktop-blobs')
   await mkdir(blobs)
   return { directory, blobs, files: new BackupResourceFiles(directory) }
 }

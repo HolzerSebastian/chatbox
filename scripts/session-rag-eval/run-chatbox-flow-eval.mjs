@@ -9,7 +9,7 @@ import { _electron } from 'playwright'
 
 const DEFAULT_FIXTURES_REPO = '../../chatbox-session-rag-eval-fixtures'
 const DEFAULT_CASE_ID = 'long-citrine-threshold'
-const DEFAULT_CONFIG_PATH = path.join(os.homedir(), 'Library/Application Support/xyz.chatboxapp.app/config.json')
+const DEFAULT_CONFIG_PATH = path.join(os.homedir(), 'Library/Application Support/KID-Chat-Desktop/config.json')
 
 function parseArgs(argv) {
   const args = {
@@ -64,8 +64,8 @@ function getTurns(testCase) {
 }
 
 async function seedUserData(configPath) {
-  const userDataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'chatbox-session-rag-eval-'))
-  const sessionRagDbDir = await fs.mkdtemp(path.join(os.tmpdir(), 'chatbox-session-rag-eval-db-'))
+  const userDataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'KID-Chat-Desktop-session-rag-eval-'))
+  const sessionRagDbDir = await fs.mkdtemp(path.join(os.tmpdir(), 'KID-Chat-Desktop-session-rag-eval-db-'))
   const config = await readJson(configPath)
   config.settings = config.settings || {}
   config.settings.defaultChatModel = config.settings.defaultChatModel || {

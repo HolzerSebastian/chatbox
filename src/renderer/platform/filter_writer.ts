@@ -370,7 +370,7 @@ export class IOSFilterWriter extends FilterWriter {
 export class AndroidFilterWriter extends FilterWriter {
   protected getWriteConfig(filename: string): FileWriteConfig {
     return {
-      path: `chatbox_ai_exports/${filename}`,
+      path: `KID-Chat-Desktop-exports/${filename}`,
       directory: Directory.Documents,
       recursive: true,
     }

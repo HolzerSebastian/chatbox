@@ -52,7 +52,7 @@ function createProvider(runCommand: SandboxProvider['runCommand']): SandboxProvi
     getAcceptedExtraWritableDirs: vi.fn().mockReturnValue(['/workspace/project']),
     copyFileIn: vi.fn().mockResolvedValue({
       success: true,
-      sandboxPath: '/sandbox/session-1/.chatbox-command-output-tool-large.txt',
+      sandboxPath: '/sandbox/session-1/.KID-Chat-Desktop-command-output-tool-large.txt',
     }),
   } as unknown as SandboxProvider
 }
@@ -462,7 +462,7 @@ describe('run_command', () => {
       exitCode: 1,
       stdout,
       stderr,
-      outputFile: '/tmp/.chatbox-command-output-tool-large.txt',
+      outputFile: '/tmp/.KID-Chat-Desktop-command-output-tool-large.txt',
     })
     const provider = createProvider(vi.fn())
     const { tool } = buildRunCommandTool({
@@ -494,13 +494,13 @@ describe('run_command', () => {
     expect(result.stdout.length + result.stderr.length).toBeLessThanOrEqual(12_000)
     expect(result).toMatchObject({
       success: false,
-      outputFile: '/tmp/.chatbox-command-output-tool-large.txt',
+      outputFile: '/tmp/.KID-Chat-Desktop-command-output-tool-large.txt',
     })
     expect(trackFullAccessBypassMock).toHaveBeenCalledWith({ tool: 'run_command' })
     expect(provider.copyFileIn).not.toHaveBeenCalled()
     await expect(toModelOutput(tool, result)).resolves.toEqual({
       type: 'text',
-      value: expect.stringContaining('Output capture: /tmp/.chatbox-command-output-tool-large.txt'),
+      value: expect.stringContaining('Output capture: /tmp/.KID-Chat-Desktop-command-output-tool-large.txt'),
     })
   })
 

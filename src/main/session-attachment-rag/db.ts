@@ -14,7 +14,7 @@ const log = getLogger('session-attachment-rag:db')
 // Do not use `${userData}/databases`: Chromium/Electron profile storage may
 // unlink files in that directory. Keep app-owned sqlite files in our own folder.
 const userDataPath = app.getPath('userData')
-const appDatabaseDir = path.join(userDataPath, 'chatbox-databases')
+const appDatabaseDir = path.join(userDataPath, 'KID-Chat-Desktop-databases')
 const defaultDbPath = path.join(appDatabaseDir, 'chatbox_session_rag.db')
 const defaultVectorDbPath = path.join(appDatabaseDir, 'chatbox_session_rag_vectors.db')
 const dbPath = process.env.SESSION_ATTACHMENT_RAG_DB_PATH || defaultDbPath

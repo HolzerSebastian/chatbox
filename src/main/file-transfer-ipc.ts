@@ -5,10 +5,11 @@ import { DeepSeekDownloads } from './deepseek-download'
 import { FileTransfers } from './file-transfers'
 
 export function registerFileTransferIpc() {
-  const files = new FileTransfers(join(app.getPath('userData'), 'chatbox-blobs'))
+  const files = new FileTransfers(join(app.getPath('userData'), 'KID-Chat-Desktop-blobs'))
   const backups = new BackupResourceFiles(app.getPath('userData'))
-  const downloads = new DeepSeekDownloads(join(app.getPath('temp'), 'chatbox-deepseek-downloads'), (url, init) =>
-    net.fetch(url, init)
+  const downloads = new DeepSeekDownloads(
+    join(app.getPath('temp'), 'KID-Chat-Desktop-deepseek-downloads'),
+    (url, init) => net.fetch(url, init)
   )
   const owners = new Set<number>()
   const watch = (sender: Electron.WebContents) => {

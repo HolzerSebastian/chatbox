@@ -8,9 +8,9 @@ function toBase64(text: string): string {
 describe('inlineSandboxHtmlAssets', () => {
   it('inlines local script, stylesheet, and image references next to the html file', async () => {
     const files = new Map([
-      ['/tmp/chatbox-sandbox/session/chart_data.js', toBase64('window.chartData = [1, 2, 3];')],
-      ['/tmp/chatbox-sandbox/session/style.css', toBase64('body { color: red; }')],
-      ['/tmp/chatbox-sandbox/session/image.png', 'iVBORw0KGgo='],
+      ['/tmp/KID-Chat-Desktop-sandbox/session/chart_data.js', toBase64('window.chartData = [1, 2, 3];')],
+      ['/tmp/KID-Chat-Desktop-sandbox/session/style.css', toBase64('body { color: red; }')],
+      ['/tmp/KID-Chat-Desktop-sandbox/session/image.png', 'iVBORw0KGgo='],
     ])
 
     const html = [
@@ -23,7 +23,7 @@ describe('inlineSandboxHtmlAssets', () => {
       '</html>',
     ].join('\n')
 
-    const result = await inlineSandboxHtmlAssets(html, '/tmp/chatbox-sandbox/session/index.html', async (filePath) => ({
+    const result = await inlineSandboxHtmlAssets(html, '/tmp/KID-Chat-Desktop-sandbox/session/index.html', async (filePath) => ({
       success: files.has(filePath),
       base64: files.get(filePath),
     }))
@@ -38,9 +38,9 @@ describe('inlineSandboxHtmlAssets', () => {
   it('treats root-relative asset paths as local to the html artifact directory', async () => {
     const result = await inlineSandboxHtmlAssets(
       '<script src="/chart_data.js"></script>',
-      '/tmp/chatbox-sandbox/session/report/index.html',
+      '/tmp/KID-Chat-Desktop-sandbox/session/report/index.html',
       async (filePath) => ({
-        success: filePath === '/tmp/chatbox-sandbox/session/report/chart_data.js',
+        success: filePath === '/tmp/KID-Chat-Desktop-sandbox/session/report/chart_data.js',
         base64: toBase64('window.chartData = [];'),
       })
     )
@@ -50,7 +50,7 @@ describe('inlineSandboxHtmlAssets', () => {
 
   it('leaves remote assets untouched', async () => {
     const html = '<script src="https://example.com/chart.js"></script>'
-    const result = await inlineSandboxHtmlAssets(html, '/tmp/chatbox-sandbox/session/index.html', () =>
+    const result = await inlineSandboxHtmlAssets(html, '/tmp/KID-Chat-Desktop-sandbox/session/index.html', () =>
       Promise.reject(new Error('remote assets should not be read from sandbox'))
     )
 

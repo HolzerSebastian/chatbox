@@ -27,7 +27,7 @@ describe('createCommandOutputCapture', () => {
   })
 
   it('keeps every output byte on disk when the inline threshold is exceeded', async () => {
-    const root = mkdtempSync(path.join(tmpdir(), 'chatbox-command-output-'))
+    const root = mkdtempSync(path.join(tmpdir(), 'KID-Chat-Desktop-command-output-'))
     const outputPath = path.join(root, 'output.txt')
     const capture = createCommandOutputCapture(outputPath)
     const stdout = Buffer.from('stdout-line\n'.repeat(1_000))
@@ -47,7 +47,7 @@ describe('createCommandOutputCapture', () => {
   })
 
   it('removes the capture file when the result fits inline', async () => {
-    const root = mkdtempSync(path.join(tmpdir(), 'chatbox-command-output-small-'))
+    const root = mkdtempSync(path.join(tmpdir(), 'KID-Chat-Desktop-command-output-small-'))
     const outputPath = path.join(root, 'output.txt')
     const capture = createCommandOutputCapture(outputPath)
 
@@ -61,7 +61,7 @@ describe('createCommandOutputCapture', () => {
   })
 
   it('reports capture file creation failures', async () => {
-    const root = mkdtempSync(path.join(tmpdir(), 'chatbox-command-output-failure-'))
+    const root = mkdtempSync(path.join(tmpdir(), 'KID-Chat-Desktop-command-output-failure-'))
     const capture = createCommandOutputCapture(root)
 
     try {
@@ -73,7 +73,7 @@ describe('createCommandOutputCapture', () => {
   })
 
   it('retains the file when one stream exceeds its inline preview budget', async () => {
-    const root = mkdtempSync(path.join(tmpdir(), 'chatbox-command-output-preview-'))
+    const root = mkdtempSync(path.join(tmpdir(), 'KID-Chat-Desktop-command-output-preview-'))
     const outputPath = path.join(root, 'output.txt')
     const capture = createCommandOutputCapture(outputPath)
 
@@ -87,7 +87,7 @@ describe('createCommandOutputCapture', () => {
   })
 
   it('signals backpressure and resumes producers after the file stream drains', async () => {
-    const root = mkdtempSync(path.join(tmpdir(), 'chatbox-command-output-drain-'))
+    const root = mkdtempSync(path.join(tmpdir(), 'KID-Chat-Desktop-command-output-drain-'))
     const outputPath = path.join(root, 'output.txt')
     const capture = createCommandOutputCapture(outputPath)
 
@@ -101,7 +101,7 @@ describe('createCommandOutputCapture', () => {
   })
 
   it('caps capture files and reports that the producer must be terminated', async () => {
-    const root = mkdtempSync(path.join(tmpdir(), 'chatbox-command-output-limit-'))
+    const root = mkdtempSync(path.join(tmpdir(), 'KID-Chat-Desktop-command-output-limit-'))
     const outputPath = path.join(root, 'output.txt')
     const capture = createCommandOutputCapture(outputPath)
 
@@ -116,7 +116,7 @@ describe('createCommandOutputCapture', () => {
   })
 
   it('reclaims retained captures after seven days', () => {
-    const root = mkdtempSync(path.join(tmpdir(), 'chatbox-command-output-cleanup-'))
+    const root = mkdtempSync(path.join(tmpdir(), 'KID-Chat-Desktop-command-output-cleanup-'))
     const oldCapture = path.join(root, 'old.txt')
     const recentCapture = path.join(root, 'recent.txt')
     const now = Date.now()

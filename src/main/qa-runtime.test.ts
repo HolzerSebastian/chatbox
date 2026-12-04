@@ -82,7 +82,7 @@ describe('getChatboxQaRuntime', () => {
 
   it('preflights launch arguments and the manifest task root together', () => {
     const profilePath = path.join(tmpdir(), 'chatbox-profile')
-    const taskRoot = path.join(tmpdir(), 'chatbox-qa', 'batch-01', 'task-a')
+    const taskRoot = path.join(tmpdir(), 'KID-Chat-Desktop-QA', 'batch-01', 'task-a')
     const env = {
       CHATBOX_QA: '1',
       CHATBOX_QA_TASK_ID: 'batch-01-task-a',
@@ -101,17 +101,17 @@ describe('getChatboxQaRuntime', () => {
 
   it('derives isolated task paths from the task id by default', () => {
     expect(getChatboxQaPaths({ CHATBOX_QA: '1', CHATBOX_QA_TASK_ID: 'task-01' })).toEqual({
-      logsDir: path.join(tmpdir(), 'chatbox-qa', 'task-01', 'logs'),
-      mainLogFile: path.join(tmpdir(), 'chatbox-qa', 'task-01', 'logs', 'main.log'),
-      sandboxArtifactsRoot: path.join(tmpdir(), 'chatbox-qa', 'task-01', 'chatbox-sandbox', 'artifacts'),
-      sandboxTmpRoot: path.join(tmpdir(), 'chatbox-qa', 'task-01', 'chatbox-sandbox', 'tmp'),
-      taskRoot: path.join(tmpdir(), 'chatbox-qa', 'task-01'),
-      tempDir: path.join(tmpdir(), 'chatbox-qa', 'task-01', 'tmp'),
+      logsDir: path.join(tmpdir(), 'KID-Chat-Desktop-QA', 'task-01', 'logs'),
+      mainLogFile: path.join(tmpdir(), 'KID-Chat-Desktop-QA', 'task-01', 'logs', 'main.log'),
+      sandboxArtifactsRoot: path.join(tmpdir(), 'KID-Chat-Desktop-QA', 'task-01', 'KID-Chat-Desktop-sandbox', 'artifacts'),
+      sandboxTmpRoot: path.join(tmpdir(), 'KID-Chat-Desktop-QA', 'task-01', 'KID-Chat-Desktop-sandbox', 'tmp'),
+      taskRoot: path.join(tmpdir(), 'KID-Chat-Desktop-QA', 'task-01'),
+      tempDir: path.join(tmpdir(), 'KID-Chat-Desktop-QA', 'task-01', 'tmp'),
     })
   })
 
   it('accepts the manifest batch/task layout independently from the correlation id', () => {
-    const requestedTaskRoot = path.join(tmpdir(), 'chatbox-qa', 'batch-01', 'nested', '..', 'task-a')
+    const requestedTaskRoot = path.join(tmpdir(), 'KID-Chat-Desktop-QA', 'batch-01', 'nested', '..', 'task-a')
     expect(
       getChatboxQaPaths({
         CHATBOX_QA: '1',
@@ -124,8 +124,8 @@ describe('getChatboxQaRuntime', () => {
   it.each([
     'relative/task-01',
     path.join(tmpdir(), 'other-namespace', 'task-01'),
-    path.join(tmpdir(), 'chatbox-qa'),
-    path.join(tmpdir(), 'chatbox-qa', 'batch-01', 'task one'),
+    path.join(tmpdir(), 'KID-Chat-Desktop-QA'),
+    path.join(tmpdir(), 'KID-Chat-Desktop-QA', 'batch-01', 'task one'),
   ])('rejects an unsafe task root: %s', (taskRoot) => {
     expect(() =>
       getChatboxQaPaths({

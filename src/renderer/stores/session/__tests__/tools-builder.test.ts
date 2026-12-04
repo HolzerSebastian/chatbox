@@ -1832,11 +1832,11 @@ describe('user_exec tool', () => {
         exitCode: 0,
         stdout: 'preview',
         stderr: '',
-        outputFile: '/tmp/chatbox-command-output/capture.txt',
+        outputFile: '/tmp/KID-Chat-Desktop-command-output/capture.txt',
       })
     ).resolves.toEqual({
       type: 'text',
-      value: 'Exit code: 0\n\nStdout:\npreview\n\nOutput capture: /tmp/chatbox-command-output/capture.txt',
+      value: 'Exit code: 0\n\nStdout:\npreview\n\nOutput capture: /tmp/KID-Chat-Desktop-command-output/capture.txt',
     })
   })
 

@@ -222,7 +222,7 @@ pnpm test -- --run src/renderer/stores/updateStore.test.ts
 
    ```bash
    # macOS
-   tail -f ~/Library/Logs/xyz.chatboxapp.app/main.log | grep auto_updater
+   tail -f ~/Library/Logs/KID-Chat-Desktop/main.log | grep auto_updater
    ```
 
    正常情况下第一个 URL 成功即返回；如果失败会看到 `attempt failed: <url>` 日志。

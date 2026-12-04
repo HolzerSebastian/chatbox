@@ -26,7 +26,7 @@ vi.mock('./builtin', () => ({
   builtinSkills: [],
 }))
 
-import { getBuiltinSkillsDir, syncBuiltinSkills } from './builtin-sync'
+import { discoverBuiltinSkills, getBuiltinSkillsDir, syncBuiltinSkills } from './builtin-sync'
 
 describe('syncBuiltinSkills', () => {
   beforeEach(() => {
@@ -37,6 +37,37 @@ describe('syncBuiltinSkills', () => {
   afterEach(() => {
     vi.unstubAllGlobals()
     fs.rmSync(userDataRoot.current, { recursive: true, force: true })
+  })
+
+  it('brands the product skill folder while preserving its remote identity and manifest metadata', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((url: string) => {
+        if (String(url).endsWith('/api/builtin_skills')) {
+          return Response.json({
+            data: [{ name: 'chatbox-product-info', description: 'desc', version: 1, hash: 'test-hash', updated_at: 1 }],
+          })
+        }
+        return Response.json({
+          data: {
+            name: 'chatbox-product-info',
+            description: 'desc',
+            version: 1,
+            hash: 'test-hash',
+            body: 'Product info',
+          },
+        })
+      })
+    )
+
+    await expect(syncBuiltinSkills()).resolves.toBe(true)
+    const directory = path.join(getBuiltinSkillsDir(), 'kid-chat-desktop-product-info')
+    expect(fs.existsSync(path.join(directory, 'SKILL.md'))).toBe(true)
+    expect(fs.existsSync(path.join(getBuiltinSkillsDir(), 'chatbox-product-info'))).toBe(false)
+    const [skill] = discoverBuiltinSkills()
+    expect(skill.name).toBe('chatbox-product-info')
+    expect(skill.path).toBe(directory)
+    expect(skill.source?.installedAt).toBeDefined()
   })
 
   it('syncs multi-file skills and matches backend hash order', async () => {

@@ -6,8 +6,10 @@ import './pdfjs-globals'
 // Validate QA profile and task isolation before any Electron module can touch userData.
 import { CHATBOX_QA_PREFLIGHT } from './qa-preflight'
 
+import './app-paths'
+
 // solve electron breaking changes, see https://www.electronjs.org/docs/latest/breaking-changes#behavior-changed-directory-databases-in-userdata-will-be-deleted
-// since 1.21.0, and this NEEDS to be the first import that initializes Electron's app module.
+// since 1.21.0. Run after app paths are configured, before any database consumer.
 import './legacy-database-migration'
 import { registerFileTransferIpc } from './file-transfer-ipc'
 
@@ -55,7 +57,7 @@ import { AppUpdater } from './app-updater'
 import * as autoLauncher from './autoLauncher'
 import { formatTooLargeFileRead, readRegularFileBytesBounded } from './bounded-file-read'
 import { registerBuiltInBrowserHandlers } from './built-in-browser'
-import { handleDeepLink } from './deeplinks'
+import { handleDeepLink, isDesktopDeepLink } from './deeplinks'
 import { registerDesktopDirectRequestHandlers } from './desktop-direct-request'
 import { editTextFile, writeTextFile } from './file-mutations'
 import { parseFile } from './file-parser'
@@ -259,7 +261,7 @@ if (process.platform === 'linux' && !IS_HARMONY_BUILD) {
 // 这行代码是解决 Windows 通知的标题和图标不正确的问题，标题会错误显示成 electron.app.Chatbox
 // 参考：https://stackoverflow.com/questions/65859634/notification-from-electron-shows-electron-app-electron
 if (process.platform === 'win32') {
-  app.setAppUserModelId(app.name)
+  app.setAppUserModelId(app.isPackaged ? 'KidChatDesktop' : 'KidChatDesktop-DEV')
 }
 
 const RESOURCES_PATH = app.isPackaged
@@ -270,8 +272,8 @@ const getAssetPath = (...paths: string[]): string => {
   return path.join(RESOURCES_PATH, ...paths)
 }
 
-// 开发环境使用 chatbox-dev:// 协议，避免和正式版冲突
-const PROTOCOL_SCHEME = process.defaultApp ? 'chatbox-dev' : 'chatbox'
+// Use a separate development protocol so registry entries do not conflict.
+const PROTOCOL_SCHEME = app.isPackaged ? 'kidchatdesktop' : 'kidchatdesktop-dev'
 
 if (MAIN_RUNTIME_POLICY.registerProtocolClient) {
   if (process.defaultApp) {
@@ -713,7 +715,7 @@ if (quitForInstallRequested) {
     }
 
     // on windows and linux, the deep link is passed in the command line
-    const url = commandLine.find((arg) => arg.startsWith('chatbox://') || arg.startsWith('chatbox-dev://'))
+    const url = commandLine.find(isDesktopDeepLink)
 
     if (url) {
       // Deep Link 场景：总是显示并聚焦窗口
@@ -768,10 +770,7 @@ if (quitForInstallRequested) {
       }
 
       // 处理启动时的 Deep Link：macOS 来自窗口创建前的 open-url 事件，Windows/Linux 来自命令行参数
-      const url =
-        process.platform === 'darwin'
-          ? startupDeepLink
-          : process.argv.find((arg) => arg.startsWith('chatbox://') || arg.startsWith('chatbox-dev://'))
+      const url = process.platform === 'darwin' ? startupDeepLink : process.argv.find(isDesktopDeepLink)
       startupDeepLink = undefined
       if (url && mainWindow) {
         // 确保窗口加载完成后再处理 Deep Link

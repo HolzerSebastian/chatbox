@@ -18,7 +18,7 @@ export class BackupResourceFiles {
     if (typeof key !== 'string') throw new Error('Invalid resource key')
     const name = sanitizeFilename(key)
     if (!name || name === '.' || name === '..') throw new Error('Invalid resource key')
-    return join(this.userData, 'chatbox-blobs', name)
+    return join(this.userData, 'KID-Chat-Desktop-blobs', name)
   }
   async candidate(jobId: string, key: string): Promise<string> {
     const path = this.path(jobId, key)
@@ -34,7 +34,7 @@ export class BackupResourceFiles {
     return path
   }
   async publish(jobId: string, key: string): Promise<void> {
-    await mkdir(join(this.userData, 'chatbox-blobs'), { recursive: true })
+    await mkdir(join(this.userData, 'KID-Chat-Desktop-blobs'), { recursive: true })
     await rename(this.path(jobId, key), this.target(key))
   }
   cleanup(jobId: string): Promise<void> {

@@ -19,7 +19,7 @@ import { createSandboxHtmlPreviewUrl, stopSandboxHtmlPreviewServer } from './pre
 const testDirs: string[] = []
 
 async function createSandboxDir(): Promise<string> {
-  const root = path.join(tmpdir(), 'chatbox-sandbox')
+  const root = path.join(tmpdir(), 'KID-Chat-Desktop-sandbox')
   await mkdir(root, { recursive: true })
   const dir = await mkdtemp(path.join(root, 'preview-test-'))
   testDirs.push(dir)

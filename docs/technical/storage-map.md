@@ -15,7 +15,7 @@ Chatbox 使用多种本地存储。一份业务数据有自己的名字（key）
 | 会话目录 | IndexedDB `chatbox-session-meta` | 同 Desktop | SQLite 会话目录库 | 同名 SQLite 库 |
 | 消息行 | IndexedDB `chatbox-messages` | 同 Desktop | SQLite 消息库 | 同名 SQLite 库 |
 | 图片生成记录 | IndexedDB `chatbox-image-generation` | 同 Desktop | SQLite 生图库 | 同名 SQLite 库 |
-| 图片、附件和解析内容 | `chatbox-blobs/` 文件 | 默认 localforage 实例 | 默认 localforage 实例 | `chatbox-blobs-v1/` 文件 |
+| 图片、附件和解析内容 | `KID-Chat-Desktop-blobs/` 文件 | 默认 localforage 实例 | 默认 localforage 实例 | `chatbox-blobs-v1/` 文件 |
 | 账号登录与轻量状态 | localStorage | localStorage | localStorage | AsyncStorage（宿主自己的状态集合） |
 | 本地知识库、附件检索 | 原生 SQLite 与向量索引 | 不使用桌面实现 | 不使用桌面实现 | 不使用桌面实现 |
 
@@ -103,22 +103,22 @@ revision head、staging 和提交记录负责冲突检测与原子发布；`sess
 | `link:<url>` | 网页解析内容 |
 | `*_tokenMap` / `*_parserType` | 相关 token 统计与解析信息，走 KV |
 
-Blob 是普通资源存储接口，不保证值是 JavaScript Blob：当前可能保存文本或 data URL。Desktop 写 UTF-8 文件到 `<userData>/chatbox-blobs/<sanitized key>`；RN 使用 `Documents/chatbox-blobs-v1/objects/<hash前2位>/<sha256(key)>.blob`，文件封装保存原 key、编码与字节数。
+Blob 是普通资源存储接口，不保证值是 JavaScript Blob：当前可能保存文本或 data URL。Desktop 写 UTF-8 文件到 `<userData>/KID-Chat-Desktop-blobs/<sanitized key>`；RN 使用 `Documents/chatbox-blobs-v1/objects/<hash前2位>/<sha256(key)>.blob`，文件封装保存原 key、编码与字节数。
 
 Web 与 Capacitor 通过 localforage 读写资源字符串；RN Blob owner 读写 `CBLOB1` 文件。资源存储不依赖归档模块。`@chatbox/core/resources` 收集消息、header、设置和 Copilot 的受管资源引用；宿主 GC 还保护草稿、近期写入和生图记录，并在扫描不完整时放弃删除。
 
 | 桌面路径（相对 userData） | 业务 |
 |---|---|
 | `config.json` / `config-backup-*.json` | 配置与配置副本 |
-| `chatbox-blobs/` | 图片、附件和解析内容 |
-| `chatbox-databases/chatbox_kb.db` | 知识库；`knowledge_base`、`kb_file` 与向量索引 |
-| `chatbox-databases/chatbox_session_rag.db` | 对话附件检索；`session_attachment`、`session_attachment_parent`、`session_attachment_chunk` |
-| `chatbox-databases/chatbox_session_rag_vectors.db` | 对话附件向量索引 |
+| `KID-Chat-Desktop-blobs/` | 图片、附件和解析内容 |
+| `KID-Chat-Desktop-databases/chatbox_kb.db` | 知识库；`knowledge_base`、`kb_file` 与向量索引 |
+| `KID-Chat-Desktop-databases/chatbox_session_rag.db` | 对话附件检索；`session_attachment`、`session_attachment_parent`、`session_attachment_chunk` |
+| `KID-Chat-Desktop-databases/chatbox_session_rag_vectors.db` | 对话附件向量索引 |
 | `skills/` | 安装的 Skills 及资源 |
-| `chatbox-sandbox/artifacts/` | 工作模式保存的产物 |
+| `KID-Chat-Desktop-sandbox/artifacts/` | 工作模式保存的产物 |
 | `command-output/` | 短期保留的命令输出 |
 
-默认 macOS userData 为 `~/Library/Application Support/xyz.chatboxapp.app/`，Windows 为 `%APPDATA%/xyz.chatboxapp.app/`，启动参数或宿主配置可改变目录。浏览器引擎的 IndexedDB / localStorage 也由用户配置目录管理，不能仅复制上表文件就视为完整数据备份。
+默认 macOS userData 为 `~/Library/Application Support/KID-Chat-Desktop/`，Windows 为 `%APPDATA%/KID-Chat-Desktop/`，Linux 为 `$XDG_CONFIG_HOME/KID-Chat-Desktop/`（默认 `~/.config/KID-Chat-Desktop/`）。开发模式使用 `KID-Chat-Desktop-DEV/`。启动参数或宿主配置可改变目录。旧目录的数据不会自动迁移。浏览器引擎的 IndexedDB / localStorage 也由用户配置目录管理，不能仅复制上表文件就视为完整数据备份。
 
 知识库与聊天附件检索是独立业务。`kb_file.filepath` 可以指向用户原文件路径，不能承诺知识库已将所有原文件复制进 App。向量索引属于落盘的派生数据，与 React Query 内存缓存不同。Skills 还可以读取外部目录；工作模式临时目录位于系统 temp，生命周期与持久产物不同。
 

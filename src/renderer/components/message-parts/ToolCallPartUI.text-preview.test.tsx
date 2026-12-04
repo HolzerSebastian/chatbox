@@ -73,7 +73,7 @@ function downloadPart(filePath: string): MessageToolCallPart {
   }
 }
 
-const SANDBOX_PATH = '/tmp/chatbox-sandbox/session-1/notes.md'
+const SANDBOX_PATH = '/tmp/KID-Chat-Desktop-sandbox/session-1/notes.md'
 
 describe('text file preview for create_download', () => {
   beforeAll(() => {
@@ -119,7 +119,7 @@ describe('text file preview for create_download', () => {
   })
 
   it('does not show a Preview button for an unknown extension', () => {
-    renderDownload('/tmp/chatbox-sandbox/session-1/archive.7z')
+    renderDownload('/tmp/KID-Chat-Desktop-sandbox/session-1/archive.7z')
 
     expect(screen.queryByRole('button', { name: 'Preview' })).toBeNull()
   })
@@ -169,7 +169,7 @@ describe('text file preview for create_download', () => {
   })
 
   it('opens the artifact preview for a zero-byte HTML file', async () => {
-    const htmlPath = '/tmp/chatbox-sandbox/session-1/page.html'
+    const htmlPath = '/tmp/KID-Chat-Desktop-sandbox/session-1/page.html'
     platformMock.sandboxReadFileBase64.mockResolvedValue({ success: true, base64: '' })
 
     renderDownload(htmlPath)

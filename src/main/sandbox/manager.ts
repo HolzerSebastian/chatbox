@@ -849,7 +849,7 @@ Promise.resolve(userModule.exports).then(
 `
 
 async function ensureHarmonyUtilityRunner(): Promise<string> {
-  const runtimeDir = path.join(app.getPath('userData'), 'chatbox-sandbox', 'runtime')
+  const runtimeDir = path.join(app.getPath('userData'), 'KID-Chat-Desktop-sandbox', 'runtime')
   mkdirSync(runtimeDir, { recursive: true })
   const runnerPath = path.join(runtimeDir, 'harmony-node-runner.cjs')
   await fsWriteFile(runnerPath, HARMONY_UTILITY_RUNNER_SOURCE, 'utf-8')
@@ -1747,7 +1747,7 @@ export async function checkAvailability(): Promise<{ available: boolean; reason?
 
 /**
  * Initialize a sandbox with a temporary directory for a given session.
- * Creates os.tmpdir()/chatbox-sandbox/<sessionId>/ as the working directory.
+ * Creates os.tmpdir()/KID-Chat-Desktop-sandbox/<sessionId>/ as the working directory.
  */
 export async function initSandboxWithTempDir(
   sessionId: string,
@@ -2052,15 +2052,18 @@ async function writeOrRelocateAttachmentSeed(params: {
  * Transient sandbox working directories live in the OS temp dir and are reaped by
  * cleanupStaleSandboxDirs(). Persisted download artifacts live under userData so they
  * survive OS temp eviction and the 7-day cleanup, keeping create_download outputs
- * downloadable indefinitely. The path intentionally contains `chatbox-sandbox` so the
+ * downloadable indefinitely. The path intentionally contains `KID-Chat-Desktop-sandbox` so the
  * renderer's sandbox-path detection (preview gating) keeps working.
  */
 export function getSandboxTmpRoot(): string {
-  return getChatboxQaPaths()?.sandboxTmpRoot ?? path.join(tmpdir(), 'chatbox-sandbox')
+  return getChatboxQaPaths()?.sandboxTmpRoot ?? path.join(tmpdir(), 'KID-Chat-Desktop-sandbox')
 }
 
 export function getSandboxArtifactsRoot(): string {
-  return getChatboxQaPaths()?.sandboxArtifactsRoot ?? path.join(app.getPath('userData'), 'chatbox-sandbox', 'artifacts')
+  return (
+    getChatboxQaPaths()?.sandboxArtifactsRoot ??
+    path.join(app.getPath('userData'), 'KID-Chat-Desktop-sandbox', 'artifacts')
+  )
 }
 
 /**

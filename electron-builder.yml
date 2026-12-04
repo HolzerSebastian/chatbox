@@ -1,5 +1,9 @@
 productName: KID-Chat Desktop
-appId: xyz.chatboxapp.app
+appId: KidChatDesktop
+protocols:
+  - name: KID-Chat Desktop
+    schemes:
+      - kidchatdesktop
 # Match packages/chatbox-i18n/src/languages.ts using Windows/Linux locale filenames.
 electronLanguages:
   - en-US

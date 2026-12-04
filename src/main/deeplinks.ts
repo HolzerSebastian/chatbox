@@ -1,6 +1,11 @@
 import type { BrowserWindow } from 'electron'
 import log from 'electron-log/main'
 
+export function isDesktopDeepLink(link: string): boolean {
+  // Accept old links passed to an already-running app without registering old schemes.
+  return /^(kidchatdesktop(?:-dev)?|chatbox(?:-dev)?):\/\//i.test(link)
+}
+
 export function handleDeepLink(mainWindow: BrowserWindow, link: string) {
   const normalizedLink = link.replace(/^chatbox-dev:\/\//, 'chatbox://')
   const url = new URL(normalizedLink)
