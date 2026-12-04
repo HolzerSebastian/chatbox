@@ -10,7 +10,7 @@ export interface ConversationTimelineProps {
   generating: boolean
   getModelDisplayName: (record: ImageGeneration) => string
   onUseAsReference: (key: string, recordId: string) => void
-  onReport: (record: ImageGeneration) => void
+  onReport?: (record: ImageGeneration) => void
   onResume: (recordId: string) => void
   onRetry: (recordId: string) => void
 }
@@ -51,7 +51,7 @@ export function ConversationTimeline({
                 images={record.generatedImages}
                 thumbnails={record.generatedImageThumbnails}
                 onUseAsReference={(key) => onUseAsReference(key, record.id)}
-                onReport={() => onReport(record)}
+                onReport={onReport ? () => onReport(record) : undefined}
               />
             )}
             {record.status !== 'done' && record.taskId && !generating && (

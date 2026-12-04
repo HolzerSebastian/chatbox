@@ -11,7 +11,7 @@ import { ScalableIcon } from '@/components/common/ScalableIcon'
 import { handleImageInputAndSave, ImageInStorage } from '@/components/Image'
 import { useCopilotMemory } from '@/hooks/useCopilots'
 import { useIsSmallScreen } from '@/hooks/useScreenChange'
-import { trackingEvent } from '@/packages/event'
+
 import { StorageKeyGenerator } from '@/storage/StoreStorage'
 import { CopilotMemoriesList } from './CopilotMemoriesList'
 
@@ -45,7 +45,7 @@ const CopilotSettingsModal = NiceModal.create(
           .then((enabled) => {
             if (active) setMemoryEnabled(enabled)
           })
-          .catch((error) => console.error('CopilotSettingsModal: failed to load memory ownership', error))
+          .catch((error) => void 0)
       } else {
         setFormData({
           id: uuidv4(),
@@ -144,7 +144,7 @@ const CopilotSettingsModal = NiceModal.create(
 
       onSave(trimmedData)
       setCopilotMemory({ id: trimmedData.id, name: trimmedData.name }, memoryEnabled)
-      trackingEvent(mode === 'edit' ? 'edit_copilot' : 'create_copilot', { event_category: 'user' })
+
       modal.resolve(trimmedData)
       modal.hide()
     }

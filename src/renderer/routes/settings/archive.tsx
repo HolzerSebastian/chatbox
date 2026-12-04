@@ -78,7 +78,6 @@ export function RouteComponent() {
                 try {
                   await deleteAllArchivedSessions()
                 } catch (error) {
-                  console.error('Failed to delete all archived sessions:', error)
                   setDeletingAll(false)
                 }
               }}
@@ -171,7 +170,6 @@ function ArchivedSessionRow({
               try {
                 await rendererApplication.sessions.restoreSession(session.id)
               } catch (error) {
-                console.error('Failed to restore archived session:', error)
               } finally {
                 setSessionBusy(session.id, false)
               }
@@ -193,7 +191,6 @@ function ArchivedSessionRow({
               try {
                 await deleteSession(session.id)
               } catch (error) {
-                console.error('Failed to delete archived session:', error)
                 setSessionBusy(session.id, false)
               }
             }}

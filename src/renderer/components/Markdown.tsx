@@ -568,7 +568,6 @@ export const useBlockCodeCollapsedState = (messageId: string, wrapStateId = mess
   }
 
   if (!messageId) {
-    console.warn('useBlockCodeCollapsedState: messageId is empty, collapse state may not work correctly')
   }
 
   return {

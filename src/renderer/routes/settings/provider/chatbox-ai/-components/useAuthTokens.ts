@@ -21,7 +21,7 @@ export function useAuthTokens() {
       await authInfoStore.getState().setTokens(tokens)
     } catch (error) {
       setAfterLogin(false)
-      console.error('❌ Failed to save tokens:', error)
+
       throw error
     }
   }, [])
@@ -52,9 +52,7 @@ export function useAuthTokens() {
       queryClient.removeQueries({ queryKey: ['licenseDetail'] })
       queryClient.removeQueries({ queryKey: ['licenseInspection'] })
       queryClient.removeQueries({ queryKey: ['license-detail'] })
-    } catch (error) {
-      console.error('Failed to clear auth tokens:', error)
-    }
+    } catch (error) {}
   }, [])
 
   return {

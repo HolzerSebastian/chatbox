@@ -25,15 +25,6 @@ export function useSessionStartupQueryFailure(
   useEffect(() => {
     if (!isError || sessionLoadTarget !== sessionId) return
     sessionStartupRecovery.fail(sessionId, error)
-    const diagnostic = sessionStartupRecovery.getDiagnostic(sessionId)
-    if (diagnostic) {
-      void import('./reporting')
-        .then(({ reportStartupFailure }) => reportStartupFailure(sessionId, diagnostic))
-        .then((reportId) => {
-          if (reportId) sessionStartupRecovery.setReportId(sessionId, diagnostic, reportId)
-        })
-        .catch(() => {})
-    }
   }, [error, isError, sessionId, sessionLoadTarget])
 }
 

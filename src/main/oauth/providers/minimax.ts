@@ -1,5 +1,5 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
-import log from 'electron-log/main'
+import { disabledLogger as log } from '../../../shared/utils/disabled-logger'
 import type { DeviceCodeOAuthProvider } from '../types'
 
 const MINIMAX_CLIENT_ID = '78257093-7e40-4613-99e0-527b14b39113'

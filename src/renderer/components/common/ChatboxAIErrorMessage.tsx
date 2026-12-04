@@ -4,7 +4,7 @@ import { type CSSProperties, type FC, type ReactNode, useRef, useState } from 'r
 import { Trans, useTranslation } from 'react-i18next'
 import LinkTargetBlank from '@/components/common/Link'
 import { navigateToSettings } from '@/modals/settings-navigation'
-import { trackingEvent } from '@/packages/event'
+
 import { openLinkWithAuth } from '@/packages/openLinkWithAuth'
 import { buildChatboxUrl } from '@/packages/remote'
 import platform from '@/platform'
@@ -41,7 +41,6 @@ function ClaimFreePlanLink({ children, linkStyle }: { children?: ReactNode; link
       )
       setOpened(true)
     } catch (error) {
-      console.error('Failed to open Chatbox AI free plan page:', error)
     } finally {
       pendingRef.current = false
       setPending(false)
@@ -177,9 +176,6 @@ export const ChatboxAIErrorMessage: FC<ChatboxAIErrorMessageProps> = ({
                   `/redirect_app/view_more_plans/${settingActions.getLanguage()}?utm_source=app&utm_content=${trackingSource}`
                 )
               )
-              trackingEvent('click_view_more_plans_button_from_upgrade_error_tips', {
-                event_category: 'user',
-              })
             }}
           />
         ),

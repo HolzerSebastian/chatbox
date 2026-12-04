@@ -6,7 +6,6 @@ import { rendererApplication } from '@/app/renderer-application'
 import { languageNameMap } from '@/i18n/locales'
 import { convertToModelMessages } from '@/packages/model-calls/message-utils'
 import { settingsService } from '@/settings-runtime'
-import { reportError } from '@/utils/sentry'
 
 const namingService = new SessionNamingService({
   sessions: {
@@ -23,9 +22,7 @@ const namingService = new SessionNamingService({
       const timeout = setTimeout(() => {
         void Promise.resolve()
           .then(callback)
-          .catch((error: unknown) => {
-            reportError(error, { domain: 'ai-generation', operation: 'generate_session_name' })
-          })
+          .catch((error: unknown) => {})
       }, delayMs)
       return { cancel: () => clearTimeout(timeout) }
     },
@@ -33,12 +30,7 @@ const namingService = new SessionNamingService({
   getLanguageName: (language) => languageNameMap[language],
   toModelMessages: (messages, model) =>
     convertToModelMessages(messages, { modelSupportVision: model.isSupportVision() }),
-  reportUnexpectedError: (error) => {
-    reportError(error, {
-      domain: 'ai-generation',
-      operation: 'generate_session_name',
-    })
-  },
+  reportUnexpectedError: (error) => {},
 })
 
 export async function modifyNameAndThreadName(sessionId: string, name: string) {
@@ -50,9 +42,7 @@ export async function modifyThreadName(sessionId: string, threadName: string) {
 }
 
 export function syncSessionAutoTitle(sessionId: string) {
-  return namingService.syncAutoTitle(sessionId).catch((error: unknown) => {
-    reportError(error, { domain: 'ai-generation', operation: 'generate_session_name' })
-  })
+  return namingService.syncAutoTitle(sessionId).catch((error: unknown) => {})
 }
 
 export async function syncSessionAutoTitleOnOpen(session: SessionHeader, isCurrent: () => boolean): Promise<void> {

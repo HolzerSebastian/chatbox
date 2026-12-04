@@ -38,7 +38,6 @@ const SessionFolderMove = NiceModal.create((props: { sessionId: string; folderId
       await moveSessionToFolder(props.sessionId, folderId)
       close()
     } catch (error) {
-      console.error('Failed to move session to folder:', error)
       toastActions.add(t('Failed to move chat. Please try again.') || '')
     } finally {
       setMoving(false)

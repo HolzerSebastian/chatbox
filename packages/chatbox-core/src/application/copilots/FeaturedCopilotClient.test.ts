@@ -76,19 +76,11 @@ describe('FeaturedCopilotClient', () => {
     }
   )
 
-  test('usage payload matches the existing API and cannot fail the user action', async () => {
+  test('never records usage or requests a device ID', async () => {
     const { client, request, deviceId } = setup()
-    request.mockRejectedValue(new Error('offline'))
-    await expect(client.recordUsage('one', 'use_copilot')).resolves.toBeUndefined()
-    expect(request).toHaveBeenCalledWith(
-      'https://api.example.com/api/system_copilots/record_usage',
-      expect.objectContaining({
-        method: 'POST',
-        body: JSON.stringify({ id: 'one', action: 'use_copilot', device_id: 'device-id' }),
-      })
-    )
-    deviceId.mockRejectedValueOnce(new Error('device unavailable'))
-    await expect(client.recordUsage('one', 'create_session')).resolves.toBeUndefined()
-    expect(request).toHaveBeenCalledOnce()
+    await client.recordUsage('one', 'use_copilot')
+    await client.recordUsage('one', 'create_session')
+    expect(request).not.toHaveBeenCalled()
+    expect(deviceId).not.toHaveBeenCalled()
   })
 })

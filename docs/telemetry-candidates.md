@@ -1,0 +1,814 @@
+# Repository audit before telemetry removal
+
+Scanned 2596 tracked text files across application code, workspace packages, tests, build/CI configuration, assets, scripts and documentation. Binary files and symlinks were skipped. Dependencies and generated output are assessed through manifests and integration points; this is a static audit, not a packet capture. Entries include false positives (tests, docs, local diagnostics, explicit network features). Secrets and source line contents are deliberately omitted.
+
+## Reporting, tracking, diagnostics and update candidates
+
+- .claude/skills/cherry-pick-pro/SKILL.md: 72
+- .erb/configs/webpack.config.renderer.prod.ts: 5, 22, 23, 26, 28, 192, 193, 194, 196
+- .gitignore: 184
+- ERROR_HANDLING.md: 1, 3, 5
+- docs/dependency-reorg.md: 12
+- docs/session-module-split-plan.md: 95
+- docs/technical/analytics.md: 5, 13, 14, 16, 17, 31, 35
+- docs/technical/auto-updater.md: 355
+- docs/technical/index.md: 35, 36
+- docs/technical/sentry-error-reporting.md: 1, 5, 27, 33, 60, 74, 81, 92, 94
+- docs/ui-inventory.md: 1029, 2768, 2891
+- electron.vite.config.ts: 3, 50, 52, 54, 145, 146, 148, 150, 173, 174, 175, 176, 178, 186, 270, 276, 277, 278, 279, 281, 289
+- package.json: 143, 147, 148, 149, 336
+- packages/chatbox-core/src/application/copilots/FeaturedCopilotClient.test.ts: 84
+- packages/chatbox-core/src/application/copilots/FeaturedCopilotClient.ts: 62
+- packages/chatbox-core/src/domain/settings/settings-defaults.ts: 42
+- packages/chatbox-core/src/domain/settings/settings-schema.ts: 590
+- packages/chatbox-core/src/generation/GenerationService.test.ts: 421
+- packages/chatbox-core/src/generation/GenerationService.ts: 31, 65, 315, 368, 468, 603, 708, 719, 1209, 1210, 1232, 1258, 1268, 1269, 1352, 1354, 1366, 1367, 1368, 1502, 1543, 1669, 1733, 1759
+- packages/chatbox-core/src/generation/generation-flow.test.ts: 9, 278
+- packages/chatbox-core/src/generation/generation-flow.ts: 428
+- packages/chatbox-core/src/headless/generation-host.ts: 135
+- packages/chatbox-core/src/index.ts: 290, 308, 378, 379
+- packages/chatbox-core/src/persistence/session-row-relations-read.ts: 231
+- packages/chatbox-core/src/ports/analytics.ts: 1, 3, 5
+- packages/chatbox-core/src/ports/index.ts: 1
+- packages/chatbox-core/src/testing/fixtures/published-backups/v1.15.0-settings.json: 16
+- packages/chatbox-react/src/query/host-lifecycle.test.ts: 56
+- pnpm-lock.yaml: 62, 318, 330, 333, 336, 476, 842, 3226, 3230, 3234, 3238, 3242, 3243, 3245, 3249, 3251, 3255, 3257, 3261, 3263, 3267, 3269, 3273, 3275, 3279, 3281, 3285, 3287, 3291, 3293, 3297, 3299, 3303, 3305, 3309, 3311, 3315, 3317, 3321, 3323, 3327, 3329, 3333, 3335, 3339, 3341, 3345, 3347, 3351, 3353, 3357, 3359, 3363, 3365, 3369, 3371, 3375, 3377, 3381, 3383, 3387, 3389, 3393, 3395, 3399, 3401, 3405, 3407, 3411, 3413, 3417, 3419, 3423, 3425, 3429, 3431, 3435, 3437, 3441, 3443, 3447, 3449, 3453, 3455, 3459, 3461, 3465, 3467, 3471, 3473, 3477, 3479, 3483, 3485, 3489, 3491, 3495, 3497, 3501, 3503, 3507, 3509, 3513, 3515, 3519, 3521, 3525, 3527, 3531, 3533, 3537, 3539, 3543, 3545, 3549, 3551, 3555, 3557, 3561, 3563, 3567, 3569, 3573, 3575, 3579, 3581, 3585, 3587, 3591, 3593, 3597, 3599, 3603, 3605, 3609, 3611, 3615, 3617, 3621, 3623, 3627, 3629, 3633, 3635, 3639, 3641, 3645, 3647, 3651, 3653, 3657, 3659, 3663, 3665, 3669, 3671, 3675, 3677, 3681, 3683, 3687, 3689, 3693, 3695, 3699, 3701, 3705, 3707, 3711, 3713, 3717, 3719, 3723, 3725, 3729, 3731, 3735, 3737, 3741, 3743, 3747, 3749, 3753, 3755, 3759, 3761, 3765, 3769, 3773, 3775, 3779, 3781, 3785, 3787, 3791, 3793, 3797, 3799, 3803, 3805, 3809, 3811, 3815, 3817, 3821, 3823, 3827, 3829, 3833, 3835, 3839, 3841, 3845, 3847, 3851, 3853, 3857, 3859, 3863, 3865, 3869, 3871, 3875, 3879, 3883, 3885, 3889, 4039, 5042, 5046, 5050, 5054, 5058, 5062, 5066, 5070, 5075, 5081, 5087, 5093, 5099, 5105, 5111, 5117, 5122, 5126, 5130, 5134, 5135, 5136, 5137, 5138, 5139, 5140, 5142, 5146, 5150, 5151, 5152, 5153, 5154, 5156, 5162, 5166, 6476, 6480, 13898, 13912, 17633, 17634, 17635, 17636, 17637, 17638, 17639, 17640, 17641, 17642, 17643, 17644, 17645, 17973, 17975, 17977, 17979, 17981, 17983, 17985, 17986, 17987, 17988, 17989, 17990, 17991, 17992, 17993, 17994, 17995, 17996, 17997, 17998, 17999, 18000, 18001, 18002, 18003, 18004, 18005, 18006, 18007, 18008, 18009, 18010, 18011, 18012, 18013, 18014, 18015, 18016, 18017, 18018, 18019, 18020, 18021, 18022, 18023, 18024, 18025, 18026, 18027, 18028, 18029, 18030, 18031, 18032, 18033, 18034, 18039, 18041, 18043, 18045, 18047, 18049, 18051, 18053, 18054, 18056, 18058, 18059, 18061, 18063, 18064, 18066, 18069, 18070, 18071, 18072, 18073, 18074, 18076, 18078, 18079, 18080, 18081, 18082, 18083, 18085, 18087, 18088, 18089, 18090, 18091, 18092, 18093, 18094, 18096, 18099, 18100, 18101, 18102, 18103, 18104, 18105, 18106, 18108, 18110, 18111, 18112, 18113, 18114, 18115, 18117, 18119, 18120, 18121, 18122, 18123, 18124, 18125, 18127, 18129, 18130, 18131, 18132, 18134, 18137, 18138, 18139, 18140, 18141, 18142, 18143, 18145, 18147, 18148, 18149, 18150, 18151, 18152, 18154, 18156, 18157, 18158, 18159, 18160, 18161, 18163, 18165, 18166, 18167, 18168, 18169, 18171, 18173, 18174, 18175, 18176, 18180, 18182, 18183, 18184, 18185, 18189, 18191, 18192, 18193, 18198, 18200, 18201, 18202, 18203, 18207, 18209, 18210, 18211, 18216, 18218, 18219, 18220, 18224, 18226, 18227, 18228, 18229, 18234, 18236, 18237, 18238, 18239, 18244, 18246, 18247, 18248, 18252, 18254, 18255, 18259, 18261, 18262, 18266, 18268, 18269, 18273, 18275, 18276, 18277, 18278, 18282, 18284, 18285, 18286, 18287, 18291, 18293, 18294, 18295, 18296, 18300, 18302, 18303, 18304, 18308, 18310, 18311, 18312, 18316, 18318, 18319, 18323, 18325, 18326, 18330, 18332, 18333, 18337, 18339, 18340, 18344, 18346, 18347, 18348, 18352, 18354, 18355, 18356, 18357, 18361, 18363, 18364, 18365, 18366, 18370, 18372, 18373, 18374, 18375, 18380, 18382, 18383, 18384, 18385, 18391, 18393, 18394, 18395, 18396, 18400, 18402, 18403, 18404, 18405, 18409, 18411, 18412, 18413, 18417, 18419, 18420, 18421, 18425, 18427, 18428, 18429, 18433, 18435, 18436, 18437, 18441, 18443, 18444, 18445, 18446, 18450, 18452, 18453, 18454, 18455, 18459, 18461, 18462, 18466, 18468, 18469, 18473, 18475, 18476, 18477, 18482, 18484, 18485, 18486, 18490, 18492, 18493, 18494, 18498, 18500, 18501, 18502, 18503, 18507, 18509, 18510, 18511, 18512, 18516, 18518, 18519, 18520, 18521, 18525, 18527, 18528, 18529, 18530, 18534, 18536, 18537, 18538, 18543, 18545, 18546, 18547, 18552, 18554, 18555, 18556, 18560, 18562, 18563, 18564, 18568, 18570, 18571, 18572, 18577, 18579, 18580, 18581, 18582, 18583, 18589, 18591, 18592, 18593, 18594, 18595, 18601, 18603, 18604, 18605, 18606, 18610, 18612, 18613, 18614, 18615, 18619, 18621, 18622, 18623, 18624, 18628, 18630, 18631, 18632, 18633, 18637, 18639, 18640, 18641, 18645, 18647, 18648, 18652, 18654, 18655, 18656, 18660, 18662, 18663, 18664, 18669, 18671, 18672, 18673, 18678, 18680, 18681, 18682, 18686, 18688, 18689, 18690, 18694, 18696, 18697, 18698, 18702, 18704, 18705, 18711, 18713, 18714, 18723, 18725, 18726, 18727, 18729, 18732, 18733, 18734, 18735, 18737, 18739, 18740, 18741, 18742, 18743, 18744, 18745, 18748, 18750, 18751, 18753, 18755, 18756, 18758, 18760, 18762, 18764, 18765, 18766, 18768, 18770, 18771, 18772, 18773, 18775, 18777, 18778, 18779, 18780, 18782, 18784, 18785, 18786, 18788, 18790, 18791, 18792, 18793, 18799, 18801, 18802, 18803, 18805, 18807, 18808, 18809, 18811, 18813, 18814, 18815, 18817, 18819, 18820, 18821, 18822, 18824, 18826, 18827, 18828, 18830, 18832, 18833, 18834, 18836, 18838, 18839, 18840, 18841, 18842, 18843, 18844, 18845, 18846, 18847, 18848, 18849, 18850, 18851, 18852, 18853, 18854, 18855, 18856, 18857, 18858, 18859, 18860, 18864, 18866, 18867, 18868, 18869, 18871, 18873, 18874, 18875, 18876, 18878, 18880, 18881, 18882, 18883, 18885, 18887, 18888, 18889, 18890, 18892, 18894, 18895, 18896, 18897, 18899, 18901, 18903, 18905, 18906, 18908, 18910, 18911, 19025, 19027, 19028, 19972, 19974, 19976, 19978, 19980, 19982, 19983, 19985, 19987, 19988, 19990, 19992, 19994, 19995, 19996, 19997, 19998, 20000, 20003, 20004, 20014, 20017, 20020, 20023, 20026, 20029, 20032, 20035, 20038, 20046, 20047, 20048, 20049, 20050, 20051, 20052, 20053, 20058, 20060, 20062, 20064, 20065, 20066, 20067, 20068, 20069, 20070, 20071, 20072, 20075, 20077, 20078, 20079, 20080, 20081, 20082, 20083, 20084, 20085, 20086, 20087, 20088, 20089, 20090, 20091, 20092, 20093, 20094, 20095, 20096, 20097, 20098, 20099, 20100, 20101, 20102, 20103, 20104, 20105, 20106, 20107, 20108, 20109, 20115, 20117, 20118, 20119, 20120, 20121, 20122, 20124, 20126, 20127, 20130, 20132, 20138, 20140, 21547, 21610, 21810, 21817, 21825, 30543, 30566
+- pnpm-workspace.yaml: 45, 51
+- src/main/adapters/index.ts: 11, 64
+- src/main/adapters/sentry.ts: 1, 3, 4, 7, 13, 15, 16, 21, 26, 27, 55, 58, 61, 65, 68, 69, 75, 77, 78, 83, 84, 86, 88, 91, 92, 93, 95, 98, 106, 108, 109
+- src/main/analystic-node.test.ts: 29, 39, 43
+- src/main/analystic-node.ts: 3, 7, 8, 14, 31, 34, 42
+- src/main/app-updater.ts: 104, 105, 106, 107, 108, 121
+- src/main/knowledge-base/db.ts: 6, 124, 129, 168, 172, 202, 206, 210, 212, 216, 238, 241
+- src/main/knowledge-base/file-loaders.ts: 10, 237, 238, 247, 327, 334, 340, 343, 357, 360, 413, 418, 430, 435, 500, 505
+- src/main/knowledge-base/ipc-handlers.ts: 4, 32, 39, 67, 70, 132, 140, 193, 200, 247, 251, 288, 292, 314, 318, 357, 363, 403, 408, 433, 438, 487, 494, 518, 523, 708, 713, 816, 821
+- src/main/knowledge-base/model-providers.ts: 10, 51, 56, 79, 84, 102, 106, 116, 121, 130, 135, 152, 154, 158, 194, 199, 222, 226, 260, 265, 301, 305
+- src/main/main.ts: 53, 151, 161, 178, 967, 970
+- src/main/rag-default-models.test.ts: 46
+- src/main/ripgrep-search.test.ts: 66
+- src/main/ripgrep-search.ts: 131
+- src/main/session-attachment-rag/db.test.ts: 18, 19
+- src/main/session-attachment-rag/db.ts: 9, 259, 263, 308, 314, 363, 367, 392, 396, 399, 403, 424, 427, 467, 470
+- src/main/session-attachment-rag/file-loaders.test.ts: 24, 25
+- src/main/session-attachment-rag/file-loaders.ts: 5, 473, 478, 491, 494
+- src/main/session-attachment-rag/ipc-handlers.ts: 6, 266, 271
+- src/main/session-attachment-rag/model-providers.test.ts: 18, 19
+- src/main/session-attachment-rag/model-providers.ts: 7, 51, 55, 116, 120
+- src/main/skills/index.ts: 4
+- src/main/skills/installer.test.ts: 53, 451, 453, 471, 489, 506, 528, 540
+- src/main/skills/installer.ts: 286, 327
+- src/main/skills/ipc-handlers.ts: 14, 342, 377
+- src/main/store-node.test.ts: 7, 27, 48, 52, 55, 56, 60, 61, 65, 66, 71, 78, 79, 80, 81
+- src/main/store-node.ts: 75, 76
+- src/renderer/Sidebar.tsx: 38, 111, 119, 129
+- src/renderer/adapters/CurrentGenerationService.ts: 19, 388
+- src/renderer/adapters/RendererModelDependencies.ts: 4, 16, 33, 85
+- src/renderer/adapters/RendererSettingsStorage.test.ts: 22, 25, 34, 42
+- src/renderer/adapters/index.test.ts: 68, 69, 74, 165, 232, 239, 240, 241
+- src/renderer/adapters/sentry.ts: 1, 2, 3, 6, 8, 10, 13, 14, 15, 17, 20
+- src/renderer/analytics/agent-mode.ts: 2, 7, 9, 13, 14, 18, 36, 37, 40, 41, 44, 45, 49, 55, 59, 62, 66, 67, 70, 71, 84, 87, 91, 92, 106, 113, 119, 130
+- src/renderer/analytics/chat.ts: 4, 6, 8, 13
+- src/renderer/analytics/jk.ts: 1, 3
+- src/renderer/analytics/model-selection.ts: 1, 2
+- src/renderer/analytics/platform.ts: 1
+- src/renderer/analytics/plausible.test.ts: 3, 4, 5, 6, 7, 8, 9, 10, 12, 20, 24, 25, 26, 27, 28, 29, 33, 34, 35, 36, 37, 38, 42, 43, 44, 45, 49, 50, 54, 56, 59, 60, 61, 65, 69, 73, 75, 81, 87, 94
+- src/renderer/analytics/plausible.ts: 4, 9, 11, 32, 40, 53, 60, 65, 67, 89, 107, 110, 115, 116, 119
+- src/renderer/analytics/token-exhausted-card.test.ts: 4, 24, 43, 60
+- src/renderer/analytics/token-exhausted-card.ts: 2, 9, 14, 15, 16, 18, 38, 40
+- src/renderer/app/bootstrapRenderer.ts: 13, 14, 15, 16, 29, 46, 69, 70, 71, 72, 75
+- src/renderer/app/renderer-application.ts: 14
+- src/renderer/components/InputBox/AgentMemorySettings.tsx: 5
+- src/renderer/components/InputBox/AgentModePanel.test.tsx: 125
+- src/renderer/components/InputBox/AgentModePanel.tsx: 46
+- src/renderer/components/InputBox/InputBox.tsx: 54, 68, 1082, 1098
+- src/renderer/components/InputBox/MobileAgentModePanel.test.tsx: 91
+- src/renderer/components/InputBox/WorkModeStatusRow.test.tsx: 52
+- src/renderer/components/InputBox/useAgentModeSettingsState.ts: 3, 20, 37, 54
+- src/renderer/components/Mermaid.download.test.tsx: 16
+- src/renderer/components/Mermaid.real.test.tsx: 8
+- src/renderer/components/Mermaid.test.tsx: 21, 50
+- src/renderer/components/Mermaid.tsx: 7, 8
+- src/renderer/components/ModelSelectorV2/ChatboxProviderRows.tsx: 8
+- src/renderer/components/ModelSelectorV2/DetailCard.tsx: 165, 207, 216, 341
+- src/renderer/components/ModelSelectorV2/index.test.tsx: 54
+- src/renderer/components/ModelSelectorV2/index.tsx: 28
+- src/renderer/components/chat/AgentModeRewardError.tsx: 9, 28, 42, 43, 47, 70, 90
+- src/renderer/components/chat/GenericMessageError.tsx: 19, 20
+- src/renderer/components/chat/Message.tsx: 51, 52, 53, 320
+- src/renderer/components/chat/MessageErrTips.test.tsx: 33, 51, 52, 62, 115, 116, 117, 241, 269, 270, 274, 275, 305, 308, 309, 335, 336
+- src/renderer/components/chat/QuotaExhaustedError.tsx: 3, 4, 26, 31, 33, 36, 41, 43, 49, 51, 53, 55, 58, 60, 62, 68
+- src/renderer/components/chat/message-error-presentation.test.ts: 46
+- src/renderer/components/common/ChatboxAIErrorMessage.test.tsx: 33
+- src/renderer/components/common/ChatboxAIErrorMessage.tsx: 7, 19, 20, 87, 177, 180, 191, 199
+- src/renderer/components/common/ChatboxWelcomeCard.tsx: 4, 5
+- src/renderer/components/common/ErrorBoundary.tsx: 1, 16, 17, 21, 31, 49, 73, 145, 146, 153, 155, 157
+- src/renderer/components/knowledge-base/KnowledgeBaseDocuments.tsx: 44, 45, 46, 336, 337, 338, 339
+- src/renderer/components/message-parts/MobileWorkArtifactsUI.test.tsx: 12
+- src/renderer/components/message-parts/SandboxFileLink.tsx: 14, 19
+- src/renderer/components/message-parts/ToolUnavailableCard.tsx: 73
+- src/renderer/components/settings/mcp/CustomServersSection.tsx: 8, 184
+- src/renderer/components/settings/mcp/registries.ts: 238, 239, 240, 241, 242, 245, 397
+- src/renderer/components/settings/provider/ProviderSpotlight.tsx: 211
+- src/renderer/components/stories/CommonFeedbackReal.stories.tsx: 85, 156
+- src/renderer/components/stories/ModalsReal.stories.tsx: 27, 39
+- src/renderer/components/ui/command.tsx: 114
+- src/renderer/components/ui/dialog.tsx: 70
+- src/renderer/dev/uiInventory.generated.ts: 1006, 5849, 7167
+- src/renderer/hooks/useThinkingTimer.ts: 10
+- src/renderer/hooks/useVersion.ts: 56
+- src/renderer/index.ejs: 41, 44, 45, 47, 283
+- src/renderer/index.html: 43, 46, 47, 49
+- src/renderer/index.tsx: 177
+- src/renderer/index.web.ejs: 23, 25, 26, 28
+- src/renderer/modals/ClearSessionList.tsx: 7, 23, 31
+- src/renderer/modals/FileParseError.test.tsx: 94
+- src/renderer/modals/FileParseError.tsx: 16, 66
+- src/renderer/modals/SessionSettings.test.tsx: 49
+- src/renderer/modals/SessionSettings.tsx: 13, 50
+- src/renderer/observability/agent-mode.test.ts: 7
+- src/renderer/observability/agent-mode.ts: 1, 3, 4, 35, 37, 51
+- src/renderer/packages/context-management/summary-generator.test.ts: 30
+- src/renderer/packages/context-management/summary-generator.ts: 10
+- src/renderer/packages/event.ts: 1, 5, 6, 7, 10
+- src/renderer/packages/model-calls/toolsets/built-in-browser.test.ts: 4, 11
+- src/renderer/packages/model-calls/toolsets/built-in-browser.ts: 20
+- src/renderer/packages/model-calls/toolsets/filesystem.test.ts: 47
+- src/renderer/packages/model-calls/toolsets/filesystem.ts: 21, 188
+- src/renderer/packages/model-calls/toolsets/run-command.test.ts: 22
+- src/renderer/packages/model-calls/toolsets/run-command.ts: 6
+- src/renderer/packages/model-setting-utils/custom-provider-setting-util.test.ts: 3, 12, 33, 35
+- src/renderer/packages/remote.ts: 141, 152, 216, 226, 815
+- src/renderer/packages/session-startup-recovery/diagnostics.ts: 7, 96
+- src/renderer/packages/session-startup-recovery/reporting-envelope.test.ts: 1, 2, 6, 7, 12, 13, 17, 28, 29, 30, 46, 49, 63, 64, 65
+- src/renderer/packages/session-startup-recovery/reporting.test.ts: 13, 15, 20
+- src/renderer/packages/session-startup-recovery/reporting.ts: 1, 3, 34, 35, 38, 55, 86
+- src/renderer/packages/skills/controller.ts: 136
+- src/renderer/packages/token-estimation/__tests__/useTokenEstimation.test.ts: 74
+- src/renderer/packages/token-estimation/hooks/useTokenEstimation.ts: 5
+- src/renderer/packages/token-estimation/tokenizer.ts: 6, 8, 9
+- src/renderer/packages/token.ts: 1
+- src/renderer/packages/token.tsx: 1, 93, 314
+- src/renderer/packages/word-count.ts: 1, 5
+- src/renderer/pages/ClientNotificationWindow.test.tsx: 439
+- src/renderer/pages/ClientNotificationWindow.tsx: 21
+- src/renderer/pages/RemoteDialogWindow.tsx: 5, 45
+- src/renderer/pages/SettingDialog/AdvancedSettingTab.tsx: 76, 131, 143, 149, 151, 156, 159
+- src/renderer/pages/client-notification-analytics.test.ts: 3, 5, 6, 7, 11, 20, 25, 30, 36
+- src/renderer/pages/client-notification-analytics.ts: 1, 2
+- src/renderer/platform/desktop_platform.ts: 5, 229, 232, 242
+- src/renderer/platform/interfaces.ts: 6, 139, 140
+- src/renderer/platform/mobile_platform.ts: 5, 246, 248, 258
+- src/renderer/platform/storages.copy.test.ts: 6
+- src/renderer/platform/storages.initialize.test.ts: 23
+- src/renderer/platform/storages.resources.test.ts: 6
+- src/renderer/platform/storages.sqlite-read.test.ts: 6
+- src/renderer/platform/storages.ts: 5, 11
+- src/renderer/platform/test_platform.ts: 11, 279, 283
+- src/renderer/platform/web_platform.ts: 2, 130, 132, 142
+- src/renderer/routes/-new-user-scenarios/scenarios.ts: 18, 1788
+- src/renderer/routes/__root.tsx: 22, 23, 24, 312
+- src/renderer/routes/copilots/-components/CopilotSettingsModal.tsx: 14, 147
+- src/renderer/routes/guide/-components/ActionButton.tsx: 11, 12
+- src/renderer/routes/guide/-hooks/useGuideSession.test.ts: 4, 18
+- src/renderer/routes/guide/-hooks/useGuideSession.ts: 8, 9
+- src/renderer/routes/image-creator/-components/ImageGenerationErrorTips.test.tsx: 18
+- src/renderer/routes/image-creator/-components/ImageGenerationErrorTips.tsx: 13, 125
+- src/renderer/routes/image-creator/index.tsx: 35
+- src/renderer/routes/index.tsx: 20, 21
+- src/renderer/routes/session/$sessionId.tsx: 8
+- src/renderer/routes/session/-sendScroll.test.tsx: 36
+- src/renderer/routes/settings/advanced.tsx: 125, 141, 142
+- src/renderer/routes/settings/provider/$providerId.tsx: 51, 52
+- src/renderer/routes/settings/provider/chatbox-ai/-components/LicenseKeyView.tsx: 13, 56, 271, 285, 329, 343
+- src/renderer/routes/settings/provider/chatbox-ai/-components/LoggedInView.test.tsx: 16, 17
+- src/renderer/routes/settings/provider/chatbox-ai/-components/LoggedInView.tsx: 13, 14, 17, 590, 608
+- src/renderer/routes/settings/provider/chatbox-ai/-components/LoginView.tsx: 5, 6, 8, 143, 153
+- src/renderer/routes/settings/web-search.tsx: 7, 8
+- src/renderer/setup/ga_init.test.ts: 9, 12, 17, 20, 25, 28, 41, 48, 51, 61, 65, 66, 69, 70, 75, 79, 80, 83, 85, 94, 95, 105, 106, 112, 117, 120, 122, 123, 126, 131, 140, 141, 143, 149
+- src/renderer/setup/ga_init.ts: 1, 7, 11, 16, 17, 28, 45, 46, 57, 60, 69, 70, 72, 73, 76, 79, 80, 81, 85, 86, 88, 91, 96, 99, 100, 102, 106, 107, 109, 113, 114, 115, 116
+- src/renderer/setup/jk_analytics_init.ts: 1, 2, 5, 8, 11, 15
+- src/renderer/setup/plausible_init.ts: 2, 3, 4, 5, 6, 7, 12, 14, 17, 18, 21, 22, 24, 25, 26, 30, 32, 40, 44, 45, 48, 52, 57, 60, 71, 78
+- src/renderer/setup/sentry_init.ts: 1, 2, 7, 12, 14, 17, 22, 25, 26, 47, 50, 55, 60, 61, 62, 66, 70, 71, 72, 74, 78
+- src/renderer/setup/session-diagnostics-integrations.ts: 1
+- src/renderer/setup/telemetry_init.test.ts: 6, 7, 11, 12, 15, 30, 34, 36, 42, 48, 50, 51, 54, 55, 56, 62, 63, 64, 66, 68, 69, 72, 76, 77, 78, 80, 83, 84, 90, 94, 98, 99, 100, 101, 103, 104, 105, 107
+- src/renderer/storage/blob-write-tracker.ts: 7
+- src/renderer/stores/imageGenerationActions.test.ts: 72, 73, 74
+- src/renderer/stores/imageGenerationActions.ts: 13, 83, 84
+- src/renderer/stores/migration.test.ts: 333
+- src/renderer/stores/premiumActions.test.ts: 105, 106, 107
+- src/renderer/stores/premiumActions.ts: 9, 10, 13, 106
+- src/renderer/stores/session/__tests__/streaming-message.test.ts: 29
+- src/renderer/stores/session/__tests__/tools-builder.test.ts: 113
+- src/renderer/stores/session/agent-harness.test.ts: 173
+- src/renderer/stores/session/messages.test.ts: 30
+- src/renderer/stores/session/messages.ts: 21, 30, 435
+- src/renderer/stores/session/mobile-send-batch.test.ts: 25
+- src/renderer/stores/session/naming.test.ts: 23
+- src/renderer/stores/session/naming.ts: 9
+- src/renderer/stores/session/tools-builder.ts: 14, 729
+- src/renderer/stores/session/utils.test.ts: 16, 114
+- src/renderer/stores/session/utils.ts: 6, 8, 9, 13, 41, 42, 115, 117, 120, 125, 127, 132
+- src/renderer/stores/sessionHelpers.test.ts: 153
+- src/renderer/stores/sessionHelpers.ts: 47
+- src/renderer/stores/settingsStore.persist.test.ts: 29
+- src/renderer/utils/error-testing.ts: 1, 35, 36, 37, 38, 39
+- src/renderer/utils/sentry.test.ts: 2, 10
+- src/renderer/utils/sentry.ts: 1, 2, 9, 18, 33
+- src/renderer/utils/track.test.ts: 16, 19, 20, 23, 30, 37, 41
+- src/renderer/utils/track.ts: 1, 6, 11, 14, 15, 16, 19, 21
+- src/shared/analytics.ts: 1, 2, 4, 5
+- src/shared/defaults.test.ts: 24, 25
+- src/shared/models/abstract-ai-sdk-reasoning-metadata.test.ts: 8, 27, 29
+- src/shared/models/abstract-ai-sdk-steps.test.ts: 25
+- src/shared/models/abstract-ai-sdk.test.ts: 5, 77, 79, 348
+- src/shared/models/abstract-ai-sdk.ts: 318, 327, 385, 847
+- src/shared/models/index.test.ts: 12, 15, 29, 31
+- src/shared/models/openai-responses-tool-strict.test.ts: 8, 72, 74
+- src/shared/models/types.ts: 109
+- src/shared/oauth/copilot-oauth-fetch.test.ts: 16
+- src/shared/oauth/credential-manager.test.ts: 16
+- src/shared/oauth/openai-oauth-fetch.test.ts: 20
+- src/shared/providers/definitions/chatglm.test.ts: 38
+- src/shared/providers/definitions/github-copilot.test.ts: 8, 18, 33, 35
+- src/shared/providers/definitions/models/anthropic-cache-tool-loop.test.ts: 126
+- src/shared/providers/definitions/models/azure.test.ts: 3, 23, 25
+- src/shared/providers/definitions/models/chatboxai.test.ts: 6, 60, 62
+- src/shared/providers/definitions/models/claude.test.ts: 3, 50, 52
+- src/shared/providers/definitions/models/custom-provider-proxy.test.ts: 2, 10, 25, 27
+- src/shared/providers/definitions/models/deepseek.test.ts: 6, 70, 72
+- src/shared/providers/definitions/models/gemini-base.test.ts: 10
+- src/shared/providers/definitions/models/gemini-image-edit.test.ts: 16
+- src/shared/providers/definitions/models/image-edit-api.test.ts: 19
+- src/shared/providers/definitions/models/native-image-apis.test.ts: 38
+- src/shared/providers/definitions/models/openai-chat-sse-providers.test.ts: 3, 49, 51
+- src/shared/providers/definitions/models/openai-compatible-image.test.ts: 3, 84, 85
+- src/shared/providers/definitions/models/openai-responses.test.ts: 4, 24, 26
+- src/shared/providers/definitions/models/openai.list-models.test.ts: 3, 7, 22, 24
+- src/shared/providers/definitions/models/openai.test.ts: 5, 34, 35, 213
+- src/shared/providers/definitions/models/openrouter-image-api.test.ts: 3, 16, 17
+- src/shared/providers/definitions/models/openrouter-image-provider.test.ts: 5, 12, 13
+- src/shared/providers/definitions/models/openrouter.test.ts: 2, 39, 41
+- src/shared/providers/definitions/models/reasoning-request-options.test.ts: 7, 76, 78
+- src/shared/providers/definitions/models/xai.test.ts: 29
+- src/shared/providers/definitions/opencode-go.test.ts: 7, 13, 27, 29
+- src/shared/providers/definitions/opencode-shared.test.ts: 11, 25, 40, 42
+- src/shared/providers/definitions/opencode-zen.test.ts: 7, 14, 28, 30
+- src/shared/providers/definitions/zhipu-glm-coding-plan.test.ts: 43
+- src/shared/providers/reasoning-replay-source.test.ts: 14
+- src/shared/token-estimation/tokenizer.ts: 20
+- src/shared/types/adapters.ts: 1, 42
+- src/shared/types/image-generation.ts: 43
+- src/shared/types/skills.ts: 13
+- src/shared/utils/sentry_adapter.ts: 2, 5, 7, 10
+- src/shared/utils/sentry_policy.test.ts: 2, 4, 5, 13, 224, 258, 261, 265, 283, 287, 288, 289, 293, 294, 295
+- src/shared/utils/sentry_policy.ts: 1, 2, 4, 6, 11, 12, 24, 33, 43, 47, 51, 55, 142, 187, 194, 198, 204, 214, 236, 248, 249, 251, 270, 352, 488, 551, 557, 558
+- src/shared/utils/word_count.ts: 35
+- test/cases/file-conversation/sample.json: 24
+- test/integration/downgrade-v1-23/legacy-session-downgrade.test.ts: 32
+- test/integration/file-conversation/setup.ts: 73
+- test/integration/file-conversation/test-harness.ts: 19, 110, 114, 119, 122, 162
+- test/integration/mocks/model-dependencies.ts: 5, 9, 20, 52
+- test/integration/mocks/sentry.ts: 1, 2, 7, 10, 11
+- test/integration/model-provider/anthropic-thinking-replay.test.ts: 30, 118
+- test/integration/model-provider/azure-live.test.ts: 20, 46, 47
+- test/integration/model-provider/claude-prompt-cache-live.test.ts: 32, 130
+- test/integration/model-provider/gemini-thought-signature.test.ts: 29, 61
+- test/integration/model-provider/model-provider.test.ts: 25, 80, 83
+- test/integration/model-provider/openrouter-image-live.test.ts: 18, 34
+- test/integration/model-provider/reasoning-control.test.ts: 42, 574
+- test/integration/model-provider/tool-contract-live.test.ts: 23, 86
+- test/integration/storage-cleanup-unmigrated-session.test.ts: 51
+
+## Network, remote resources and process execution candidates
+
+- .erb/configs/webpack.config.base.ts: 61
+- .erb/configs/webpack.config.main.prod.ts: 81
+- .erb/configs/webpack.config.preload.dev.ts: 61
+- .erb/configs/webpack.config.renderer.dev.ts: 39, 50, 206, 219
+- .erb/configs/webpack.config.renderer.prod.ts: 188, 196
+- .erb/img/erb-banner.svg: 1
+- .erb/img/palette-sponsor-banner.svg: 1
+- .erb/scripts/check-native-dep.cjs: 125, 149
+- .erb/scripts/check-native-dep.js: 116, 140
+- .erb/scripts/electron-rebuild.cjs: 18
+- .erb/scripts/electron-rebuild.js: 10
+- .erb/scripts/ensure-app-deps.cjs: 37, 62, 103
+- .eslintignore: 18, 35
+- .eslintrc.js: 26
+- .gitignore: 9, 32, 65, 99, 158
+- LICENSE: 4, 648, 667, 674
+- README.md: 15, 20, 41, 57, 58, 66, 70, 92, 93, 104, 106, 112, 191, 199
+- assets/entitlements.mac.plist: 2
+- assets/icon.svg: 1
+- assets/installer.nsh: 85, 87, 95, 121
+- biome.json: 2
+- doc/FAQ-CN.md: 7, 15, 41
+- doc/FAQ.md: 7, 15, 41
+- doc/README-CN.md: 8, 28, 35, 42, 49, 60, 63, 66, 71, 88, 89, 91, 92, 94, 95, 97, 98, 100, 101, 105, 198, 227, 231
+- docs/adding-new-provider.md: 58, 102, 103, 104, 109, 169, 224, 227
+- docs/assets-icons-inventory.md: 76, 77
+- docs/dependency-reorg.md: 28
+- docs/electron-cdp-automation.md: 32, 35, 37, 39, 135, 143, 274, 282, 284, 314
+- docs/product/tools-and-integrations.md: 36
+- docs/technical/agent-file-editing-research.md: 246, 247, 248, 249, 250, 251, 252, 253, 254, 255, 256, 257, 258
+- docs/technical/ai-providers.md: 128, 171, 314, 315
+- docs/technical/auto-updater.md: 285, 288, 310
+- docs/technical/build-and-deployment.md: 152, 158, 162, 166
+- docs/technical/code-execution.md: 222
+- docs/technical/provider-networking.md: 40
+- docs/technical/reasoning-control.md: 98, 99
+- docs/technical/session-attachment-rag-eval.md: 47
+- docs/technical/subscription-oauth-research.md: 37, 44, 47, 49, 76, 77, 78, 86
+- docs/technical/tools-and-integrations.md: 27, 82
+- docs/technical/transcript-branch-scroll.md: 15
+- docs/technical/vibedrop-publish.md: 122, 123, 124
+- docs/technical/windows-sandbox.md: 95, 100, 142, 143, 223
+- docs/ui-inventory.md: 379, 511, 524, 537, 540, 550, 576, 589, 602, 615, 628, 641, 654, 667, 680, 693, 706, 719, 732, 747, 760, 773, 786, 799, 825, 838, 851, 864, 877, 903, 916, 929, 942, 955, 968, 981, 994, 1007, 1020, 1033, 1046, 1059, 1072, 1085, 1098, 1111, 1124, 1137, 1150, 1163, 1176, 1189, 1202, 1215, 1228, 1241, 1254, 1267, 1280, 1293, 1306, 1319, 1332, 1345, 1358, 1371, 1384, 1397, 1410, 1423, 1436, 1449, 1462, 1475, 1488, 1501, 1514, 1527, 1540, 1553, 1566, 1579, 1592, 1605, 1618, 1631, 1644, 1657, 1670, 1683, 1696, 1722, 1735, 1748, 1761, 1774, 1787, 1800, 1813, 1826, 1839, 1852, 1865, 1878, 1891, 1904, 1917, 1930, 1943, 1956, 1969, 1982, 1995, 2060, 2099, 2112, 2125, 2138, 2151, 2164, 2167, 2177, 2190, 2203, 2216, 2229, 2242, 2255, 2268, 2281, 2284, 2294, 2307, 2320, 2333, 2346, 2359, 2372, 2385, 2398, 2411, 2424, 2437, 2450, 2463, 2476, 2489, 2502, 2515, 2528, 2541, 2554, 2567, 2580, 2593, 2606, 2619, 2632, 2645, 2658, 2671, 2684, 2697, 2726, 2739, 2752, 2765, 2778, 2791, 2804, 2817, 2830, 2843, 2856, 2869, 2882, 2895, 2908, 2921, 2934, 2947, 2960, 2973
+- electron-builder.yml: 130
+- electron.vite.config.ts: 65, 178, 281
+- features/chat-streaming.feature: 9
+- features/image-generation.feature: 9
+- features/image-storage.feature: 9, 60
+- features/legacy-tool-fallback.feature: 10
+- package.json: 71, 198, 351
+- packages/chatbox-core/src/application/chat/ChatMessageService.test.ts: 166
+- packages/chatbox-core/src/application/context/compaction-summary.test.ts: 28
+- packages/chatbox-core/src/application/copilots/CopilotService.test.ts: 123, 124, 133, 247, 248
+- packages/chatbox-core/src/application/copilots/FeaturedCopilotClient.test.ts: 7, 17, 46, 84
+- packages/chatbox-core/src/application/image-generation/ImageGenerationService.test.ts: 30, 31, 245, 400, 405, 432, 690, 694, 698
+- packages/chatbox-core/src/application/image-generation/async-client.test.ts: 32, 48
+- packages/chatbox-core/src/application/image-generation/async-client.ts: 46
+- packages/chatbox-core/src/application/session/SessionSearchService.ts: 98, 108, 172
+- packages/chatbox-core/src/application/session/message-derived-data.test.ts: 42
+- packages/chatbox-core/src/application/settings/export-projection.test.ts: 16, 29, 56, 73, 80, 101
+- packages/chatbox-core/src/backup-export/session.test.ts: 211, 213, 214, 220
+- packages/chatbox-core/src/backup-export/v1.test.ts: 245, 247, 254
+- packages/chatbox-core/src/backup-host/host.test.ts: 979
+- packages/chatbox-core/src/backup-import/fixtures/pre-v10-providers.json: 11, 22
+- packages/chatbox-core/src/backup-import/import.test.ts: 384, 391
+- packages/chatbox-core/src/backup-v3/archive.test.ts: 1046
+- packages/chatbox-core/src/backup-v3/layout.ts: 34
+- packages/chatbox-core/src/domain/settings/settings-migrations.test.ts: 160, 185
+- packages/chatbox-core/src/generation/agent-mode-suggestion.test.ts: 126, 130
+- packages/chatbox-core/src/generation/legacy-tool-fallback.test.ts: 157
+- packages/chatbox-core/src/importers/deepseek/import.test.ts: 151
+- packages/chatbox-core/src/mcp/builtin.ts: 10
+- packages/chatbox-core/src/mcp/controller-refresh.test.ts: 16
+- packages/chatbox-core/src/mcp/error.test.ts: 9
+- packages/chatbox-core/src/persistence/node-sqlite.test-support.ts: 17, 36, 47, 67, 69
+- packages/chatbox-core/src/persistence/session-row-sql-read-budget.test.ts: 248
+- packages/chatbox-core/src/session/assistant-avatar.test.ts: 7, 30, 41, 45
+- packages/chatbox-core/src/session/message-facts.conversation.test.ts: 44
+- packages/chatbox-core/src/session/message-header.ts: 32
+- packages/chatbox-core/src/session/provider-avatars.generated.ts: 3, 73, 79, 85, 91, 97, 103, 109, 115, 121, 127, 133, 139, 145, 151, 157, 163, 169, 175, 181, 187, 193, 199, 205, 211, 217, 223
+- packages/chatbox-core/src/testing/fixtures/published-backups/v1-released-empty-settings.json: 54
+- packages/chatbox-core/src/testing/fixtures/published-backups/v1-released.json: 54
+- packages/chatbox-core/src/testing/fixtures/published-backups/v2-released-missing-settings/sessions/released-v1235-session/session.json: 1
+- packages/chatbox-core/src/testing/fixtures/published-backups/v2-released/sessions/released-v1235-session/session.json: 1
+- packages/chatbox-core/src/utils/chat-export.ts: 161, 162, 234
+- packages/chatbox-i18n/src/locales/ar/translation.json: 23, 72, 100, 524
+- packages/chatbox-i18n/src/locales/de/translation.json: 23, 72, 100, 524
+- packages/chatbox-i18n/src/locales/en/translation.json: 23, 72, 100, 531
+- packages/chatbox-i18n/src/locales/es/translation.json: 23, 72, 100, 524
+- packages/chatbox-i18n/src/locales/fr/translation.json: 23, 72, 100, 524
+- packages/chatbox-i18n/src/locales/it-IT/translation.json: 23, 72, 100, 524
+- packages/chatbox-i18n/src/locales/ja/translation.json: 23, 72, 100, 524
+- packages/chatbox-i18n/src/locales/ko/translation.json: 23, 72, 100, 524
+- packages/chatbox-i18n/src/locales/nb-NO/translation.json: 23, 72, 100, 524
+- packages/chatbox-i18n/src/locales/pt-PT/translation.json: 23, 72, 100, 524
+- packages/chatbox-i18n/src/locales/ru/translation.json: 23, 72, 100, 524
+- packages/chatbox-i18n/src/locales/sv/translation.json: 23, 72, 100, 524
+- packages/chatbox-i18n/src/locales/tr/translation.json: 23, 72, 100, 524
+- packages/chatbox-i18n/src/locales/zh-Hans/translation.json: 23, 72, 100, 528
+- packages/chatbox-i18n/src/locales/zh-Hant/translation.json: 23, 72, 100, 524
+- packages/chatbox-react/src/copilots/copilot-query-options.test.ts: 28, 66, 100
+- packages/chatbox-react/src/query/node-sqlite.test-support.ts: 17, 32, 41, 59, 61
+- patches/app-builder-lib@26.8.1.patch: 13, 16
+- pnpm-lock.yaml: 107, 483, 6761, 6905, 8871, 10977, 22185, 24749, 24762, 27277
+- release/app/package-lock.json: 18, 37, 50, 63, 76, 89, 102, 115, 128, 141, 154, 167, 199, 208, 220, 229, 239, 260, 266, 272, 281, 290, 299, 308, 317, 322, 326, 340, 352, 358, 364, 368, 378, 391, 396, 405, 411, 418, 423, 429, 438, 442
+- release/app/package.json: 9
+- resources/icon-flat-gradient.svg: 1, 2
+- script/lib/i18n-context.mjs: 45, 134, 140
+- script/translate.mjs: 37
+- scripts/check-renderer-colors.test.mjs: 34
+- scripts/ensure-app-deps.test.mjs: 31, 58, 63, 69, 70, 72, 80, 82, 89, 90, 92, 100, 102
+- scripts/ensure-desktop-automation-build.mjs: 103
+- scripts/generate-model-snapshot.ts: 4, 18, 30
+- scripts/generate-provider-avatars.mjs: 148, 159
+- scripts/generate-ui-inventory.mjs: 163, 329, 330, 349, 350
+- scripts/mobile-mcp-fixture.mjs: 17
+- scripts/session-rag-eval/README.md: 18
+- scripts/session-rag-eval/run-chatbox-flow-eval.mjs: 135
+- src/main/adapters/index.ts: 55
+- src/main/adapters/sentry.ts: 27
+- src/main/analystic-node.test.ts: 3, 6, 14, 15, 33, 36, 42, 43, 72, 91
+- src/main/analystic-node.ts: 2, 7, 8, 33, 34
+- src/main/app-updater.ts: 104, 105, 106, 107, 108
+- src/main/built-in-browser/controller.test.ts: 213, 224, 244, 261, 270, 271, 275, 283, 312, 318, 461, 535, 556, 573, 575, 584, 618, 622, 632, 635, 644, 672, 682, 700, 703, 704, 710, 719, 720, 724, 740, 748, 763, 777, 833, 846, 876, 1046, 1089, 1120, 1126, 1179, 1210, 1255, 1286, 1296, 1302, 1311, 1331, 1337, 1370, 1373, 1409, 1425, 1440, 1444, 1455, 1493, 1498, 1505, 1521, 1525, 1531, 1543, 1550, 1560, 1565, 1569, 1583, 1594, 1616, 1637, 1641, 1658, 1673, 1686, 1697, 1715, 1736, 1749
+- src/main/built-in-browser/extract.test.ts: 24, 37
+- src/main/built-in-browser/extract.ts: 54
+- src/main/built-in-browser/index.test.ts: 77, 78, 79, 80, 81, 82, 83, 153
+- src/main/built-in-browser/page-downloads.test.ts: 54, 94, 140, 142
+- src/main/built-in-browser/script-run.test.ts: 22, 49, 56, 63, 71, 94, 95, 100
+- src/main/built-in-browser/session-pages.test.ts: 81, 82, 83, 89, 90, 94, 95, 100, 110, 112, 118, 120, 126, 128, 161, 174, 175, 180, 187, 197, 198, 203, 214, 215, 226, 241, 242, 247, 254, 255, 263, 271, 272
+- src/main/built-in-browser/url.test.ts: 6, 7, 12, 13, 14
+- src/main/deeplinks.test.ts: 18
+- src/main/deepseek-download.test.ts: 23, 37, 56
+- src/main/desktop-direct-request.test.ts: 33, 39, 74, 117
+- src/main/ensure-app-deps.test.ts: 20, 23
+- src/main/file-parser.test.ts: 82, 83, 97, 108
+- src/main/file-transfer-ipc.ts: 12
+- src/main/knowledge-base/dashscope-rerank-client.test.ts: 12, 13, 34, 35, 41, 42
+- src/main/knowledge-base/dashscope-rerank-client.ts: 19, 140
+- src/main/knowledge-base/parsers/mineru-parser.ts: 19, 134, 166, 194, 235, 298
+- src/main/knowledge-base/remote-file-parser.ts: 77, 82
+- src/main/main-fetch.test.ts: 26, 37, 59, 74, 75, 84, 86
+- src/main/main-fetch.ts: 37, 44, 103, 105, 111, 116
+- src/main/main.ts: 11, 262, 306, 307, 651, 801, 925
+- src/main/mcp/shell-env.cjs: 483, 485, 489, 491, 1660, 1721, 1795
+- src/main/menu.ts: 223, 229, 235, 241, 314, 320, 326, 332
+- src/main/oauth/callback-server.ts: 47, 90
+- src/main/oauth/index.test.ts: 165
+- src/main/oauth/providers/anthropic.test.ts: 31
+- src/main/oauth/providers/anthropic.ts: 7, 8, 9, 22, 102, 141
+- src/main/oauth/providers/github-copilot.ts: 14, 15, 20
+- src/main/oauth/providers/minimax.test.ts: 17, 29, 30, 41, 67, 81, 123, 165
+- src/main/oauth/providers/minimax.ts: 90, 149, 201, 246, 252
+- src/main/oauth/providers/openai.ts: 8, 9, 12, 39, 92, 130
+- src/main/oauth/providers/qwen.test.ts: 16, 17, 27, 38
+- src/main/oauth/providers/qwen.ts: 5, 56, 110, 170
+- src/main/process-tree.ts: 15
+- src/main/readability.ts: 3, 10
+- src/main/ripgrep-search.ts: 174
+- src/main/sandbox/exec-script.test.ts: 63, 74, 83, 89, 95, 103
+- src/main/sandbox/file-read.test.ts: 26, 37, 58, 77, 102
+- src/main/sandbox/manager.ts: 201, 215, 274, 1208
+- src/main/sandbox/preview-server.test.ts: 45, 49, 60, 74
+- src/main/sandbox/preview-server.ts: 101, 203
+- src/main/skills/__tests__/github-fetcher.test.ts: 43, 308
+- src/main/skills/builtin-sync.ts: 106, 108, 262
+- src/main/skills/builtin/index.test.ts: 19, 20, 44
+- src/main/skills/builtin/vibedrop.ts: 9, 12, 15, 20
+- src/main/skills/github-fetcher.ts: 5, 78, 314, 319
+- src/main/skills/installer.test.ts: 440, 446
+- src/main/skills/ipc-handlers.ts: 227
+- src/main/skills/user-exec-runner.ts: 244
+- src/main/skills/user-exec-runner.windows.test.ts: 60
+- src/main/window_state.ts: 234, 256
+- src/main/windows-powershell.ts: 40, 75
+- src/renderer/adapters/CurrentBlobStorage.contract.test.ts: 57, 59
+- src/renderer/adapters/RendererModelStorageAdapter.test.ts: 21
+- src/renderer/adapters/RendererModelStorageAdapter.ts: 24
+- src/renderer/adapters/RendererRequestAdapter.test.ts: 15, 16, 27, 37, 58, 65
+- src/renderer/adapters/RendererSettingsEffects.test.ts: 31, 35
+- src/renderer/adapters/deepseek-download.ts: 132, 140
+- src/renderer/analytics/plausible.test.ts: 81, 82, 87, 88, 94, 95
+- src/renderer/analytics/plausible.ts: 115
+- src/renderer/components/Artifact.tsx: 184, 263
+- src/renderer/components/ImageViewer.test.ts: 25, 27
+- src/renderer/components/InputBox/PendingActionBar.test.tsx: 27, 288
+- src/renderer/components/InputBox/skillCommand.test.ts: 12
+- src/renderer/components/InputBox/skillCommand.ts: 9
+- src/renderer/components/Markdown.ssr.test.tsx: 22, 25
+- src/renderer/components/Markdown.test.tsx: 285, 291, 310, 319, 455, 458
+- src/renderer/components/Markdown.tsx: 429
+- src/renderer/components/Mermaid.tsx: 195, 196, 276
+- src/renderer/components/ModelSelectorV2/chatboxCatalog.test.ts: 64
+- src/renderer/components/ModelSelectorV2/constants.ts: 17
+- src/renderer/components/NotificationMarkdown.tsx: 5, 7
+- src/renderer/components/artifact-code.ts: 39
+- src/renderer/components/chat/BuiltInBrowserPanel.test.tsx: 96
+- src/renderer/components/chat/GenericMessageError.tsx: 419
+- src/renderer/components/chat/ImageGenerationResultGallery.test.ts: 8, 10, 14, 16
+- src/renderer/components/chat/MessageErrTips.test.tsx: 277
+- src/renderer/components/common/Avatar.test.tsx: 77, 79, 84
+- src/renderer/components/common/ChatboxAIErrorMessage.test.tsx: 31, 64, 81
+- src/renderer/components/common/ChatboxAIErrorMessage.tsx: 186
+- src/renderer/components/icons/ArrowRightIcon.tsx: 9
+- src/renderer/components/icons/BrandRedNote.tsx: 6
+- src/renderer/components/icons/BrandWechat.tsx: 6
+- src/renderer/components/icons/BrandX.tsx: 6
+- src/renderer/components/icons/Broom.tsx: 12
+- src/renderer/components/icons/Dart.tsx: 12
+- src/renderer/components/icons/FullscreenIcon.tsx: 9
+- src/renderer/components/icons/Java.tsx: 12
+- src/renderer/components/icons/LayoutExpand.tsx: 12
+- src/renderer/components/icons/LayoutShrink.tsx: 12
+- src/renderer/components/icons/ModelProviderIcon.test.tsx: 27, 55
+- src/renderer/components/icons/ProviderIcon.tsx: 52
+- src/renderer/components/icons/Robot.tsx: 12
+- src/renderer/components/knowledge-base/KnowledgeBaseDocuments.tsx: 888
+- src/renderer/components/layout/DesktopDownloadReminder.tsx: 11, 12
+- src/renderer/components/message-parts/ToolCallPartUI.command.test.tsx: 239
+- src/renderer/components/message-parts/ToolCallPartUI.search-results.test.tsx: 59
+- src/renderer/components/message-parts/ToolCallPartUI.timeline-cluster.test.tsx: 161
+- src/renderer/components/message-parts/ToolCallPartUI.tsx: 99, 100
+- src/renderer/components/message-parts/html-artifact-assets.test.ts: 52
+- src/renderer/components/message-parts/sandbox-link.test.ts: 45, 46
+- src/renderer/components/message-parts/sandbox-link.ts: 48
+- src/renderer/components/session/SessionSidePanel.test.tsx: 19
+- src/renderer/components/settings/DeepSeekImportControls.test.tsx: 97
+- src/renderer/components/settings/DeepSeekImportControls.tsx: 175
+- src/renderer/components/settings/DocumentParserSettings.tsx: 106
+- src/renderer/components/settings/mcp/ConfigModal.tsx: 232
+- src/renderer/components/settings/mcp/CustomServersSection.tsx: 93, 94, 101, 104
+- src/renderer/components/settings/mcp/registries.ts: 1, 42, 43, 58, 80, 91, 92, 103, 105, 118, 119, 125, 132, 134, 149, 162, 163, 176, 177, 189, 204, 216, 227, 228, 242, 245, 252, 253, 270, 273, 281, 282, 293, 294, 306, 321, 337, 351, 352, 363, 364, 379, 399, 410, 422, 439, 440, 450, 451, 463, 478, 490, 502, 514, 530, 531, 534, 544, 545, 561, 566, 577, 589, 595, 605
+- src/renderer/components/settings/mcp/utils.test.ts: 75, 86, 93, 113, 120
+- src/renderer/components/settings/provider/importProviderState.test.ts: 10, 35, 51, 73, 89, 137, 155
+- src/renderer/components/settings/proxy-address.test.ts: 7, 8, 11
+- src/renderer/components/settings/skills/SkillsSection.tsx: 430
+- src/renderer/components/settings/skills/SkillsSpotlight.test.ts: 58, 73, 79
+- src/renderer/components/settings/skills/SkillsSpotlight.tsx: 204, 205
+- src/renderer/components/settings/skills/registries.ts: 19, 30, 39, 47, 57, 67, 77, 87, 95, 103, 111, 119, 127, 136, 144, 152, 160, 168, 176, 184
+- src/renderer/components/stories/AppBaseReal.stories.tsx: 80, 623
+- src/renderer/components/stories/ChatSurfacesReal.stories.tsx: 125, 133
+- src/renderer/components/stories/CommonControlsReal.stories.tsx: 192, 219
+- src/renderer/components/stories/CommonFeedbackReal.stories.tsx: 197
+- src/renderer/components/stories/CopilotsReal.stories.tsx: 57, 62
+- src/renderer/components/stories/ImageCreatorReal.stories.tsx: 486
+- src/renderer/components/stories/InputSurfacesReal.stories.tsx: 200
+- src/renderer/components/stories/SettingsManagementReal.stories.tsx: 78, 95
+- src/renderer/components/stories/ToolCallPartReal.stories.tsx: 72, 77, 82, 186, 198, 201, 204, 252, 257, 356
+- src/renderer/dev/uiInventory.generated.ts: 89, 91, 129, 131, 159, 161, 202, 204, 232, 234, 360, 362, 390, 392, 448, 450, 455, 457, 462, 463, 468, 470, 475, 477, 482, 484, 489, 491, 496, 498, 503, 505, 510, 512, 575, 577, 617, 619, 684, 686, 725, 727, 755, 757, 789, 791, 819, 821, 859, 861, 902, 904, 932, 934, 962, 964, 992, 994, 1022, 1024, 1052, 1054, 1082, 1084, 1112, 1114, 1142, 1144, 1176, 1178, 1206, 1208, 1236, 1238, 1266, 1268, 1296, 1298, 1326, 1328, 1356, 1358, 1386, 1388, 1416, 1418, 1446, 1448, 1476, 1478, 1506, 1508, 1536, 1538, 1566, 1568, 1616, 1618, 1646, 1648, 1676, 1678, 1706, 1708, 1736, 1738, 1766, 1768, 1796, 1798, 1826, 1828, 1856, 1858, 1886, 1888, 1916, 1918, 1946, 1948, 1976, 1978, 2006, 2008, 2036, 2038, 2066, 2068, 2096, 2098, 2126, 2128, 2156, 2158, 2186, 2188, 2216, 2218, 2246, 2248, 2276, 2278, 2306, 2308, 2336, 2338, 2366, 2368, 2396, 2398, 2429, 2431, 2531, 2533, 2600, 2602, 2607, 2609, 2614, 2616, 2644, 2646, 2674, 2676, 2790, 2792, 2857, 2859, 2899, 2901, 2929, 2931, 2966, 2968, 3073, 3075, 3184, 3186, 3254, 3256, 3284, 3286, 3335, 3337, 3378, 3380, 3408, 3410, 3443, 3444, 3449, 3450, 3455, 3456, 3461, 3463, 3468, 3469, 3497, 3499, 3527, 3529, 3572, 3574, 3602, 3604, 3654, 3656, 3684, 3686, 3714, 3716, 3744, 3746, 3867, 3869, 3874, 3876, 3881, 3883, 3888, 3890, 3895, 3897, 3902, 3904, 3909, 3911, 3916, 3918, 3923, 3925, 3930, 3932, 3937, 3939, 3944, 3946, 3951, 3953, 3958, 3960, 3965, 3967, 3972, 3974, 3979, 3981, 4030, 4032, 4239, 4241, 4354, 4356, 4384, 4386, 4418, 4420, 4507, 4509, 4537, 4539, 4565, 4589, 4591, 4633, 4635, 4673, 4675, 4713, 4715, 4760, 4762, 4790, 4792, 4825, 4827, 4870, 4872, 4921, 4923, 4971, 5002, 5004, 5083, 5085, 5147, 5149, 5177, 5179, 5207, 5209, 5441, 5443, 5448, 5450, 5455, 5457, 5462, 5464, 5469, 5471, 5476, 5478, 5483, 5485, 5490, 5492, 5497, 5499, 5595, 5597, 5602, 5604, 5609, 5611, 5616, 5618, 5623, 5625, 5630, 5632, 5637, 5639, 5782, 5784, 5789, 5791, 5796, 5798, 5803, 5805, 5810, 5812, 5817, 5819, 5824, 5826, 5937, 5939, 5944, 5946, 5951, 5953, 5958, 5960, 5965, 5967, 5972, 5974, 5979, 5981, 6052, 6054, 6059, 6061, 6066, 6068, 6073, 6075, 6173, 6175, 6180, 6182, 6187, 6189, 6194, 6196, 6201, 6203, 6255, 6256, 6261, 6262, 6267, 6268, 6273, 6275, 6280, 6281, 6405, 6407, 6412, 6414, 6419, 6421, 6426, 6428, 6433, 6435, 6440, 6442, 6447, 6449, 6454, 6456, 6461, 6463, 6548, 6550, 6555, 6557, 6562, 6564, 6569, 6571, 6576, 6578, 6687, 6689, 6694, 6696, 6701, 6703, 6708, 6710, 6715, 6717, 6722, 6724, 6832, 6834, 6839, 6841, 6846, 6848, 6853, 6855, 6860, 6862, 6973, 6975, 6980, 6982, 6987, 6989, 6994, 6996, 7001, 7003, 7008, 7010, 7083, 7085, 7090, 7092, 7097, 7098, 7103, 7105, 7110, 7112, 7117, 7119, 7124, 7126, 7131, 7133, 7138, 7140, 7145, 7147, 7320, 7322, 7327, 7329, 7334, 7336, 7341, 7343, 7348, 7350, 7355, 7357, 7362, 7364, 7369, 7371, 7376, 7378, 7383, 7385, 7390, 7392, 7397, 7399, 7404, 7406, 7411, 7413, 7418, 7420, 7425, 7427, 7432, 7434, 7468, 7470, 7523, 7525, 7530, 7532, 7537, 7539, 7544, 7546, 7551, 7553, 7622, 7624, 7629, 7631, 7636, 7638, 7726, 7728, 7733, 7735, 7740, 7742, 7747, 7749, 7754, 7756, 7761, 7763, 7768, 7770, 7938, 7940, 7945, 7947, 7952, 7954, 7959, 7961, 7966, 7968, 7973, 7975, 7980, 7982, 7987, 7989, 7994, 7996, 8001, 8003, 8008, 8010, 8015, 8017, 8022, 8024, 8106, 8108, 8113, 8115, 8120, 8122, 8127, 8129, 8134, 8136, 8141, 8143, 8148, 8150, 8155, 8157, 8162, 8164, 8169, 8171, 8176, 8178, 8183, 8185, 8213, 8215, 8253, 8255, 8293, 8295, 8329, 8331, 8385, 8387, 8405, 8415, 8417, 8449, 8451, 8501, 8503, 8531, 8533, 8577, 8579, 8607, 8609, 8637, 8639, 8686, 8688, 8754, 8756, 8799, 8801, 8889, 8891, 8949, 8951, 8979, 8981, 9055, 9057, 9094, 9096, 9144, 9146, 9286, 9288, 9320, 9322, 9367, 9369, 9397, 9399, 9983, 9985, 10013, 10015, 10047, 10049, 10084, 10086, 10114, 10116, 10216, 10218, 10274, 10276, 10312, 10314, 10342, 10344, 10391, 10393, 10421, 10423, 10451, 10453, 10481, 10483, 10511, 10513, 11386, 11484, 11486, 11542, 11544, 11606, 11608, 11644, 11646, 11727, 11729, 11775, 11777, 11809, 11811
+- src/renderer/index.ejs: 20, 36, 41, 153, 202
+- src/renderer/index.html: 30, 38, 43, 166, 215
+- src/renderer/index.tsx: 177
+- src/renderer/index.web.ejs: 15, 23
+- src/renderer/lib/format-chat.tsx: 109, 110, 111, 112, 124, 125, 131, 132, 135
+- src/renderer/modals/AttachLink.tsx: 20, 52
+- src/renderer/modals/ConfirmModal.test.tsx: 63
+- src/renderer/modals/FileParseError.tsx: 171
+- src/renderer/modals/VibedropPublish.test.tsx: 78, 113, 118, 130, 134, 139, 142, 155, 163, 191, 199, 211, 234, 242, 253, 271, 279, 308, 316, 351
+- src/renderer/native/native-fetch.test.ts: 14, 17, 28, 47, 52, 61, 73, 80
+- src/renderer/native/stream-http.test.ts: 23, 28
+- src/renderer/packages/chatbox-cli/image-task-follow-up.test.ts: 24
+- src/renderer/packages/chatbox-cli/images.test.ts: 248, 693, 694, 720, 727, 747, 754, 776, 783, 797, 807, 822
+- src/renderer/packages/image-points-billing.overlap.test.tsx: 24
+- src/renderer/packages/image-points-billing.test.tsx: 24, 193
+- src/renderer/packages/initial_data.ts: 62, 91, 120, 149, 216, 244, 273, 330, 331, 332, 345, 346, 347, 360, 361, 362, 375, 376, 377, 390, 391, 392, 405, 406, 407, 443, 444, 445, 458, 459, 460, 473, 474, 475, 488, 489, 490, 503, 504, 505, 518, 519, 520, 530, 595, 660, 849
+- src/renderer/packages/latex.ts: 1
+- src/renderer/packages/lemonsqueezy.ts: 1, 34, 64, 79
+- src/renderer/packages/mcp/controller.test.ts: 217, 225, 252, 325, 333, 359, 491, 585, 638, 648, 655, 716, 841, 1082, 1127, 1135, 1154, 1170, 1188
+- src/renderer/packages/mcp/mobile-http.test.ts: 92
+- src/renderer/packages/mcp/mobile-tools.test.ts: 16, 17
+- src/renderer/packages/mcp/oauth-provider.ts: 16, 44, 49
+- src/renderer/packages/mcp/platform.test.ts: 12, 13, 22, 23, 24, 33, 34, 35, 44, 46
+- src/renderer/packages/mobile-work-mode/artifacts.ts: 16
+- src/renderer/packages/mobile-work-mode/execution-message.test.ts: 19
+- src/renderer/packages/mobile-work-mode/normalize-work-image.ts: 7
+- src/renderer/packages/model-calls/toolsets/built-in-browser.test.ts: 32, 108, 113, 117, 128, 143, 170, 171, 177, 184, 189, 215, 226, 241, 250, 267, 283, 286, 293, 294, 326, 329, 340, 362, 368, 389, 407, 421, 428, 448, 465, 486, 497, 520, 568, 583, 629, 632, 661, 668, 673, 678, 682, 685
+- src/renderer/packages/model-calls/toolsets/code-execution.ts: 320, 467
+- src/renderer/packages/model-calls/toolsets/filesystem.test.ts: 88
+- src/renderer/packages/model-calls/toolsets/filesystem.ts: 291, 320
+- src/renderer/packages/model-calls/toolsets/view-image.test.ts: 197, 215, 358, 362, 369, 391, 400
+- src/renderer/packages/model-calls/toolsets/view-image.ts: 392
+- src/renderer/packages/model-calls/toolsets/web-search.test.ts: 67, 71, 93, 101, 114, 117, 119, 136, 140, 145, 159, 172, 176, 188, 192, 204, 211, 213, 217, 231, 239, 247, 256, 262
+- src/renderer/packages/model-calls/toolsets/web-search.ts: 62
+- src/renderer/packages/model-registry/fetch.test.ts: 149
+- src/renderer/packages/model-registry/fetch.ts: 13, 109
+- src/renderer/packages/model-setting-utils/custom-provider-setting-util.test.ts: 79
+- src/renderer/packages/pic_utils.test.ts: 19, 84, 145
+- src/renderer/packages/pic_utils.ts: 49, 210, 211
+- src/renderer/packages/remote.client-notification.test.ts: 3, 5, 22, 24, 37, 46, 47
+- src/renderer/packages/remote.test.ts: 25, 155, 166, 177
+- src/renderer/packages/remote.ts: 7, 110, 117, 119, 121, 145, 146, 162, 163, 173, 174, 184, 204, 216, 226, 242, 252, 290, 354, 367, 380, 425, 597
+- src/renderer/packages/session-startup-recovery/diagnostics.test.ts: 13
+- src/renderer/packages/session-startup-recovery/reporting-envelope.test.ts: 18, 47
+- src/renderer/packages/token-estimation/__tests__/cache-keys.test.ts: 86
+- src/renderer/packages/token.test.ts: 319, 360
+- src/renderer/packages/token.ts: 61, 62
+- src/renderer/packages/token.tsx: 44, 45
+- src/renderer/packages/translation/__tests__/service.test.ts: 140
+- src/renderer/packages/translation/service.ts: 4, 5, 6, 142, 246
+- src/renderer/packages/user-exec-ai-policy.test.ts: 11
+- src/renderer/packages/user-exec-whitelist.test.ts: 137, 138, 196, 200, 202, 204
+- src/renderer/packages/vibedrop-publications.test.ts: 53, 70, 75, 80, 99, 104, 115
+- src/renderer/packages/vibedrop.ts: 2, 13, 15, 79
+- src/renderer/packages/web-search/base.ts: 3, 69, 80, 100
+- src/renderer/packages/web-search/bing-news.ts: 13
+- src/renderer/packages/web-search/bing.ts: 13
+- src/renderer/packages/web-search/bocha.test.ts: 17, 25, 26, 30, 48, 56, 57, 61, 79, 87, 88, 92
+- src/renderer/packages/web-search/bocha.ts: 7
+- src/renderer/packages/web-search/deepseek.test.ts: 12, 13, 19, 23, 30, 36, 47, 56
+- src/renderer/packages/web-search/duckduckgo.ts: 12
+- src/renderer/packages/web-search/index.test.ts: 19, 39, 50, 63, 73, 125, 131, 136, 140, 143, 147, 152, 158
+- src/renderer/packages/web-search/parse-link-consistency.test.ts: 38
+- src/renderer/packages/web-search/searxng.test.ts: 6, 9, 16, 31, 38, 40, 50, 55, 69
+- src/renderer/packages/web-search/searxng.ts: 44
+- src/renderer/packages/web-search/tavily.ts: 4, 29, 50
+- src/renderer/pages/ClientNotificationWindow.test.tsx: 406, 412, 413, 414, 475, 519, 535
+- src/renderer/pages/client-notification-analytics.test.ts: 16
+- src/renderer/platform/desktop-built-in-browser.test.ts: 45, 46, 53, 54, 71, 82
+- src/renderer/platform/filter_writer.test.ts: 86, 149, 151
+- src/renderer/routes/-newChatSession.test.ts: 10, 16, 32
+- src/renderer/routes/about.tsx: 64, 73, 88, 103, 122, 123, 130, 140, 154, 160, 166, 186, 191
+- src/renderer/routes/background-stream-probe.tsx: 9, 74, 81, 88
+- src/renderer/routes/guide/-components/ImportConversationsCard.tsx: 22
+- src/renderer/routes/guide/-hooks/useGuideSession.test.ts: 21
+- src/renderer/routes/guide/-hooks/useGuideSession.ts: 215, 224
+- src/renderer/routes/guide/-hooks/useStreamParser.ts: 260
+- src/renderer/routes/guide/-utils/guideApi.ts: 13
+- src/renderer/routes/image-creator/-components/GeneratedImagesGallery.test.tsx: 26, 27
+- src/renderer/routes/image-creator/-components/ImageGenerationErrorTips.test.tsx: 15, 82, 85
+- src/renderer/routes/image-creator/-components/ImageGenerationErrorTips.tsx: 131
+- src/renderer/routes/image-creator/-components/constants.test.ts: 24, 34, 42, 46, 53, 61
+- src/renderer/routes/image-creator/-components/constants.ts: 30
+- src/renderer/routes/settings/-modelSource.test.ts: 5, 12, 13, 14, 15
+- src/renderer/routes/settings/advanced.tsx: 17, 25
+- src/renderer/routes/settings/provider/$providerId.tsx: 538, 868
+- src/renderer/routes/settings/provider/chatbox-ai/-components/EmailCodeLoginModal.tsx: 172, 176
+- src/renderer/routes/settings/provider/chatbox-ai/-components/LicenseDetailCard.tsx: 22, 36, 50
+- src/renderer/routes/settings/provider/chatbox-ai/-components/LicenseKeyView.tsx: 72
+- src/renderer/routes/settings/provider/chatbox-ai/-components/LoggedInView.tsx: 145, 327
+- src/renderer/routes/settings/provider/chatbox-ai/-components/LoginView.tsx: 86, 96
+- src/renderer/routes/settings/provider/chatbox-ai/-components/useLicenseActivation.ts: 54
+- src/renderer/routes/settings/web-search.tsx: 5, 31, 39, 120, 137, 152, 166, 231
+- src/renderer/sandbox/cloud-provider.ts: 70
+- src/renderer/sandbox/local-provider.test.ts: 3, 127, 143
+- src/renderer/sandbox/local-provider.ts: 188
+- src/renderer/setup/protect.ts: 36
+- src/renderer/setup/sentry_init.ts: 26
+- src/renderer/setup/storage_clear.test.ts: 203, 204, 214, 225, 227
+- src/renderer/setupTests.ts: 4
+- src/renderer/static/chat/icon-browser-window.svg: 1
+- src/renderer/static/chat/icon-chat.svg: 1
+- src/renderer/static/chat/icon-cursor.svg: 1
+- src/renderer/static/chat/icon-heart.svg: 1
+- src/renderer/static/chat/icon-pan.svg: 1
+- src/renderer/static/chat/icon-summary.svg: 1
+- src/renderer/static/icons/icon-chatbox.svg: 1
+- src/renderer/static/icons/icon-skip.svg: 1
+- src/renderer/static/raised-surface.test.ts: 20, 50, 107
+- src/renderer/storage/StoreStorage.test.ts: 48
+- src/renderer/stores/premiumActions.ts: 7
+- src/renderer/stores/providerSettings.test.ts: 6, 20
+- src/renderer/stores/sessionHelpers.test.ts: 645
+- src/renderer/stores/sessionHelpers.ts: 544
+- src/renderer/stores/settingsStore.persist.test.ts: 129, 153
+- src/renderer/utils/desktop-direct-request.test.ts: 20, 30, 56, 84, 112, 132
+- src/renderer/utils/mobile-background-request.test.ts: 21, 24, 31
+- src/renderer/utils/mobile-request.test.ts: 11, 19, 45, 104, 106
+- src/renderer/utils/provider-config.test.ts: 15, 31, 33, 34, 35, 36, 39, 68, 71, 82, 91, 102, 105, 121, 132, 143, 162, 185, 199, 213, 251, 266, 280, 282, 283, 284, 285, 288, 308, 310, 312, 313, 327, 356, 377, 399, 414, 448, 450, 451, 454, 484, 486, 487, 490
+- src/renderer/utils/request.test.ts: 21, 32, 57, 64, 80, 85, 96, 110, 122, 125, 129
+- src/renderer/utils/request.ts: 32, 81, 91
+- src/renderer/utils/track.test.ts: 22, 32
+- src/shared/context/attachments.test.ts: 13
+- src/shared/context/builder.test.ts: 517, 909, 943
+- src/shared/dev-launch.test.ts: 136, 137, 139, 140, 145
+- src/shared/mcp-tool-schema.test.ts: 20, 21
+- src/shared/migration/legacy-provider-settings.test.ts: 9, 13, 16, 20, 31, 37
+- src/shared/mobile-work/LocalWorkMode.test.ts: 112
+- src/shared/mobile-work/artifact-preview.test.ts: 6, 18, 19
+- src/shared/mobile-work/builtin-skills.test.ts: 78, 79
+- src/shared/mobile-work/execution-contract.test.ts: 24
+- src/shared/mobile-work/execution-contract.ts: 16
+- src/shared/mobile-work/site-preview.ts: 133, 142, 160
+- src/shared/mobile-work/view-image.ts: 51
+- src/shared/mobile-work/worker/office-text.test.ts: 19, 42
+- src/shared/mobile-work/workspace-inputs.ts: 63, 75
+- src/shared/model-registry/snapshot.generated.ts: 3
+- src/shared/model-registry/transform.test.ts: 101
+- src/shared/models/abstract-ai-sdk-steps.test.ts: 106
+- src/shared/models/anthropic-cache.ts: 37
+- src/shared/models/cache-read-usage.test.ts: 44
+- src/shared/models/error-classification.test.ts: 16
+- src/shared/models/index.test.ts: 60, 114, 129, 187, 188, 189, 190, 191, 192, 193, 194, 198, 201, 202, 206
+- src/shared/models/openai-responses-tool-strict.test.ts: 108, 109, 110, 121
+- src/shared/models/retryable-chat-model.test.ts: 12, 32, 138, 142, 164, 277
+- src/shared/models/transcription.ts: 68
+- src/shared/models/utils/gemini-stream-error.test.ts: 183, 197, 203, 218
+- src/shared/models/utils/ollama-reasoning-fetch.test.ts: 16, 28, 44, 63, 65, 80, 82, 93, 95, 101, 102, 104, 105
+- src/shared/models/utils/openai-chat-sse-termination.test.ts: 119, 124, 131, 166, 203
+- src/shared/models/utils/openai-tool-call-deltas.test.ts: 38, 69, 85
+- src/shared/oauth/copilot-oauth-fetch.test.ts: 36
+- src/shared/oauth/openai-oauth-fetch.test.ts: 32, 82, 93, 113, 128
+- src/shared/oauth/openai-oauth-fetch.ts: 6, 55
+- src/shared/prompts.ts: 76, 93, 117
+- src/shared/providers/definitions/azure.ts: 10, 11, 14
+- src/shared/providers/definitions/bedrock.ts: 10, 11
+- src/shared/providers/definitions/chatboxai.ts: 10, 11
+- src/shared/providers/definitions/chatglm.test.ts: 63, 78
+- src/shared/providers/definitions/chatglm.ts: 22
+- src/shared/providers/definitions/claude.test.ts: 16
+- src/shared/providers/definitions/claude.ts: 28, 31, 32
+- src/shared/providers/definitions/cn-openai-compatible-providers.test.ts: 15, 22, 29, 36
+- src/shared/providers/definitions/deepseek.ts: 12
+- src/shared/providers/definitions/gemini-types.ts: 3
+- src/shared/providers/definitions/gemini.ts: 30, 33, 34
+- src/shared/providers/definitions/github-copilot-routing.ts: 15
+- src/shared/providers/definitions/github-copilot.test.ts: 63, 136, 150, 160, 175, 195
+- src/shared/providers/definitions/github-copilot.ts: 21, 56
+- src/shared/providers/definitions/groq.ts: 12, 15
+- src/shared/providers/definitions/lmstudio.ts: 10
+- src/shared/providers/definitions/longcat.ts: 5, 12, 13, 14
+- src/shared/providers/definitions/minimax.ts: 6, 7, 99, 107
+- src/shared/providers/definitions/mistral-ai.ts: 20, 23
+- src/shared/providers/definitions/models/anthropic-cache-tool-loop.test.ts: 246, 262
+- src/shared/providers/definitions/models/azure.test.ts: 94, 96, 102, 105, 107, 113, 118
+- src/shared/providers/definitions/models/azure.ts: 33
+- src/shared/providers/definitions/models/chatglm.ts: 11
+- src/shared/providers/definitions/models/claude.test.ts: 68
+- src/shared/providers/definitions/models/claude.ts: 144
+- src/shared/providers/definitions/models/custom-openai-responses.ts: 74
+- src/shared/providers/definitions/models/custom-openai.ts: 75
+- src/shared/providers/definitions/models/custom-provider-proxy.test.ts: 47, 93, 107, 115, 152, 165, 220, 233, 241
+- src/shared/providers/definitions/models/deepseek.test.ts: 128
+- src/shared/providers/definitions/models/deepseek.ts: 39, 60, 76, 147
+- src/shared/providers/definitions/models/gemini-base.test.ts: 21, 30, 71
+- src/shared/providers/definitions/models/gemini-image-edit.test.ts: 21, 22
+- src/shared/providers/definitions/models/groq.ts: 10
+- src/shared/providers/definitions/models/image-edit-api.test.ts: 24, 48, 54, 72
+- src/shared/providers/definitions/models/image-model-catalog-api.test.ts: 73, 78, 94, 101
+- src/shared/providers/definitions/models/mistral-ai.ts: 49, 70
+- src/shared/providers/definitions/models/native-image-apis.test.ts: 49, 81, 187, 191, 198, 216, 230, 242, 255, 268, 274
+- src/shared/providers/definitions/models/openai-chat-sse-providers.test.ts: 147, 149, 160, 175, 193, 209
+- src/shared/providers/definitions/models/openai-compatible-image.test.ts: 102, 114, 124, 152, 162, 187, 197, 238, 247, 264, 273
+- src/shared/providers/definitions/models/openai-compatible-image.ts: 17, 39
+- src/shared/providers/definitions/models/openai-responses.test.ts: 48, 118, 124, 133, 137
+- src/shared/providers/definitions/models/openai-responses.ts: 85
+- src/shared/providers/definitions/models/openai.list-models.test.ts: 48
+- src/shared/providers/definitions/models/openai.test.ts: 23, 28, 32, 51, 65, 97, 122, 135, 159, 199, 217
+- src/shared/providers/definitions/models/openai.ts: 58
+- src/shared/providers/definitions/models/openrouter-image-api.test.ts: 62, 66
+- src/shared/providers/definitions/models/openrouter-image-api.ts: 6, 18
+- src/shared/providers/definitions/models/openrouter-image-provider.test.ts: 38, 47, 54
+- src/shared/providers/definitions/models/openrouter.ts: 49, 107
+- src/shared/providers/definitions/models/reasoning-request-options.test.ts: 118, 227, 235, 265, 272, 292, 300, 342, 463, 497, 521, 556, 586, 619, 659, 690, 718, 766
+- src/shared/providers/definitions/models/siliconflow.ts: 12
+- src/shared/providers/definitions/models/volcengine.ts: 17, 47
+- src/shared/providers/definitions/models/xai.ts: 17
+- src/shared/providers/definitions/moonshot.ts: 5, 6, 94, 102
+- src/shared/providers/definitions/ollama.ts: 12
+- src/shared/providers/definitions/openai-responses.ts: 27, 28, 31, 33
+- src/shared/providers/definitions/openai.ts: 34, 37, 38
+- src/shared/providers/definitions/opencode-go.ts: 13, 18, 19, 20, 21, 219
+- src/shared/providers/definitions/opencode-shared.ts: 47, 48
+- src/shared/providers/definitions/opencode-zen.ts: 14, 19, 20, 21, 22, 557
+- src/shared/providers/definitions/openrouter.ts: 55, 58
+- src/shared/providers/definitions/perplexity.ts: 12
+- src/shared/providers/definitions/qwen-portal.ts: 6, 15, 16
+- src/shared/providers/definitions/qwen.ts: 5, 27, 28
+- src/shared/providers/definitions/siliconflow.ts: 27, 30
+- src/shared/providers/definitions/tencent-hunyuan.ts: 5, 12, 13, 14
+- src/shared/providers/definitions/vercel-ai-gateway.ts: 56, 57, 58, 61
+- src/shared/providers/definitions/volcengine.ts: 10, 13
+- src/shared/providers/definitions/xai.ts: 12, 15
+- src/shared/providers/definitions/xiaomi-mimo.ts: 5, 12, 13, 14
+- src/shared/providers/definitions/zhipu-glm-coding-plan.test.ts: 68, 83, 97, 101
+- src/shared/providers/definitions/zhipu-glm-coding-plan.ts: 5, 12, 13, 14
+- src/shared/providers/reasoning-replay-source.test.ts: 22, 56
+- src/shared/providers/registry.test.ts: 28, 29, 122, 123
+- src/shared/request/chatbox-api-origin.test.ts: 4, 16, 17, 18, 22, 24
+- src/shared/request/chatbox-api-origin.ts: 1, 8, 9, 10
+- src/shared/request/chatboxai_pool.test.ts: 16, 17, 19, 137, 138, 150, 167, 168, 169, 170, 171, 172, 387, 388, 389, 390, 391, 392, 412, 427, 431, 439, 440, 441, 443
+- src/shared/request/chatboxai_pool.ts: 8, 9, 10, 11, 12, 16, 57, 83, 258
+- src/shared/request/request.test.ts: 22, 65, 86, 112, 143, 163, 188, 190, 200, 204, 210, 212, 239
+- src/shared/request/request.ts: 101, 187, 194, 211, 217, 296, 336
+- src/shared/sandbox-provider.ts: 152
+- src/shared/services/deepseek-ocr.test.ts: 46
+- src/shared/services/deepseek-ocr.ts: 6, 104
+- src/shared/services/native-account.test.ts: 78, 238, 270, 370, 387, 417, 428
+- src/shared/services/native-account.ts: 64
+- src/shared/services/native-document-parser.test.ts: 19, 32
+- src/shared/services/native-document-parser.ts: 19
+- src/shared/services/native-license.test.ts: 22, 27, 52, 84, 87
+- src/shared/services/native-license.ts: 26
+- src/shared/services/native-report.test.ts: 9, 17
+- src/shared/services/native-report.ts: 7
+- src/shared/services/native-web-search.test.ts: 23, 24, 30, 31, 35, 111, 120, 125, 129, 131, 149, 157, 158, 165, 166, 174, 178, 179, 183, 191, 192, 197, 201, 203, 214, 218, 229, 231, 235, 238, 245, 246, 255, 256, 258, 269, 275, 282, 288
+- src/shared/services/native-web-search.ts: 85, 86, 217, 273, 426, 449, 455, 456, 500, 559
+- src/shared/skills/chatbox-product-info.ts: 3, 4
+- src/shared/theme-colors.ts: 125
+- src/shared/token-estimation/tokenizer.ts: 104
+- src/shared/types/settings.test.ts: 86, 105, 125, 219, 230, 307
+- src/shared/utils/background-stream.test.ts: 27, 35, 47, 59, 66, 73, 84, 94, 106, 128, 147, 159, 172, 176, 189, 196, 202, 203, 213, 216, 217, 218, 219
+- src/shared/utils/google-thinking.ts: 11
+- src/shared/utils/llm_utils.test.ts: 12, 18, 23, 28, 32, 37, 38, 39, 44, 49, 51, 56, 57, 62, 63, 68, 69, 74, 75, 79, 80, 87, 88, 93, 94, 98, 99, 103, 104, 110, 111, 116, 117, 123, 128, 134, 139, 143, 144
+- src/shared/utils/llm_utils.ts: 14, 35, 39, 52, 58, 90, 118
+- src/shared/utils/message.test.ts: 179, 186, 206, 221, 232, 250, 266, 280, 316, 345, 358, 399, 409
+- src/shared/utils/network_utils.test.ts: 6, 7, 8, 12, 13, 14, 18, 22, 23, 27, 28, 32, 33, 37, 38, 42, 43, 44
+- src/shared/utils/reasoning-control.ts: 200
+- src/shared/utils/sentry_policy.test.ts: 129, 169, 181, 183, 216, 218, 399, 400, 414, 464, 477
+- src/shared/utils/sentry_policy.ts: 360
+- src/shared/utils/word_count.ts: 8
+- src/shared/validated-tool-schema.test.ts: 88, 98, 110, 123, 133
+- src/shared/work-activity.test.ts: 52, 54
+- tasks/prd-context-management.md: 285
+- tasks/prd-provider-system-refactor.md: 128, 132, 165, 169, 180
+- team-sharing/Caddyfile: 2
+- team-sharing/README-CN.md: 20, 74, 75
+- team-sharing/README.md: 18, 72, 73
+- test/cases/file-conversation/sample.md: 194, 195
+- test/cases/file-conversation/sample.ts: 57
+- test/cases/file-conversation/sample.txt: 19
+- test/cases/provider-config-import-manual-test.md: 22, 24, 25, 26, 27, 30, 70, 89, 108, 110, 111, 114, 149, 204, 221, 239, 257, 298, 316
+- test/integration/downgrade-v1-23/legacy-session-downgrade.test.ts: 185
+- test/integration/downgrade-v1-23/settings-downgrade.test.ts: 26
+- test/integration/mcp/controller.test.ts: 28, 105, 171, 214
+- test/integration/message-finish-tip.test.ts: 95, 104
+- test/integration/model-provider/azure-live.test.ts: 6
+- test/integration/model-provider/claude-prompt-cache-live.test.ts: 10, 36, 52
+- test/integration/model-provider/openrouter-image-live.test.ts: 46
+- test/integration/model-provider/reasoning-control.test.ts: 6, 8, 47, 534
+- test/integration/model-provider/tool-contract-live.test.ts: 42, 43, 52, 53, 62, 63, 72, 73
+- vite.config.web.ts: 7

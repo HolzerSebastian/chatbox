@@ -168,7 +168,6 @@ export function SessionSettingsContent({
     Promise.resolve(onEdit(edit)).then(
       () => true,
       (error: unknown) => {
-        console.error('Failed to save conversation settings', error)
         addToast(t('Failed to save settings'))
         return false
       }

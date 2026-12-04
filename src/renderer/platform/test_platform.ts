@@ -290,9 +290,7 @@ export default class TestPlatform implements Platform {
     return false
   }
 
-  public async appLog(level: string, message: string): Promise<void> {
-    console.log(`[${level}] ${message}`)
-  }
+  public async appLog(level: string, message: string): Promise<void> {}
 
   public async exportLogs(): Promise<string> {
     return ''

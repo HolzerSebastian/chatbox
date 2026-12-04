@@ -164,10 +164,6 @@ export default class OpenAIResponses extends AbstractAISDKModel {
       this.dependencies
     ).catch((error) => {
       if (this.options.listModelsFallback) {
-        console.warn(
-          `[OpenAIResponses] Failed to fetch remote models for ${this.options.apiHost}, using fallback.`,
-          error
-        )
         return this.options.listModelsFallback
       }
       throw error

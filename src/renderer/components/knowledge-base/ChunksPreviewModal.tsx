@@ -56,7 +56,6 @@ const ChunksPreviewModal: React.FC<ChunksPreviewModalProps> = ({
         const chunksData = await knowledgeBaseController.readFileChunks(knowledgeBaseId, chunkIndices)
         setChunks(chunksData)
       } catch (error) {
-        console.error('Failed to load chunks preview:', error)
       } finally {
         setLoading(false)
       }

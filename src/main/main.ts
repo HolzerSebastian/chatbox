@@ -2,6 +2,7 @@
 // references at top level. Must run before any module that loads pdfjs, so keep
 // this as the very first import. See pdfjs-globals.ts for details.
 import './pdfjs-globals'
+import '../shared/utils/disable-console'
 
 // Validate QA profile and task isolation before any Electron module can touch userData.
 import { CHATBOX_QA_PREFLIGHT } from './qa-preflight'
@@ -37,7 +38,7 @@ import {
   Tray,
 } from 'electron'
 import electronDebug from 'electron-debug'
-import log from 'electron-log/main'
+import { disabledLogger as log } from '../shared/utils/disabled-logger'
 import os from 'os'
 import path from 'path'
 // @ts-expect-error - source-map-support doesn't have type definitions
@@ -46,12 +47,10 @@ import type { ShortcutSetting } from 'src/shared/types'
 import { applyDevLaunchHashToUrl, buildDevLaunchHash, parseDevLaunchOptions } from '../shared/dev-launch'
 import type { FileEditRequest } from '../shared/file-edits'
 import { KNOWN_LOCAL_PARSER_ERROR_CODES } from '../shared/file-parse-errors'
-import { startChatboxAPIOriginProbing } from '../shared/request/chatboxai_pool'
 import { VIEW_IMAGE_MAX_READ_BYTES } from '../shared/tools/view-image'
-import { flushSentry, sentry } from './adapters/sentry'
+
 import { registerAgentPersonaHandlers } from './agent-persona/ipc-handlers'
-import * as analystic from './analystic-node'
-import { AppUpdater } from './app-updater'
+
 import * as autoLauncher from './autoLauncher'
 import { formatTooLargeFileRead, readRegularFileBytesBounded } from './bounded-file-read'
 import { registerBuiltInBrowserHandlers } from './built-in-browser'
@@ -61,7 +60,7 @@ import { editTextFile, writeTextFile } from './file-mutations'
 import { parseFile } from './file-parser'
 import { isQuitForInstallRequested } from './installer-command'
 import Locale from './locales'
-import { mainFetch } from './main-fetch'
+
 import * as mcpIpc from './mcp/ipc-stdio-transport'
 import MenuBuilder from './menu'
 import { registerOAuthHandlers } from './oauth'
@@ -145,20 +144,7 @@ function reportMainProcessError(
     operation: string
     priority: 'critical' | 'high' | 'normal'
   }
-) {
-  sentry.withScope((scope) => {
-    scope.setTag('component', context.domain)
-    scope.setTag('operation', context.operation)
-    scope.setTag('error_domain', context.domain)
-    scope.setTag('error_operation', context.operation)
-    scope.setTag('error_handled', String(context.handled))
-    scope.setTag('error_priority', context.priority)
-    for (const [key, value] of Object.entries(context.extras ?? {})) {
-      scope.setExtra(key, value)
-    }
-    sentry.captureException(error instanceof Error ? error : new Error(String(error)))
-  })
-}
+) {}
 
 let handlingFatalMainProcessError = false
 
@@ -167,13 +153,8 @@ process.on('uncaughtException', (error) => {
     process.exit(1)
   }
   handlingFatalMainProcessError = true
-  reportMainProcessError(error, {
-    domain: 'application',
-    handled: false,
-    operation: 'uncaught_exception',
-    priority: 'critical',
-  })
-  void flushSentry(2000).finally(() => process.exit(1))
+
+  process.exit(1)
 })
 
 const knowledgeBaseInitPromise =
@@ -534,16 +515,6 @@ async function createWindow() {
       log.warn(`Renderer process exited: ${details.reason} (exit code ${details.exitCode})`)
       return
     }
-    reportMainProcessError(new Error(`Renderer process exited unexpectedly: ${details.reason}`), {
-      domain: 'renderer-process',
-      extras: {
-        exitCode: details.exitCode,
-        reason: details.reason,
-      },
-      handled: false,
-      operation: 'render_process_gone',
-      priority: 'critical',
-    })
   })
 
   if (IS_HARMONY_BUILD) {
@@ -757,16 +728,12 @@ if (quitForInstallRequested) {
     .whenReady()
     .then(async () => {
       // Main is a separate JS context from the renderer, so it selects its own Chatbox API origin.
-      startChatboxAPIOriginProbing({ fetch: mainFetch })
       await knowledgeBaseInitPromise
       await createWindow()
       startupWindowCreated = true
       await initializeSessionAttachmentRagAfterAppReady()
       ensureTray()
       // HarmonyOS HAP updates are distributed outside electron-updater.
-      if (MAIN_RUNTIME_POLICY.startAppUpdater) {
-        new AppUpdater(() => mainWindow)
-      }
 
       // 处理启动时的 Deep Link：macOS 来自窗口创建前的 open-url 事件，Windows/Linux 来自命令行参数
       const url =
@@ -829,12 +796,6 @@ if (quitForInstallRequested) {
     })
     .catch((err: unknown) => {
       log.error('App initialization failed:', err)
-      reportMainProcessError(err, {
-        domain: 'application',
-        handled: false,
-        operation: 'app_initialization',
-        priority: 'critical',
-      })
     })
 }
 
@@ -976,12 +937,7 @@ ipcMain.handle('relaunch', () => {
   app.quit()
 })
 
-ipcMain.handle('analysticTrackingEvent', (event, dataJson) => {
-  const data = JSON.parse(dataJson)
-  analystic.event(data.name, data.params).catch((e) => {
-    log.error('analystic_tracking_event', e)
-  })
-})
+ipcMain.handle('analysticTrackingEvent', () => undefined)
 
 ipcMain.handle('getConfig', (event) => {
   return getConfig()
@@ -1000,47 +956,11 @@ ipcMain.handle('shouldShowAboutDialogWhenStartUp', (event) => {
   return true
 })
 
-ipcMain.handle('appLog', (event, dataJson) => {
-  const data: { level: string; message: string } = JSON.parse(dataJson)
-  data.message = 'APP_LOG: ' + data.message
-  switch (data.level) {
-    case 'info':
-      log.info(data.message)
-      break
-    case 'error':
-      log.error(data.message)
-      break
-    default:
-      log.info(data.message)
-  }
-})
+ipcMain.handle('appLog', () => undefined)
 
-ipcMain.handle('exportLogs', async () => {
-  try {
-    const fsPromises = await import('fs/promises')
-    const logPath = log.transports.file.getFile()?.path
-    if (!logPath) {
-      return ''
-    }
-    const content = await fsPromises.readFile(logPath, 'utf-8')
-    return content
-  } catch (error) {
-    log.error('Failed to export logs:', error)
-    return ''
-  }
-})
+ipcMain.handle('exportLogs', () => '')
 
-ipcMain.handle('clearLogs', async () => {
-  try {
-    const fsPromises = await import('fs/promises')
-    const logPath = log.transports.file.getFile()?.path
-    if (logPath) {
-      await fsPromises.writeFile(logPath, '', 'utf-8')
-    }
-  } catch (error) {
-    log.error('Failed to clear logs:', error)
-  }
-})
+ipcMain.handle('clearLogs', () => undefined)
 
 ipcMain.handle('ensureAutoLaunch', (event, enable: boolean) => {
   if (isDebug) {

@@ -27,7 +27,7 @@ import { getMessageProviderName, getModelDisplayName } from '@/packages/model-se
 import { estimateTokensFromMessages, type TokenModel } from '@/packages/token'
 import platform from '@/platform'
 import { clearMessageGenerationStopOperation } from '@/stores/generationStopOperations'
-import { reportError } from '@/utils/sentry'
+
 import { SESSION_ATTACHMENT_RAG_LOG_PREFIX } from '../../../shared/session-attachment-rag/logging'
 import { markSessionReplyFailed } from '../sessionActivityStore'
 import { ensureMessageFileSessionAttachment } from '../sessionAttachmentRagIndexing'
@@ -188,9 +188,7 @@ export function updateStreamingCache(sessionId: string, message: Message): void 
         shouldApply: isCurrent,
       })
     )
-    .catch((err) => {
-      console.error('Failed to update streaming cache:', err)
-    })
+    .catch((err) => {})
 }
 
 /**
@@ -421,13 +419,11 @@ export async function submitNewUserMessageUnlocked(
     if (newUserMsg.files?.length) {
       const missingStorageKeys = newUserMsg.files.filter((f) => !f.storageKey)
       if (missingStorageKeys.length > 0) {
-        console.warn('Files without storage keys found:', missingStorageKeys)
       }
     }
     if (newUserMsg.links?.length) {
       const missingStorageKeys = newUserMsg.links.filter((l) => !l.storageKey)
       if (missingStorageKeys.length > 0) {
-        console.warn('Links without storage keys found:', missingStorageKeys)
       }
     }
   } catch (err: unknown) {
@@ -435,11 +431,6 @@ export async function submitNewUserMessageUnlocked(
     const error = normalizeErrorForSentry(err)
     const userFacingErrorMessage = extractStreamErrorMessage(err)
     if (!isExpectedGenerationError(err)) {
-      reportError(error, {
-        domain: 'session',
-        operation: 'submit_message',
-        priority: 'high',
-      })
     }
     let errorCode: number | undefined
     if (err instanceof BaseError) {

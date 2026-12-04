@@ -8,7 +8,6 @@ const currentSessionStorage = {
       return browserStorage.setItem(key, value)
     } catch (error) {
       if (!(error instanceof DOMException) || error.name !== 'QuotaExceededError') throw error
-      console.warn('Could not persist the current session: browser storage quota exceeded')
     }
   },
 }

@@ -20,12 +20,7 @@ import {
 } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Drawer } from 'vaul'
-import {
-  trackListModelClick,
-  trackProTrialClaimClick,
-  trackSelectModelClick,
-  trackUpgradeModelClick,
-} from '@/analytics/model-selection'
+
 import useChatboxAIModels from '@/hooks/useChatboxAIModels'
 import { useProviders } from '@/hooks/useProviders'
 import { useIsSmallScreen } from '@/hooks/useScreenChange'
@@ -99,7 +94,6 @@ export const ModelSelectorV2 = forwardRef<HTMLDivElement, ModelSelectorV2Props>(
     const handleDropdownOpen = useCallback(() => {
       onDropdownOpen?.()
       if (pageName) {
-        trackListModelClick(pageName, selectedModelId)
       }
     }, [onDropdownOpen, pageName, selectedModelId])
 
@@ -250,7 +244,6 @@ export const ModelSelectorV2 = forwardRef<HTMLDivElement, ModelSelectorV2Props>(
       setMobileOpen(false)
       setMobileDetail(null)
       if (pageName && providerId && modelId) {
-        trackSelectModelClick(pageName, modelId, 'success')
       }
       onSelect?.(providerId, modelId)
     }
@@ -262,13 +255,13 @@ export const ModelSelectorV2 = forwardRef<HTMLDivElement, ModelSelectorV2Props>(
       combobox.closeDropdown()
       setMobileOpen(false)
       setMobileDetail(null)
-      if (pageName) trackProTrialClaimClick(pageName, position, modelId)
+      if (pageName) {
+      }
       void NiceModal.show('pro-trial-claim').catch(() => undefined)
     }
 
     const handleDisabledSelect = (modelId: string) => {
       if (pageName) {
-        trackSelectModelClick(pageName, modelId, 'failed')
       }
     }
 
@@ -283,7 +276,6 @@ export const ModelSelectorV2 = forwardRef<HTMLDivElement, ModelSelectorV2Props>(
     const handleMobileOpenChange = (open: boolean) => {
       setMobileOpen(open)
       if (open && pageName) {
-        trackListModelClick(pageName, selectedModelId)
       }
       blurActiveElement()
     }
@@ -644,7 +636,8 @@ export const ModelSelectorV2 = forwardRef<HTMLDivElement, ModelSelectorV2Props>(
                       upgradeLink={chatboxAIModelList?.links?.upgrade}
                       onClose={() => setMobileDetail(null)}
                       onUpgradeClick={() => {
-                        if (pageName) trackUpgradeModelClick(pageName, 'upgrade_modal', mobileDetail.modelId)
+                        if (pageName) {
+                        }
                         proTrial.reportUpgradeClick(mobileDetail.modelId)
                       }}
                       onClaimProTrial={
@@ -710,7 +703,8 @@ export const ModelSelectorV2 = forwardRef<HTMLDivElement, ModelSelectorV2Props>(
                 pricingLink={desktopDetail.pricingLink}
                 upgradeLink={desktopDetail.upgradeLink}
                 onUpgradeClick={() => {
-                  if (pageName) trackUpgradeModelClick(pageName, 'upgrade_modal', desktopDetail.model.modelId)
+                  if (pageName) {
+                  }
                   proTrial.reportUpgradeClick(desktopDetail.model.modelId)
                 }}
                 onClaimProTrial={

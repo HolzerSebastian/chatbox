@@ -94,7 +94,6 @@ export const SandboxFileLink: FC<{
       trackDeadLink('rescue_failed')
       safeSetState('unavailable')
     } catch (err) {
-      console.error('Failed to rescue sandbox file link:', err)
       trackDeadLink('rescue_failed')
       safeSetState('unavailable')
     } finally {

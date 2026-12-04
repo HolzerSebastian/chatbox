@@ -166,9 +166,7 @@ export async function parseStreamResponse(
             } else if (toolCallArgsBuffer[event.toolCallId]) {
               try {
                 toolPart.args = JSON.parse(toolCallArgsBuffer[event.toolCallId])
-              } catch {
-                console.debug('Failed to parse tool args:', toolCallArgsBuffer[event.toolCallId])
-              }
+              } catch {}
             }
           }
         } else if (event.type === 'tool-output-available' && event.toolCallId) {
@@ -209,7 +207,6 @@ export async function parseStreamResponse(
         // Ignore: text-start, text-end, start-step, finish-step, finish
       } catch {
         // Not valid JSON, skip
-        console.debug('Skipping non-JSON line:', trimmedLine)
       }
     }
 
@@ -268,7 +265,6 @@ async function handleActivateLicense(
       appendErrorToMessage(failureMessage)
     }
   } catch (err) {
-    console.error('License activation error:', err)
     appendErrorToMessage(failureMessage)
   }
 }

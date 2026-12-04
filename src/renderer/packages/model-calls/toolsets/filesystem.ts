@@ -18,7 +18,7 @@ import {
 } from '@shared/utils/windows-path'
 import { validatedToolSchema } from '@shared/validated-tool-schema'
 import type { ToolSet } from 'ai'
-import { trackAgentModeFullAccessBypass } from '@/analytics/agent-mode'
+
 import { getLogger } from '@/lib/utils'
 import { requestFileMutationApproval } from '@/packages/user-exec-approval'
 import platform from '@/platform'
@@ -589,7 +589,6 @@ export function buildFilesystemTools(context: FilesystemContext): { tools: ToolS
       // Track when Full Access skipped an approval, regardless of whether the
       // write later succeeds — failed bypassed attempts are the audit signal.
       if (fullAccessBypassedApproval) {
-        trackAgentModeFullAccessBypass({ tool: 'write_file' })
       }
       const result = await platform.fsWrite({ filePath: writeInput.file_path, content: writeInput.content })
       return result.success ? { success: true, file_path: writeInput.file_path } : { error: result.error }
@@ -666,7 +665,8 @@ export function buildFilesystemTools(context: FilesystemContext): { tools: ToolS
         )
         if (!approved) return { success: false, error: 'File edit denied by user.' }
       }
-      if (fullAccessBypassedApproval) trackAgentModeFullAccessBypass({ tool: 'edit_file' })
+      if (fullAccessBypassedApproval) {
+      }
       return editToolResult(
         await platform.fsEdit({
           filePath: editInput.file_path,

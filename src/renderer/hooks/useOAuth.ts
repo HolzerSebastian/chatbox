@@ -147,7 +147,6 @@ export function useOAuth(
       if (result.success && result.credentials) {
         setTokenProviderSettings({ oauth: result.credentials })
       } else {
-        console.error(`[OAuth] Token refresh failed for ${oauthProviderId}:`, result.error)
         setTokenProviderSettings({
           oauth: undefined,
         })
@@ -156,7 +155,6 @@ export function useOAuth(
         })
       }
     } catch (error) {
-      console.error(`[OAuth] Token refresh error for ${oauthProviderId}:`, error)
     } finally {
       refreshingRef.current = false
     }

@@ -33,9 +33,7 @@ export function CopilotItem({ copilot, type = 'local', highlightTerm = '' }: Cop
   const { name, avatar, picUrl, description, prompt, tags, createdAt } = copilot
 
   const handleUse = (detail: CopilotDetail) => {
-    void remote
-      .recordCopilotUsage({ id: detail.id, action: 'use_copilot' })
-      .catch((error) => console.warn('[recordCopilotUsage] failed', error))
+    void remote.recordCopilotUsage({ id: detail.id, action: 'use_copilot' }).catch((error) => void 0)
 
     navigate({ to: '/', search: { copilot: JSON.stringify(detail) } })
   }

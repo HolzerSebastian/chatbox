@@ -21,7 +21,6 @@ import {
   type NativeLicenseRequestOptions,
   validateNativeLicense,
 } from '../../shared/services/native-license'
-import { reportNativeContent } from '../../shared/services/native-report'
 import {
   type ChatboxAILicenseDetail,
   type ChatboxAIPlanType,
@@ -139,20 +138,7 @@ const getChatboxHeaders = async () => {
 // ========== 各个接口方法 ==========
 
 export async function checkNeedUpdate(version: string, os: string, config: Config, settings: Settings) {
-  type Response = {
-    need_update?: boolean
-  }
-  // const res = await ofetch<Response>(`${RELEASE_ORIGIN}/chatbox_need_update/${version}`, {
-  const res = await ofetch<Response>(`${getAPIOrigin()}/chatbox_need_update/${version}`, {
-    method: 'POST',
-    retry: 3,
-    body: {
-      uuid: config.uuid,
-      os: os,
-      allowReportingAndTracking: settings.allowReportingAndTracking ? 1 : 0,
-    },
-  })
-  return !!res.need_update
+  return false
 }
 
 // export async function getSponsorAd(): Promise<null | SponsorAd> {
@@ -212,24 +198,9 @@ export async function listCopilotsByCursor(
 export async function recordCopilotUsage(params: {
   id: string
   action: 'create_session' | 'create_thread' | 'create_message' | 'use_copilot'
-}) {
-  await ofetch(`${getAPIOrigin()}/api/system_copilots/record_usage`, {
-    method: 'POST',
-    body: {
-      ...params,
-      device_id: (await platform.getConfig()).uuid,
-    },
-  })
-}
+}) {}
 
-export async function recordCopilotShare(detail: CopilotDetail) {
-  await ofetch(`${getAPIOrigin()}/api/copilots/share-record`, {
-    method: 'POST',
-    body: {
-      detail: detail,
-    },
-  })
-}
+export async function recordCopilotShare(detail: CopilotDetail) {}
 
 export async function getPremiumPrice() {
   type Response = {
@@ -351,26 +322,11 @@ const ClientNotificationResponseSchema = z.object({
 export type ClientNotification = z.infer<typeof ClientNotificationSchema>
 
 export async function getNextClientNotification(params: { locale: string; displayed_batch_ids: string[] }) {
-  const response = await ofetch<unknown>(`${getAPIOrigin()}/api/client_notifications/next`, {
-    method: 'POST',
-    retry: 0,
-    body: params,
-    headers: await getChatboxHeaders(),
-  })
-  return ClientNotificationResponseSchema.parse(response).data
+  return null
 }
 
 export async function getDialogConfig(params: { uuid: string; language: string; version: string }) {
-  type Response = {
-    data: null | DialogConfig
-  }
-  const res = await ofetch<Response>(`${getAPIOrigin()}/api/dialog_config`, {
-    method: 'POST',
-    retry: 3,
-    body: params,
-    headers: await getChatboxHeaders(),
-  })
-  return res['data'] || null
+  return null
 }
 
 export async function getLicenseDetail(params: { licenseKey: string }) {
@@ -809,34 +765,10 @@ export async function getChatboxAIModelList(params: { licenseKey?: string; langu
   return data.data
 }
 
-export async function recordAdvancedModelListClick(params: { licenseKey: string; modelId?: string }) {
-  const afetch = await getAfetch()
-  await afetch(
-    `${getAPIOrigin()}/api/user/behavior_events/record`,
-    {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        ...(await getChatboxHeaders()),
-      },
-      body: JSON.stringify({
-        event: 'advanced_model_list_clicked',
-        license_key: params.licenseKey,
-        metadata: params.modelId ? { model_id: params.modelId } : undefined,
-      }),
-    },
-    { parseChatboxRemoteError: true }
-  )
-}
+export async function recordAdvancedModelListClick(params: { licenseKey: string; modelId?: string }) {}
 
-export async function reportContent(params: { id: string; type: string; details: string }) {
-  const afetch = await getAfetch()
-  await reportNativeContent({
-    ...params,
-    apiOrigin: getAPIOrigin(),
-    fetchFn: (input, init) => afetch(input, init),
-    headers: await getChatboxHeaders(),
-  })
+export async function reportContent(_params: { id: string; type: string; details: string }): Promise<void> {
+  throw new Error('Content reporting is disabled in this build')
 }
 
 const ProviderInfoResponseSchema = z.object({

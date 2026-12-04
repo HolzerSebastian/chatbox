@@ -17,7 +17,6 @@ export function showSessionArchiveUndo(options: {
         onClick: options.openSession,
       })
     } catch (error) {
-      console.error('Failed to restore archived session:', error)
       toastActions.add(options.t('Failed to restore chat. Please try again.') || '', ARCHIVE_UNDO_DURATION, {
         label: options.t('Retry') || '',
         onClick: () => {

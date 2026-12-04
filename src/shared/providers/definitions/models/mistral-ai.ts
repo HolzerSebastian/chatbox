@@ -73,7 +73,6 @@ export default class MistralAI extends AbstractAISDKModel {
       },
       this.dependencies
     ).catch((err) => {
-      console.error(err)
       return []
     })
   }

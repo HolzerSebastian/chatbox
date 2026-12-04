@@ -6,11 +6,11 @@ import {
 import omit from 'lodash/omit'
 import { FetchError } from 'ofetch'
 import { useEffect } from 'react'
-import { trackJkClickEvent } from '@/analytics/jk'
-import { JK_EVENTS, JK_PAGE_NAMES } from '@/analytics/jk-events'
+
+import { JK_PAGE_NAMES } from '@/analytics/jk-events'
 import { getLogger } from '@/lib/utils'
 import { mcpController } from '@/packages/mcp/controller'
-import { reportError } from '@/utils/sentry'
+
 import * as remote from '../packages/remote'
 import platform from '../platform'
 import { authInfoStore } from './authInfoStore'
@@ -41,7 +41,7 @@ export function reconcileLoginLicenseState() {
     },
   }))
   settings.mcp.enabledBuiltinServers.forEach((serverId) => {
-    mcpController.stopServer(serverId).catch(console.error)
+    mcpController.stopServer(serverId).catch(() => undefined)
   })
   remote.invalidateSessionRagConfigCache()
   log.info('Cleared stale login license state because auth tokens are missing')
@@ -104,10 +104,6 @@ export function useAutoValidate(): boolean {
           log.info(`clear license validated data due to respones status: ${err.status}`)
         } else if (!(err instanceof FetchError)) {
           // Expected API/network failures keep the current validation state and stay out of Sentry.
-          reportError(err, {
-            domain: 'subscription',
-            operation: 'validate_license',
-          })
         }
       }
     })()
@@ -142,7 +138,7 @@ export async function deactivate(clearLoginState = true) {
   }))
   // 停止所有内置MCP服务器
   settings.mcp.enabledBuiltinServers.forEach((serverId) => {
-    mcpController.stopServer(serverId).catch(console.error)
+    mcpController.stopServer(serverId).catch(() => undefined)
   })
   // 更新服务器状态（取消激活 license）
   const licenseKey = settings.licenseKey || ''
@@ -178,12 +174,6 @@ export async function activate(
   })
   if (!result.valid) {
     if (shouldTrackKeyVerifyEvent) {
-      trackJkClickEvent(JK_EVENTS.KEY_VERIFY_FAILED, {
-        pageName,
-        content: result.error,
-        contentType: 'Chatbox AI',
-        props: { content_add_info: { content: 'Chatbox AI' } },
-      })
     }
     return result
   }
@@ -195,7 +185,7 @@ export async function activate(
   }))
   if (switching) {
     previous.mcp.enabledBuiltinServers.forEach((serverId) => {
-      mcpController.stopServer(serverId).catch(console.error)
+      mcpController.stopServer(serverId).catch(() => undefined)
     })
     const oldKey = previous.licenseKey!
     const oldInstance = previous.licenseInstances?.[oldKey]
@@ -208,12 +198,6 @@ export async function activate(
   if (method === 'manual') authInfoStore.getState().clearTokens()
   remote.invalidateSessionRagConfigCache()
   if (shouldTrackKeyVerifyEvent) {
-    trackJkClickEvent(JK_EVENTS.KEY_VERIFY_SUCCESS, {
-      pageName,
-      content: licenseKey,
-      contentType: 'Chatbox AI',
-      props: { content_add_info: { content: 'Chatbox AI' } },
-    })
   }
   log.info(`✅ Activated license key: ${licenseKey.slice(0, 8)}**** and cleared default RAG fallback models`)
   return result

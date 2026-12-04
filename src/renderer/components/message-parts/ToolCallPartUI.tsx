@@ -872,7 +872,6 @@ const DesktopCreateDownloadUI: FC<{ part: MessageToolCallPart } & ToolCallAction
         }
       }
     } catch (err) {
-      console.error('Failed to export file:', err)
       setSaveError(t('File no longer available'))
     } finally {
       setSaving(false)
@@ -919,7 +918,6 @@ const DesktopCreateDownloadUI: FC<{ part: MessageToolCallPart } & ToolCallAction
         uniqueId: messageId ? `${messageId}-tool-${part.toolCallId}` : undefined,
       })
     } catch (err) {
-      console.error('Failed to preview HTML artifact:', err)
       setPreviewError(t('Preview not available'))
     } finally {
       setPreviewing(false)
@@ -946,7 +944,6 @@ const DesktopCreateDownloadUI: FC<{ part: MessageToolCallPart } & ToolCallAction
         content: decodeBase64Utf8(res.base64),
       })
     } catch (err) {
-      console.error('Failed to preview text file:', err)
       setPreviewError(t('Preview not available'))
     } finally {
       setPreviewing(false)

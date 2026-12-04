@@ -2,7 +2,7 @@ import NiceModal from '@ebay/nice-modal-react'
 import { Button, Divider, Flex, Group, Loader, Stack, Switch, Text } from '@mantine/core'
 import { type FC, useCallback, useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { trackMemoryClick } from '@/analytics/agent-mode'
+
 import { useCopilotMemory, useMyCopilots } from '@/hooks/useCopilots'
 import { navigateToSettings } from '@/modals/settings-navigation'
 import { listCopilotMemories, listMemories } from '@/stores/agentPersonaStore'
@@ -72,17 +72,7 @@ export function useAgentMemorySettings({
   }, [managedMemoryCopilotId])
 
   const trackMemoryEnabledChange = useCallback(
-    (enabled: boolean) => {
-      trackMemoryClick(
-        {
-          sessionId,
-          mode: agentModeActive ? 'work_mode' : 'chat_mode',
-          provider: providerId,
-          model: modelId,
-        },
-        enabled
-      )
-    },
+    (enabled: boolean) => {},
     [agentModeActive, modelId, providerId, sessionId]
   )
 

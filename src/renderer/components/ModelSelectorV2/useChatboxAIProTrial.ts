@@ -1,5 +1,5 @@
 import dayjs from 'dayjs'
-import { type ChatboxAIModelList, recordAdvancedModelListClick } from '@/packages/remote'
+import { type ChatboxAIModelList } from '@/packages/remote'
 import { useAuthInfoStore } from '@/stores/authInfoStore'
 import { useSettingsStore } from '@/stores/settingsStore'
 import { isChatboxAIProTrialActive } from './chatboxCatalog'
@@ -17,9 +17,6 @@ export function useChatboxAIProTrial(license: ChatboxAIModelList['license'] | un
     reportUpgradeClick: (modelId?: string) => {
       // Trial eligibility counts upgrade clicks made on a Lite license.
       if (license?.plan !== 'lite' || !licenseKey) return
-      recordAdvancedModelListClick({ licenseKey, modelId }).catch((error) => {
-        console.error('Failed to record advanced model list click:', error)
-      })
     },
   }
 }

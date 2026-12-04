@@ -108,7 +108,7 @@ export default class DesktopPlatform implements Platform {
     return this.ipc.onUpdaterError(callback)
   }
   public async checkForUpdate(): Promise<{ started: boolean }> {
-    return this.ipc.invoke('updater:check')
+    return { started: false }
   }
   public onNavigate(callback: (path: string) => void): () => void {
     return window.electronAPI.onNavigate(callback)
@@ -180,7 +180,6 @@ export default class DesktopPlatform implements Platform {
       try {
         return JSON.parse(json)
       } catch (error) {
-        console.error(`Failed to parse stored value for key "${key}":`, error)
         return null
       }
     }
@@ -230,21 +229,8 @@ export default class DesktopPlatform implements Platform {
     return this.ipc.invoke('listStoreBlobKeys')
   }
 
-  public initTracking(): void {
-    // Desktop events are sent through the main-process Measurement Protocol bridge.
-  }
-  public async trackingEvent(name: string, params: AnalyticsEventParams): Promise<void> {
-    const chatboxPlatform = await this.getPlatform()
-    const dataJson = JSON.stringify({
-      name,
-      params: {
-        ...params,
-        chatbox_platform_type: 'desktop',
-        chatbox_platform: chatboxPlatform,
-      },
-    })
-    await this.ipc.invoke('analysticTrackingEvent', dataJson)
-  }
+  public initTracking(): void {}
+  public async trackingEvent(name: string, params: AnalyticsEventParams): Promise<void> {}
 
   public async shouldShowAboutDialogWhenStartUp(): Promise<boolean> {
     return cache('ipc:shouldShowAboutDialogWhenStartUp', () => this.ipc.invoke('shouldShowAboutDialogWhenStartUp'), {
@@ -252,12 +238,10 @@ export default class DesktopPlatform implements Platform {
     })
   }
 
-  public async appLog(level: string, message: string) {
-    return this.ipc.invoke('appLog', JSON.stringify({ level, message }))
-  }
+  public async appLog(level: string, message: string) {}
 
   public async exportLogs(): Promise<string> {
-    return this.ipc.invoke('exportLogs')
+    return ''
   }
 
   public async clearLogs(): Promise<void> {
@@ -366,7 +350,7 @@ export default class DesktopPlatform implements Platform {
   }
 
   public async installUpdate() {
-    return this.ipc.invoke('install-update')
+    throw new Error('Software updates are disabled in this build')
   }
 
   public async switchTheme(theme: 'dark' | 'light') {

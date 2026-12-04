@@ -19,7 +19,7 @@ import { toastError } from '@/packages/toast'
 import platform from '@/platform'
 import { useAuthInfoStore } from '@/stores/authInfoStore'
 import { useSettingsStore } from '@/stores/settingsStore'
-import { trackEvent } from '@/utils/track'
+
 import { ScalableIcon } from '../common/ScalableIcon'
 import KnowledgeBaseDocuments from './KnowledgeBaseDocuments'
 import {
@@ -295,9 +295,7 @@ const KnowledgeBasePage: React.FC = () => {
         const arch = await platform.getArch()
         const isWin32Arm64 = platformName === 'win32' && arch === 'arm64'
         setIsUnsupportedPlatform(isWin32Arm64)
-      } catch (error) {
-        console.error('Failed to check platform compatibility:', error)
-      }
+      } catch (error) {}
     }
     void checkPlatform()
   }, [])
@@ -352,13 +350,6 @@ const KnowledgeBasePage: React.FC = () => {
         providerMode: newProviderMode,
       })
 
-      trackEvent('knowledge_base_created', {
-        provider_mode: newProviderMode,
-        document_parser: documentParser?.type || 'global',
-        has_rerank_model: Boolean(rerankModel),
-        has_vision_model: Boolean(visionModel),
-      })
-
       // Reset form
       setNewKbName('')
       setNewProviderMode('chatbox-ai')
@@ -405,9 +396,7 @@ const KnowledgeBasePage: React.FC = () => {
       setDeleteConfirmKb(null)
       setEditKb(null) // Close edit modal if it's open
       await fetchKbList()
-    } catch (error) {
-      console.error('Failed to delete knowledge base:', error)
-    }
+    } catch (error) {}
   }
 
   return (

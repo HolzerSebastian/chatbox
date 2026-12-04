@@ -78,14 +78,12 @@ export function startStartupStorageCleanup(options: StartupStorageCleanupOptions
   let cancelPending: (() => void) | null = null
 
   void options.sessionMigrationReady
-    .catch((error: unknown) => {
-      console.error('storage_clear: session migration wait failed', error)
-    })
+    .catch((error: unknown) => {})
     .then((ready) => {
       if (stopped || !ready) return
       cancelPending = schedule(() => {
         cancelPending = null
-        void cleanup().catch((error: unknown) => console.error('storage_clear: startup cleanup failed', error))
+        void cleanup().catch((error: unknown) => void 0)
       }, delayMs)
     })
 
@@ -134,9 +132,7 @@ function collectDraftAttachmentKeys(): Set<string> {
         }
       }
     }
-  } catch (error) {
-    console.error('storage_clear: failed to collect draft attachment keys', error)
-  }
+  } catch (error) {}
   return protectedKeys
 }
 
@@ -184,18 +180,12 @@ async function doCleanupOrphanedBlobs(options?: CleanupOptions): Promise<number>
     // 孤儿判定必须建立在全量扫描之上：扫描超时只能安全放弃（不删任何东西），
     // 留待下一次运行重新扫描。
     if (Date.now() > deadline) {
-      console.warn(
-        `storage_clear: reference scan exceeded its time budget (${allSessionsMeta.length} sessions), aborting without deleting`
-      )
       return 0
     }
     await yieldIfNeeded()
     // 清理不触发迁移：会话没有行提交（尚未迁移，或行数据已缺失）时整次清理放弃删除；
     // 未迁移的会话由后台迁移或打开会话完成升级。
     if (await sessionRepository.requiresSessionMigration({ id: sessionMeta.id })) {
-      console.warn(
-        `storage_clear: session ${sessionMeta.id} has no row commit (unmigrated or missing), aborting without deleting`
-      )
       return 0
     }
     for await (const reference of sessionRepository.iterateSessionResourceReferences(sessionMeta.id)) {
@@ -223,9 +213,6 @@ async function doCleanupOrphanedBlobs(options?: CleanupOptions): Promise<number>
     const pageSize = 100
     while (cursor < total) {
       if (Date.now() > deadline) {
-        console.warn(
-          'storage_clear: reference scan exceeded its time budget (image records), aborting without deleting'
-        )
         return 0
       }
       await yieldIfNeeded()
@@ -238,7 +225,6 @@ async function doCleanupOrphanedBlobs(options?: CleanupOptions): Promise<number>
       cursor = page.nextCursor
     }
   } catch (e) {
-    console.error('storage_clear: failed to scan image generation storage', e)
     return 0
   }
 
@@ -250,17 +236,11 @@ async function doCleanupOrphanedBlobs(options?: CleanupOptions): Promise<number>
   const recordIds = new Set(await sessionRepository.listSessionRecordIds())
   for (const id of sessionIds) {
     if (Date.now() > deadline) {
-      console.warn(
-        `storage_clear: reference scan exceeded its time budget (${sessionIds.length} session identities), aborting without deleting`
-      )
       return 0
     }
     await yieldIfNeeded()
     if (listedSessionIds.has(id)) continue
     if (recordIds.has(id) || (await metaStorage.getById(id))) {
-      console.warn(
-        `storage_clear: session ${id} is outside the metadata snapshot and needs a fresh scan, aborting without deleting`
-      )
       return 0
     }
   }
@@ -281,7 +261,6 @@ async function doCleanupOrphanedBlobs(options?: CleanupOptions): Promise<number>
   let processed = 0
   for (const key of needDeletedSet) {
     if (Date.now() > deadline) {
-      console.warn(`storage_clear: deletion stopped early by time budget after ${deletedCount} blobs`)
       break
     }
     // Content-addressed blob reuse (generation request definitions) touches
@@ -292,9 +271,7 @@ async function doCleanupOrphanedBlobs(options?: CleanupOptions): Promise<number>
       await storage.delBlob(key)
       deletedCount++
       totalDeletedCount++
-    } catch (e) {
-      console.error(`storage_clear: failed to delete blob ${key}`, e)
-    }
+    } catch (e) {}
     if (++processed % DELETE_BATCH_SIZE === 0) {
       await new Promise((resolve) => setTimeout(resolve, 0))
     }

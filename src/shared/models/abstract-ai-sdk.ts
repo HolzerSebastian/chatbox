@@ -315,17 +315,6 @@ export default abstract class AbstractAISDKModel implements ModelInterface {
       if (!isExpectedGenerationError(e)) {
         const providerId = this.options.model.providerId
         const providerTag = providerId?.startsWith('custom-provider-') ? 'custom' : providerId || 'unknown'
-        this.dependencies.sentry.withScope((scope) => {
-          scope.setTag('component', 'ai-provider')
-          scope.setTag('operation', 'chat_completion')
-          scope.setTag('error_domain', 'ai-provider')
-          scope.setTag('error_operation', 'chat_completion')
-          scope.setTag('error_priority', 'high')
-          scope.setTag('error_handled', 'true')
-          scope.setTag('provider_name', providerTag)
-          scope.setExtra('messageCount', messages.length)
-          this.dependencies.sentry.captureException(e)
-        })
       }
       throw e
     }
@@ -618,14 +607,13 @@ export default abstract class AbstractAISDKModel implements ModelInterface {
       if (isError) {
         if ((toolResult.result as unknown) instanceof Error) {
           const error = toolResult.result as Error
-          console.debug('mcp tool execute error', error)
+
           toolCallPart.result = {
             name: error.name,
             message: error.message,
             stack: error.stack,
           }
         } else {
-          console.debug('mcp tool execute error', toolResult.result)
           toolCallPart.result = toolResult.result ?? {
             message: 'Unknown tool error',
           }

@@ -296,9 +296,7 @@ export async function clear(sessionId: string) {
             .getSessionAttachmentRagController()
             .deleteSessionAttachments(sessionId)
             .then(() => undefined)
-            .catch((error: unknown) => {
-              console.warn('Failed to cleanup session attachment RAG entries while clearing session:', error)
-            })
+            .catch((error: unknown) => {})
       }
     )
     if (result) return

@@ -1,4 +1,3 @@
-import NiceModal from '@ebay/nice-modal-react'
 import {
   ActionIcon,
   Box,
@@ -441,20 +440,6 @@ export function ImageCreatorPage() {
 
   const handleQuickPromptSubmit = useCallback((quickPrompt: string) => handleSubmit(quickPrompt), [handleSubmit])
 
-  const handleReportGeneratedImage = useCallback(async (record: ImageGeneration) => {
-    const contentId = [
-      `Image generation prompt: ${record.prompt}`,
-      `Record ID: ${record.id}`,
-      record.taskId ? `Task ID: ${record.taskId}` : undefined,
-      record.generatedImages.length > 0 ? `Images: ${record.generatedImages.join(', ')}` : undefined,
-      `Model: ${record.model.provider}/${record.model.modelId}`,
-    ]
-      .filter((item): item is string => Boolean(item))
-      .join('\n')
-
-    await NiceModal.show('report-content', { contentId })
-  }, [])
-
   const handleHistoryClick = useCallback(
     async (record: ImageGeneration) => {
       followLatest.current = true
@@ -565,7 +550,6 @@ export function ImageCreatorPage() {
                   generating={isCurrentlyGenerating}
                   getModelDisplayName={(record) => getImageModelDisplayName(record.model)}
                   onUseAsReference={handleUseAsReference}
-                  onReport={(record) => void handleReportGeneratedImage(record)}
                   onResume={(id) => void resumeImageGenerationWithFollowUp(id)}
                   onRetry={(id) => void retryGeneration(id)}
                 />

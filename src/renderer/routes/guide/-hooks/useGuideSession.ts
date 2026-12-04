@@ -5,8 +5,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { trackJkClickEvent } from '@/analytics/jk'
-import { JK_EVENTS, JK_PAGE_NAMES } from '@/analytics/jk-events'
+
 import { cancelConfetti, confetti } from '@/components/Confetti'
 import { navigateToSettings } from '@/modals/settings-navigation'
 import { buildChatboxUrl } from '@/packages/remote'
@@ -422,11 +421,6 @@ Chatbox is an **all-in-one AI chat client** that supports 30+ mainstream models 
     async (type: UserType) => {
       setUserTypeSelected(type)
 
-      trackJkClickEvent(JK_EVENTS.ONBOARDING_CHOICE_CLICK, {
-        pageName: JK_PAGE_NAMES.HELP_PAGE,
-        content: type === 'novice' ? 'new_user' : 'skip_guide',
-      })
-
       // Add user selection as a message (instant)
       const userContent = type === 'novice' ? t("I'm new to this") : t('Skip guide')
       appendFixedMessage(userContent, undefined, 'user')
@@ -534,11 +528,7 @@ Chatbox is an **all-in-one AI chat client** that supports 30+ mainstream models 
   const skipImport = useCallback(() => {
     if (!isWaitingForImport || importChoiceHandledRef.current) return
     importChoiceHandledRef.current = true
-    trackJkClickEvent(JK_EVENTS.ONBOARDING_IMPORT_CHOICE_CLICK, {
-      pageName: JK_PAGE_NAMES.HELP_PAGE,
-      content: 'skip',
-      contentType: userTypeSelected ?? undefined,
-    })
+
     onboardingStore.getState().markCompleted()
     setIsWaitingForImport(false)
     setIsAutoRedirectingToNewChat(true)
@@ -624,9 +614,7 @@ Chatbox is an **all-in-one AI chat client** that supports 30+ mainstream models 
     async (license: import('@/packages/remote').UserLicense, email: string) => {
       try {
         await premiumActions.activate(license.key, 'login', { accountEmail: email })
-      } catch (err) {
-        console.error('[guide] auto-activate after free-plan claim failed:', err)
-      }
+      } catch (err) {}
       await renderCelebration({ waitForWindowFocusBeforeAutoNavigate: true })
     },
     [renderCelebration]
@@ -765,7 +753,6 @@ Chatbox is an **all-in-one AI chat client** that supports 30+ mainstream models 
             return prev
           })
         } else {
-          console.error('Guide API error:', err)
           setError((err as Error).message || 'Failed to get response')
           // Remove only the assistant streaming placeholder, keep user messages
           setMessages((prev) => prev.filter((m) => !(m.role === 'assistant' && m.isStreaming)))
@@ -819,11 +806,7 @@ Chatbox is an **all-in-one AI chat client** that supports 30+ mainstream models 
 
   const importConversations = useCallback(() => {
     if (importChoiceHandledRef.current) return
-    trackJkClickEvent(JK_EVENTS.ONBOARDING_IMPORT_CHOICE_CLICK, {
-      pageName: JK_PAGE_NAMES.HELP_PAGE,
-      content: 'import',
-      contentType: userTypeSelected ?? undefined,
-    })
+
     onboardingStore.getState().markCompleted()
     clearSession()
     importChoiceHandledRef.current = true

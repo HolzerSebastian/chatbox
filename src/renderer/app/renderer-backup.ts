@@ -165,9 +165,7 @@ class RendererBackupService {
         if (jobId === 'startup') continue
         try {
           await cleanupBackupImport(host(jobId, new IndexedDBBackupWorkspace(jobId)))
-        } catch (error) {
-          console.warn('Could not clean temporary backup data', error)
-        }
+        } catch (error) {}
       }
     } finally {
       await probe.dispose()

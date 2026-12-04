@@ -5,7 +5,7 @@ import { IconChevronDown } from '@tabler/icons-react'
 import clsx from 'clsx'
 import type { Dispatch, SetStateAction } from 'react'
 import { useTranslation } from 'react-i18next'
-import { trackProTrialUpgradeClick, trackUpgradeModelClick } from '@/analytics/model-selection'
+
 import type { ChatboxAIModelList } from '@/packages/remote'
 import platform from '@/platform'
 import { ScalableIcon } from '../common/ScalableIcon'
@@ -202,7 +202,6 @@ export function ChatboxProviderRows({
                     return
                   }
                   if (pageName && selectedModelId) {
-                    trackUpgradeModelClick(pageName, 'list_model', selectedModelId)
                   }
                   proTrial.reportUpgradeClick(selectedModelId)
                   platform.openLink(catalog.links?.upgrade || FALLBACK_UPGRADE_URL)
@@ -218,7 +217,8 @@ export function ChatboxProviderRows({
                 c="chatbox-brand"
                 onClick={(event) => {
                   event.stopPropagation()
-                  if (pageName) trackProTrialUpgradeClick(pageName, selectedModelId)
+                  if (pageName) {
+                  }
                   platform.openLink(catalog.links?.upgrade || FALLBACK_UPGRADE_URL)
                 }}
               >

@@ -1,6 +1,5 @@
-import log from 'electron-log/main'
+import { disabledLogger } from '../shared/utils/disabled-logger'
 import path from 'path'
-import { getChatboxQaPaths, getChatboxQaTaskId } from './qa-runtime'
 
 export function resolveHtmlPath(htmlFileName: string) {
   if (process.env.NODE_ENV === 'development') {
@@ -26,15 +25,5 @@ export function sliceTextWithEllipsis(text: string, maxLength: number) {
 // log.initialize()
 
 export function getLogger(logId: string) {
-  const logger = log.create({ logId })
-  const qaTaskId = getChatboxQaTaskId()
-  const qaPrefix = qaTaskId ? `[QA:${qaTaskId}] ` : ''
-  logger.transports.console.format = `${qaPrefix}{h}:{i}:{s}.{ms} › [{logId}] › {text}`
-  logger.transports.file.format = `${qaPrefix}[{y}-{m}-{d} {h}:{i}:{s}.{ms}] [{level}] [{logId}] {text}`
-
-  const qaPaths = getChatboxQaPaths()
-  if (qaPaths) {
-    logger.transports.file.resolvePathFn = () => qaPaths.mainLogFile
-  }
-  return logger
+  return disabledLogger
 }

@@ -115,7 +115,6 @@ export function RouteComponent() {
         const decoded = decodeBase64(searchParams.import)
         setDeepLinkConfig(parseProviderFromJson(decoded) || null)
       } catch (err) {
-        console.error('Failed to parse deep link config:', err)
         setImportError(t('Invalid deep link config format'))
         setDeepLinkConfig(null)
       } finally {

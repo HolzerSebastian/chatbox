@@ -57,13 +57,18 @@ describe('main-process settings boundary', () => {
     }
   )
 
-  it.each([false, true])('preserves valid settings and explicit telemetry consent (%s)', async (enabled) => {
+  it.each([false, true])('preserves valid settings while ignoring legacy reporting consent (%s)', async (enabled) => {
     const settings = { ...defaults.settings(), allowReportingAndTracking: enabled, fontSize: 18 }
     mocks.persistedSettings = settings
     const { getSettings } = await import('./store-node')
-    expect(getSettings()).toBe(settings)
+    expect(getSettings()).toEqual({
+      ...settings,
+      allowReportingAndTracking: false,
+      autoUpdate: false,
+      betaUpdate: false,
+    })
     await import('./adapters/sentry')
-    expect(mocks.sentryInit).toHaveBeenCalledTimes(enabled ? 1 : 0)
+    expect(mocks.sentryInit).not.toHaveBeenCalled()
     expect(mocks.set).not.toHaveBeenCalled()
   })
 
@@ -71,18 +76,22 @@ describe('main-process settings boundary', () => {
     const settings = { language: 'zh-Hans', allowReportingAndTracking: false }
     mocks.persistedSettings = settings
     const { getSettings } = await import('./store-node')
-    expect(getSettings()).toBe(settings)
+    expect(getSettings()).toEqual({
+      ...settings,
+      allowReportingAndTracking: false,
+      autoUpdate: false,
+      betaUpdate: false,
+    })
     expect(mocks.set).not.toHaveBeenCalled()
   })
 
-  it('suppresses reporting if settings become null after Sentry initialization', async () => {
+  it('never initializes reporting even when legacy settings change', async () => {
     mocks.persistedSettings = { ...defaults.settings(), allowReportingAndTracking: true }
     await import('./adapters/sentry')
-    const options = mocks.sentryInit.mock.calls[0][0] as {
-      beforeSend: (event: object, hint: object) => unknown
-    }
     mocks.persistedSettings = null
-    expect(options.beforeSend({}, {})).toBeNull()
+    const { getSettings } = await import('./store-node')
+    expect(getSettings().allowReportingAndTracking).toBe(false)
+    expect(mocks.sentryInit).not.toHaveBeenCalled()
     expect(mocks.set).not.toHaveBeenCalled()
   })
 })

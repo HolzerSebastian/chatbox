@@ -1,11 +1,3 @@
-/**
- * Content reporting (`POST /api/report_content`) with injectable origin/fetch/headers.
- * Used directly by the RN mobile shell, and by the renderer through
- * `packages/remote.ts` which injects its `afetch` and Chatbox headers.
- */
-
-const CHATBOX_DEFAULT_ORIGIN = 'https://api.chatboxai.app'
-
 export interface ReportNativeContentOptions {
   id: string
   type: string
@@ -15,15 +7,7 @@ export interface ReportNativeContentOptions {
   headers?: Record<string, string>
 }
 
-export async function reportNativeContent(options: ReportNativeContentOptions): Promise<void> {
-  const fetchFn = options.fetchFn ?? fetch
-  const origin = (options.apiOrigin?.trim() || CHATBOX_DEFAULT_ORIGIN).replace(/\/+$/, '')
-  const response = await fetchFn(`${origin}/api/report_content`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...options.headers },
-    body: JSON.stringify({ id: options.id, type: options.type, details: options.details }),
-  })
-  if (!response.ok) {
-    throw new Error(`Report failed with status ${response.status}`)
-  }
+/** Reporting uploads are unavailable in this build. */
+export async function reportNativeContent(_options: ReportNativeContentOptions): Promise<void> {
+  throw new Error('Content reporting is disabled in this build')
 }

@@ -143,9 +143,7 @@ function SessionItem(props: Props) {
     if (!name || name === session.name) {
       return
     }
-    void rendererApplication.sessions.updateSessionHeader(session.id, { name }).catch((error) => {
-      console.error('Failed to rename session:', error)
-    })
+    void rendererApplication.sessions.updateSessionHeader(session.id, { name }).catch((error) => {})
   }
 
   const archiveCurrentSession = async () => {
@@ -156,7 +154,6 @@ function SessionItem(props: Props) {
     try {
       await rendererApplication.sessions.archiveSession(session.id)
     } catch (error) {
-      console.error('Failed to archive session:', error)
       toastActions.add(t('Failed to archive chat. Please try again.') || '')
       setArchiving(false)
       return
@@ -169,9 +166,7 @@ function SessionItem(props: Props) {
     })
 
     if (selected) {
-      await router.navigate({ to: '/', replace: true }).catch((error) => {
-        console.error('Failed to navigate after archiving session:', error)
-      })
+      await router.navigate({ to: '/', replace: true }).catch((error) => {})
     }
 
     try {
@@ -188,9 +183,7 @@ function SessionItem(props: Props) {
           navigateToSettings('/archive')
         }
       }
-    } catch (error) {
-      console.error('Failed to check archived session cleanup:', error)
-    }
+    } catch (error) {}
     setArchiving(false)
   }
 

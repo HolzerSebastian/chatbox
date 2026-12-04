@@ -231,7 +231,6 @@ export function BuiltInBrowserView({
       setSnapshot(null)
       toastActions.add(t('All browser pages and website data cleared'))
     } catch (error) {
-      reportError(error)
     } finally {
       setClearingData(false)
     }

@@ -26,7 +26,6 @@ export function DataRecoveryRow() {
       const result = await rendererApplication.sessions.recoverSessionList()
       setRecoveryResult({ success: true, recovered: result.recovered, failed: result.failed })
     } catch (error) {
-      console.error('Failed to recover session list:', error)
       setRecoveryResult({ success: false, error: String(error) })
     } finally {
       setIsRecovering(false)
@@ -115,7 +114,6 @@ export function DiagnosticLogsRow() {
       await platform.exporter.exportTextFile(`chatbox-logs-${dateStr}.txt`, logs)
       setExportResult({ success: true })
     } catch (error) {
-      console.error('Failed to export logs:', error)
       setExportResult({ success: false, error: String(error) })
     } finally {
       setIsExporting(false)
@@ -126,9 +124,7 @@ export function DiagnosticLogsRow() {
     try {
       await platform.clearLogs()
       setExportResult({ success: true })
-    } catch (error) {
-      console.error('Failed to clear logs:', error)
-    }
+    } catch (error) {}
   }
 
   return (

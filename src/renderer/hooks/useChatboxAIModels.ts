@@ -78,7 +78,6 @@ const useChatboxAIModels = () => {
           language,
         }),
         getChatboxAIModelList({ licenseKey, language }).catch((error) => {
-          console.error('[Chatbox AI model_list] failed', error)
           return null
         }),
       ])

@@ -42,9 +42,7 @@ export function ClaimWaitingCard({ onClaimDetected }: ClaimWaitingCardProps) {
   }
 
   const handleReopenPage = () => {
-    void openLinkWithAuth(buildClaimUrl(language)).catch((err) => {
-      console.warn('[guide] reopen claim page failed:', err)
-    })
+    void openLinkWithAuth(buildClaimUrl(language)).catch((err) => {})
   }
 
   if (timedOut) {

@@ -50,7 +50,6 @@ export async function createSaveAndResendFork(
     if (!persisted) {
       throw error
     }
-    console.warn('Save & Resend fork is durable but its session metadata write failed:', error)
   }
   return applied
 }

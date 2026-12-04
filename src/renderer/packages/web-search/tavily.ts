@@ -20,7 +20,6 @@ export class TavilySearch extends WebSearch {
       const items = await searchNativeWeb(query, { provider: 'tavily', apiKey: this.apiKey, signal })
       return { items }
     } catch (error) {
-      console.error('Tavily search error:', error)
       throw error
     }
   }
