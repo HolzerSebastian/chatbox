@@ -9,7 +9,7 @@ import { sanitizedWorkEnvironment } from '../../shared/work-mode-policy'
 vi.mock('electron', () => ({ app: { isPackaged: false } }))
 
 import { killProcessTree } from '../process-tree'
-import { classifyPowerShell, probeMxc, runMxc } from './mxc'
+import { classifyPowerShell, probeMxc, readWindowsManagedWorkPolicy, runMxc } from './mxc'
 
 const roots: string[] = []
 function nativeContext() {
@@ -38,6 +38,11 @@ afterEach(() => {
 })
 
 describe.skipIf(process.platform !== 'win32')('MXC real OS enforcement', () => {
+  test('loads protected machine policy through the application helper environment', () => {
+    const policy = readWindowsManagedWorkPolicy()
+    expect(policy.version).toBe(1)
+    expect(typeof policy.allowSandboxSwitching).toBe('boolean')
+  })
   test('a scoped outside read does not authorize write or delete; a scoped write is separate', async () => {
     const context = nativeContext()
     const other = mkdtempSync(path.join(tmpdir(), 'kid-chat-mxc-resource-'))

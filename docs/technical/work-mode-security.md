@@ -27,7 +27,11 @@ PowerShell and Node are supported inside MXC. Git Bash/MSYS and WSL require host
 
 ## Protected administration
 
-Policy locations are `%ProgramData%\KID-Chat-Desktop\policy.json`, `/Library/Application Support/KID-Chat-Desktop/policy.json`, and `/etc/kid-chat-desktop/policy.json`. Windows uses native owner/ACL/reparse checks; Unix requires root ownership, non-writable ancestors and no symlinks. Invalid policy fails closed. Missing policy uses:
+Policy locations are `%ProgramData%\KID-Chat-Desktop\policy.json`, `/Library/Application Support/KID-Chat-Desktop/policy.json`, and `/etc/kid-chat-desktop/policy.json`. Windows uses native owner/ACL/reparse checks; Unix requires root ownership, non-writable ancestors and no symlinks. Invalid policy fails closed.
+
+On Windows, the policy file and its immediate directory reject all untrusted write access. Higher ancestors must have trusted ownership, no reparse points, and no untrusted delete/rename, delete-child, permission-change, or ownership-takeover rights. Ordinary child creation and metadata writes on ancestors such as `C:\ProgramData` are permitted: they do not authorize replacement of the separately protected policy subtree. Do not remove standard `ProgramData` permissions to satisfy the validator. Validation failures report the affected path and a bounded reason; workload command/environment output is not included.
+
+Missing policy uses:
 
 ```json
 {
@@ -159,4 +163,5 @@ Verification on 2026-12-04: the focused regression suite passed 1,044 tests acro
 
 ```powershell
 node node_modules/vitest/vitest.mjs run src/main/sandbox/mxc.windows.test.ts src/main/sandbox/manager.windows.test.ts
+dotnet run --project test/native/mxc-policy/KidChat.ManagedPolicyValidation.Tests.csproj
 ```

@@ -210,3 +210,5 @@ tmp_*.*
 /scripts/terminal_bench/__pycache__/
 /native/**/bin/
 /native/**/obj/
+/test/native/**/bin/
+/test/native/**/obj/

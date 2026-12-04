@@ -41,7 +41,33 @@ function helperOperation(operation: '--probe' | '--read-policy' | '--system-path
     maxBuffer: 1_000_000,
     env: sanitizedWorkEnvironment(process.env),
   })
-  if (result.error || result.status !== 0) throw new Error('Windows MXC helper or protected policy validation failed')
+  if (result.error || result.status !== 0) {
+    if (operation === '--read-policy' && !result.error) {
+      const reasons: Record<string, string> = {
+        unsafe_permissions: 'has unsafe write, delete, or permission-change access',
+        untrusted_owner: 'has an untrusted owner',
+        reparse_point: 'contains a reparse point',
+        unavailable: 'could not be inspected',
+      }
+      let diagnostic: { type?: string; code?: string; reason?: string; path?: string } | undefined
+      try {
+        diagnostic = JSON.parse(result.stdout)
+      } catch {
+        /* The operation failure is reported below. */
+      }
+      if (
+        diagnostic?.type === 'error' &&
+        diagnostic.code === 'ManagedPolicyValidation' &&
+        typeof diagnostic.reason === 'string' &&
+        Object.hasOwn(reasons, diagnostic.reason) &&
+        typeof diagnostic.path === 'string' &&
+        diagnostic.path.length <= 4096 &&
+        !/[\r\n\0]/.test(diagnostic.path)
+      )
+        throw new Error(`Managed Work Mode policy ${reasons[diagnostic.reason]} at ${diagnostic.path}.`)
+    }
+    throw new Error('Windows MXC helper or protected policy validation failed')
+  }
   return JSON.parse(result.stdout)
 }
 

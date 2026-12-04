@@ -1,5 +1,3 @@
-using System.Security.AccessControl;
-using System.Security.Principal;
 using System.Text;
 using System.Text.Json;
 using Microsoft.Mxc.Sdk.V1;
@@ -104,27 +102,12 @@ try
     {
         var policyPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "KID-Chat-Desktop", "policy.json");
         if (!File.Exists(policyPath)) { await Emit(new { version = 1 }); return 0; }
-        // Every ancestor must be non-reparse and writable only by SYSTEM / Administrators / TrustedInstaller.
+        // Keep the policy/file container strict while accepting ordinary ancestor creation/metadata rights.
+        int policyDepth = 0;
         for (var current = new FileInfo(policyPath) as FileSystemInfo; current is not null;
              current = current is FileInfo file ? file.Directory : ((DirectoryInfo)current).Parent)
         {
-            if ((current.Attributes & FileAttributes.ReparsePoint) != 0) throw new IOException("Policy path contains a reparse point");
-            FileSystemSecurity security = current is FileInfo f ? f.GetAccessControl() : ((DirectoryInfo)current).GetAccessControl();
-            var owner = security.GetOwner(typeof(SecurityIdentifier))?.Value ?? throw new IOException("Policy owner is unavailable");
-            bool Trusted(string sid) => sid is "S-1-5-18" or "S-1-5-32-544" or "S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464";
-            if (!Trusted(owner)) throw new IOException("Policy path has an untrusted owner");
-            foreach (FileSystemAccessRule rule in security.GetAccessRules(true, true, typeof(SecurityIdentifier)))
-            {
-                // A directory's CreateFiles right does not allow replacing an existing protected child;
-                // DeleteSubdirectoriesAndFiles, WriteData and ACL ownership changes do.
-                var writes = FileSystemRights.WriteAttributes |
-                    FileSystemRights.WriteExtendedAttributes | FileSystemRights.Delete | FileSystemRights.DeleteSubdirectoriesAndFiles |
-                    FileSystemRights.ChangePermissions | FileSystemRights.TakeOwnership;
-                if (current is FileInfo) writes |= FileSystemRights.WriteData | FileSystemRights.AppendData;
-                if (rule.AccessControlType == AccessControlType.Allow && !Trusted(rule.IdentityReference.Value) &&
-                    (rule.FileSystemRights & writes) != 0 && (rule.PropagationFlags & PropagationFlags.InheritOnly) == 0)
-                    throw new IOException("Policy path is writable by a non-administrator");
-            }
+            ManagedPolicyValidation.ValidateResource(current, protectedResource: policyDepth++ < 2);
         }
         await Console.Out.WriteLineAsync(await File.ReadAllTextAsync(policyPath));
         return 0;
@@ -175,7 +158,10 @@ try
 catch (Exception error)
 {
     // Native diagnostics may contain environment values and command text. Keep errors structural.
-    await Emit(new { type = "error", launched, code = error is MxcException mxc ? mxc.Code.ToString() : error.GetType().Name });
+    if (error is ManagedPolicyValidationException policyError)
+        await Emit(new { type = "error", launched, code = "ManagedPolicyValidation", reason = policyError.Reason, path = policyError.ResourcePath });
+    else
+        await Emit(new { type = "error", launched, code = error is MxcException mxc ? mxc.Code.ToString() : error.GetType().Name });
     return 1;
 }
 
