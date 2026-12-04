@@ -15,6 +15,27 @@ const settings = vi.hoisted(() => ({
 }))
 const approvalMode = vi.hoisted(() => ({ value: 'smart' as 'smart' | 'always_ask' | 'full_access' }))
 const projectState = vi.hoisted(() => ({ folderId: undefined as string | undefined, folders: [] as { id: string }[] }))
+vi.mock('@/packages/approval-response-runtime', async () => {
+  const { ApprovalResponseTimers } = await import('@/packages/approval-response-timers')
+  const { currentGenerationService } = await import('@/adapters/CurrentGenerationService')
+  return {
+    approvalResponseTimers: new ApprovalResponseTimers(
+      async (sessionId, interaction, policy) => {
+        if (policy.approveOnTimeout)
+          await currentGenerationService.continuePausedToolCall(
+            sessionId,
+            interaction.messageId,
+            interaction.toolCallId
+          )
+        else
+          await currentGenerationService.stopPausedToolCall(sessionId, interaction.messageId, interaction.toolCallId, {
+            denyReason: 'timeout',
+          })
+      },
+      () => {}
+    ),
+  }
+})
 vi.mock('@/packages/approval-project', () => ({
   getApprovalProjectId: (session: { folderId?: string } | undefined, folders: { id: string }[]) =>
     session?.folderId && folders.some((folder) => folder.id === session.folderId) ? session.folderId : undefined,
@@ -97,6 +118,7 @@ vi.mock('@/stores/toastActions', () => ({ add: vi.fn() }))
 import { APPROVAL_RESPONSE_TIMEOUT_MS, DELETE_APPROVAL_RESPONSE_TIMEOUT_MS } from '@chatbox/core/message-approval'
 import { currentGenerationService } from '@/adapters/CurrentGenerationService'
 import { resolveApprovalProjectId } from '@/packages/approval-project'
+import { approvalResponseTimers } from '@/packages/approval-response-runtime'
 import { hasImagePointsConsent, refreshImageLicense, withImagePointsApproval } from '@/packages/image-points-billing'
 import { rememberToolApproval } from '@/packages/remembered-approvals'
 import { getChatboxAIModelList } from '@/packages/remote'
@@ -266,6 +288,7 @@ describe('PendingActionBar', () => {
   })
 
   beforeEach(() => {
+    approvalResponseTimers.dispose()
     vi.clearAllMocks()
     settings.smartApprovalPolicy = { autoResponseTimer: true, timeoutSeconds: 180, approveOnTimeout: false }
     approvalMode.value = 'smart'
@@ -287,9 +310,10 @@ describe('PendingActionBar', () => {
     vi.useFakeTimers({ toFake: ['Date'] })
   })
   afterEach(() => {
+    cleanup()
+    approvalResponseTimers.dispose()
     vi.restoreAllMocks()
     vi.useRealTimers()
-    cleanup()
   })
 
   it('tints the payload block inside the glass action bar', () => {
@@ -1053,6 +1077,34 @@ describe('PendingActionBar', () => {
       settings.smartApprovalPolicy.autoResponseTimer = true
       view.rerender(<PendingActionBar session={session} />)
       elapse(1999)
+      expect(currentGenerationService.stopPausedToolCall).not.toHaveBeenCalled()
+      elapse(1)
+      expect(currentGenerationService.stopPausedToolCall).toHaveBeenCalledOnce()
+    })
+
+    it('continues the timer and responds after leaving the chat', async () => {
+      settings.smartApprovalPolicy.timeoutSeconds = 2
+      const view = renderBar(makeSession([commandApproval]))
+      elapse(1000)
+      view.unmount()
+      elapse(1000)
+      expect(currentGenerationService.stopPausedToolCall).toHaveBeenCalledWith(
+        'session-1',
+        'msg-1',
+        commandApproval.toolCallId,
+        { denyReason: 'timeout' }
+      )
+    })
+
+    it('keeps its remaining time after switching away and returning', () => {
+      settings.smartApprovalPolicy.timeoutSeconds = 2
+      const session = makeSession([commandApproval])
+      const view = renderBar(session)
+      elapse(500)
+      view.unmount()
+      elapse(500)
+      renderBar(session)
+      elapse(999)
       expect(currentGenerationService.stopPausedToolCall).not.toHaveBeenCalled()
       elapse(1)
       expect(currentGenerationService.stopPausedToolCall).toHaveBeenCalledOnce()

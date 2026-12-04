@@ -1,4 +1,4 @@
-import { resolveSmartApprovalPolicy } from '@chatbox/core/domain/settings'
+import { resolveSmartApprovalPolicy, type SmartApprovalPolicy } from '@chatbox/core/domain/settings'
 import {
   type ApprovalDenyReason,
   type ApprovalPauseReason,
@@ -32,6 +32,8 @@ import { useIsSmallScreen } from '@/hooks/useScreenChange'
 import { GLASS_TINT_CLASS } from '@/lib/glass-surface'
 import { getLogger } from '@/lib/utils'
 import { getApprovalProjectId, resolveApprovalProjectId } from '@/packages/approval-project'
+import { approvalResponseTimers } from '@/packages/approval-response-runtime'
+import { approvalInteractionKey as getInteractionKey } from '@/packages/approval-response-timers'
 import {
   formatComputePointsRemainingRatio,
   getComputePointsRemainingRatio,
@@ -50,7 +52,7 @@ import { rememberToolApproval } from '@/packages/remembered-approvals'
 import { buildChatboxUrl, getChatboxAIModelList } from '@/packages/remote'
 import { pulsePendingActionBar, revealPausedStep, usePendingActionBarPulseToken } from '@/stores/approvalAttentionStore'
 import { useSessionSettings } from '@/stores/session/session-settings'
-import { settingsStore, useSettingsStore } from '@/stores/settingsStore'
+import { useSettingsStore } from '@/stores/settingsStore'
 import * as toastActions from '@/stores/toastActions'
 import { FileEditPreview } from './FileEditPreview'
 import {
@@ -94,21 +96,6 @@ function isPersistentAction(action: PendingAction): boolean {
 
 function isResolveAction(action: PendingAction): boolean {
   return action === 'approve' || isPersistentAction(action) || action === 'continue'
-}
-
-function getInteractionKey(interaction: PendingPauseInteraction): string {
-  const pauseType = interaction.kind === 'approval' ? interaction.pauseReason.type : interaction.kind
-  const details =
-    interaction.kind === 'approval' && interaction.pauseReason.type === 'app_action_approval'
-      ? interaction.pauseReason.details
-      : undefined
-  // A refreshed deletion preview is a new decision even when the original call ID is reused.
-  return JSON.stringify([
-    interaction.messageId,
-    interaction.toolCallId,
-    pauseType,
-    ...(details?.type === 'file_deletion' ? [details.approvalToken] : []),
-  ])
 }
 
 function getImageGenerationDetails(pauseReason: ApprovalPauseReason): ImageGenerationApprovalDetails | undefined {
@@ -424,54 +411,26 @@ const PendingProgress: FC<{ current: number; total: number }> = ({ current, tota
 
 type ApprovalCountdown = { remainingMs: number; paused: boolean; approveOnTimeout: boolean }
 
-/**
- * Time left before an unanswered approval receives its automatic response. Counts only while `running`
- * and restarts at the full timeout whenever `key` (the displayed decision) changes.
- */
+/** Subscribe to the app-owned clock; leaving the chat releases only its visible reading hold. */
 function useApprovalCountdown(
-  key: string | undefined,
-  running: boolean,
-  timeoutMs: number,
-  onExpire: () => void
+  sessionId: string,
+  interaction: PendingPauseInteraction | undefined,
+  paused: boolean,
+  policy: SmartApprovalPolicy
 ): number {
-  const [state, setState] = useState({ key, timeoutMs, remainingMs: timeoutMs })
-  const remainingMs = state.key === key && state.timeoutMs === timeoutMs ? state.remainingMs : timeoutMs
+  const [, update] = useState(0)
+  const key = interaction ? getInteractionKey(interaction) : ''
+  useEffect(() => approvalResponseTimers.subscribe(() => update((value) => value + 1)), [])
   useEffect(() => {
-    setState({ key, timeoutMs, remainingMs: timeoutMs })
-  }, [key, timeoutMs])
-
+    approvalResponseTimers.setPolicy(policy)
+  }, [policy])
   useEffect(() => {
-    if (!running) return
-    let last = Date.now()
-    const timer = window.setInterval(() => {
-      const now = Date.now()
-      const elapsed = now - last
-      last = now
-      setState((prev) => ({
-        key,
-        timeoutMs,
-        remainingMs: Math.max(
-          0,
-          (prev.key === key && prev.timeoutMs === timeoutMs ? prev.remainingMs : timeoutMs) - elapsed
-        ),
-      }))
-    }, APPROVAL_COUNTDOWN_TICK_MS)
-    return () => window.clearInterval(timer)
-  }, [key, running, timeoutMs])
-
-  const onExpireRef = useRef(onExpire)
-  onExpireRef.current = onExpire
-  const expiredKeyRef = useRef<string | undefined>(undefined)
+    approvalResponseTimers.updateSession(sessionId, interaction)
+  }, [sessionId, interaction])
   useEffect(() => {
-    expiredKeyRef.current = undefined
-  }, [key])
-  useEffect(() => {
-    if (!running || remainingMs > 0 || expiredKeyRef.current === key) return
-    expiredKeyRef.current = key
-    onExpireRef.current()
-  }, [key, running, remainingMs])
-
-  return remainingMs
+    if (paused) return approvalResponseTimers.hold(sessionId, key)
+  }, [sessionId, key, paused])
+  return approvalResponseTimers.remaining(sessionId, key)
 }
 
 /** Paused while the user reads the explanation; seconds appear only near the end. */
@@ -728,21 +687,16 @@ const PendingActionBarContent: FC<PendingActionContentProps> = ({ sessionId, mes
   // Reading the full explanation pauses the approval countdown.
   const [expandedExplanationKey, setExpandedExplanationKey] = useState<string | null>(null)
   const isExplanationExpanded = currentKey !== undefined && expandedExplanationKey === currentKey
-  const isActing = acting?.interactionKey === currentKey
+  const isAutoResponding = approvalResponseTimers.isResponding(sessionId, currentKey ?? '')
+  if (isAutoResponding) lastActionRef.current = approvalPolicy.approveOnTimeout ? 'approve' : 'deny'
+  const isActing = acting?.interactionKey === currentKey || isAutoResponding
   const hasCountdown = current?.kind === 'approval' && approvalPolicy.autoResponseTimer
   const approvalTimeoutMs = approvalPolicy.timeoutSeconds * 1000
-  const countdownKey = JSON.stringify([currentKey, approvalPolicy])
   const countdownRemainingMs = useApprovalCountdown(
-    countdownKey,
-    hasCountdown && !isExplanationExpanded && !isActing && !imageQuotaUnavailable,
-    approvalTimeoutMs,
-    () => {
-      const latestPolicy = resolveSmartApprovalPolicy(settingsStore.getState().smartApprovalPolicy)
-      if (JSON.stringify(latestPolicy) !== JSON.stringify(approvalPolicy)) return
-      if (current?.kind === 'approval' && approvalPolicy.autoResponseTimer) {
-        runAction(current, approvalPolicy.approveOnTimeout ? 'approve' : 'deny', 'timeout')
-      }
-    }
+    sessionId,
+    current,
+    isExplanationExpanded || Boolean(acting) || Boolean(imageQuotaUnavailable),
+    approvalPolicy
   )
 
   if (!current) return null
@@ -752,7 +706,7 @@ const PendingActionBarContent: FC<PendingActionContentProps> = ({ sessionId, mes
     action: PendingAction,
     denyReason: ApprovalDenyReason = 'user'
   ) {
-    if (acting) return
+    if (acting || isAutoResponding) return
     if (isPersistentAction(action) && !canRememberApproval) return
     if (isResolveAction(action) && imageQuotaUnavailable) return
     if (Date.now() < (armingRef.current?.until ?? 0)) return
@@ -950,7 +904,7 @@ const PendingActionBarContent: FC<PendingActionContentProps> = ({ sessionId, mes
             {workdir}
           </Text>
         )}
-        <Group gap={6} wrap="wrap">
+        <Group gap={6} wrap="wrap" justify="flex-end" className="ml-auto">
           <Button
             data-testid={TestId.toolCall.deny}
             variant="default"

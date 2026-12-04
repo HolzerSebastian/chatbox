@@ -82,7 +82,19 @@ describe('approval policy settings', () => {
     state.smartApprovalPolicy.autoResponseTimer = false
     show()
     expect((screen.getByLabelText('Timeout for Auto-Response') as HTMLInputElement).disabled).toBe(true)
+    expect(
+      screen.getByText('Timeout for Auto-Response').closest('[data-setting-id]')?.getAttribute('aria-disabled')
+    ).toBe('true')
     expect((screen.getByRole('switch', { name: 'Approve on Timeout' }) as HTMLInputElement).disabled).toBe(true)
+  })
+  it('renders two sibling bubbles and keeps the timer description concise', () => {
+    show()
+    const revokeBubble = screen.getByText('All persistent approvals').closest('.settings-section-body')
+    const smartBubble = screen.getByText('Smart Approval Policy').closest('.settings-section-body')
+    expect(revokeBubble).not.toBe(smartBubble)
+    expect(revokeBubble?.parentElement?.parentElement).toBe(smartBubble?.parentElement?.parentElement)
+    expect(revokeBubble?.contains(smartBubble)).toBe(false)
+    expect(screen.queryByText(/Waiting for approval consumes/)).toBeNull()
   })
   it('starts with 30 days and uses the edited age', async () => {
     show()

@@ -6,6 +6,7 @@ import { getDefaultStore } from 'jotai'
 import localforage from 'localforage'
 import i18n from '@/i18n'
 import { getLogger } from '@/lib/utils'
+import { initApprovalResponseTimers } from '@/packages/approval-response-runtime'
 import { sessionStartupRecovery } from '@/packages/session-startup-recovery'
 import platform from '@/platform'
 import { router } from '@/router'
@@ -34,6 +35,7 @@ const log = getLogger('index')
 
 let sessionMigrationTrickle: SessionMigrationTrickleHandle | null = null
 let stopStartupStorageCleanup: (() => void) | null = null
+let stopApprovalResponseTimers: (() => void) | null = null
 
 /** Foreground row reads, commands and generation take priority over background migration. */
 function isSessionWorkInFlight(): boolean {
@@ -133,6 +135,7 @@ export async function bootstrapRenderer(application: RendererApplication): Promi
     initSessionAttachmentRagMaintenance({ sessionMigrationDone: sessionMigrationTrickle.done })
   }
   initSessionPresentationBindings()
+  stopApprovalResponseTimers ??= initApprovalResponseTimers() ?? null
 
   return settings
 }
@@ -143,6 +146,8 @@ if (import.meta.hot) {
     sessionMigrationTrickle = null
     stopStartupStorageCleanup?.()
     stopStartupStorageCleanup = null
+    stopApprovalResponseTimers?.()
+    stopApprovalResponseTimers = null
   })
 }
 

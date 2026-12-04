@@ -57,117 +57,122 @@ export function ApprovalPolicySection() {
   }
 
   return (
-    <SettingsSection
-      title={t('Approval Policy')}
-      footer={
-        <Text size="xs" c="chatbox-tertiary">
-          {t('Persistent approvals: {{count}}', { count })}
-        </Text>
-      }
-    >
-      {/* biome-ignore lint/nursery/useUniqueElementIds: Setting ids are stable settings-search anchors, not DOM ids. */}
-      <SettingRow
-        id="revoke-all-approvals"
-        label={t('All persistent approvals')}
-        description={t('Forget every decision saved with Allow Always, including chat and project approvals.')}
-        controlLayout="block"
-        control={
-          <Button
-            variant="default"
-            styles={{ root: { maxWidth: '100%', height: 'auto', minHeight: 36 }, label: { whiteSpace: 'normal' } }}
-            disabled={pending !== null || count === 0}
-            loading={pending === 'all'}
-            onClick={() => void revoke('all')}
-          >
-            {t('Revoke All Persistent Approvals')}
-          </Button>
-        }
-      />
-      {/* biome-ignore lint/nursery/useUniqueElementIds: Setting ids are stable settings-search anchors, not DOM ids. */}
-      <SettingRow
-        id="revoke-older-approvals"
-        label={t('Older approvals')}
-        description={t(
-          'Forget approvals granted at least the specified number of days ago. Approvals without a recorded date are included.'
-        )}
-        controlLayout="block"
-        control={
-          <Group gap="sm" wrap="wrap" align="flex-end">
-            <NumberInput
-              label={t('Days')}
-              aria-label={t('Days') || undefined}
-              value={days}
-              onChange={setDays}
-              min={1}
-              max={MAX_APPROVAL_DAYS}
-              allowDecimal={false}
-              allowNegative={false}
-              disabled={pending !== null}
-              w={110}
-            />
-            <Button
-              variant="default"
-              styles={{ root: { maxWidth: '100%', height: 'auto', minHeight: 36 }, label: { whiteSpace: 'normal' } }}
-              disabled={pending !== null || !validDays || count === 0}
-              loading={pending === 'older'}
-              onClick={() => void revoke('older')}
-            >
-              {t('Revoke Approvals Older Than {{days}} Days', { days: validDays ? days : 'N' })}
-            </Button>
-          </Group>
-        }
-      />
-      <div className="m-3 overflow-hidden rounded-lg bg-chatbox-background-secondary">
-        <Text size="sm" fw={500} px="md" pt="md">
-          {t('Smart Approval Policy')}
-        </Text>
-        {/* biome-ignore lint/nursery/useUniqueElementIds: Setting ids are stable settings-search anchors, not DOM ids. */}
-        <SettingSwitchRow
-          id="approval-auto-response-timer"
-          label={t('Approval Auto-Response Timer')}
-          description={t(
-            'When disabled, requests wait for your answer indefinitely. Waiting for approval consumes no model tokens.'
-          )}
-          checked={policy.autoResponseTimer}
-          onChange={(autoResponseTimer) => updatePolicy({ autoResponseTimer })}
-        />
-        {/* biome-ignore lint/nursery/useUniqueElementIds: Setting ids are stable settings-search anchors, not DOM ids. */}
-        <SettingRow
-          id="approval-response-timeout"
-          label={t('Timeout for Auto-Response')}
-          description={t(
-            'Seconds before an unanswered approval receives the automatic response. Applies to all approval requests, including deletion.'
-          )}
-          control={
-            <NumberInput
-              aria-label={t('Timeout for Auto-Response') || undefined}
-              value={seconds}
-              onChange={setSeconds}
-              onBlur={commitSeconds}
-              onKeyDown={(event) => {
-                if (event.key === 'Enter') event.currentTarget.blur()
-              }}
-              min={1}
-              max={MAX_APPROVAL_TIMEOUT_SECONDS}
-              allowDecimal={false}
-              allowNegative={false}
-              disabled={!policy.autoResponseTimer}
-              suffix={` ${t('seconds')}`}
-              w={150}
-            />
+    <SettingsSection bare title={t('Approval Policy')}>
+      <div className="flex flex-col gap-3">
+        <SettingsSection
+          footer={
+            <Text size="xs" c="chatbox-tertiary">
+              {t('Persistent approvals: {{count}}', { count })}
+            </Text>
           }
-        />
-        {/* biome-ignore lint/nursery/useUniqueElementIds: Setting ids are stable settings-search anchors, not DOM ids. */}
-        <SettingSwitchRow
-          id="approve-on-timeout"
-          label={t('Approve on Timeout')}
-          description={t(
-            'Automatically choose Allow Once when the timer expires, including for deletion. Otherwise, choose Deny. No persistent approval is saved.'
-          )}
-          checked={policy.approveOnTimeout}
-          disabled={!policy.autoResponseTimer}
-          onChange={(approveOnTimeout) => updatePolicy({ approveOnTimeout })}
-        />
+        >
+          {/* biome-ignore lint/nursery/useUniqueElementIds: Setting ids are stable settings-search anchors, not DOM ids. */}
+          <SettingRow
+            id="revoke-all-approvals"
+            label={t('All persistent approvals')}
+            description={t('Forget every decision saved with Allow Always, including chat and project approvals.')}
+            controlLayout="block"
+            control={
+              <Button
+                variant="default"
+                styles={{ root: { maxWidth: '100%', height: 'auto', minHeight: 36 }, label: { whiteSpace: 'normal' } }}
+                disabled={pending !== null || count === 0}
+                loading={pending === 'all'}
+                onClick={() => void revoke('all')}
+              >
+                {t('Revoke All Persistent Approvals')}
+              </Button>
+            }
+          />
+          {/* biome-ignore lint/nursery/useUniqueElementIds: Setting ids are stable settings-search anchors, not DOM ids. */}
+          <SettingRow
+            id="revoke-older-approvals"
+            label={t('Older approvals')}
+            description={t(
+              'Forget approvals granted at least the specified number of days ago. Approvals without a recorded date are included.'
+            )}
+            controlLayout="block"
+            control={
+              <Group gap="sm" wrap="wrap" align="flex-end">
+                <NumberInput
+                  label={t('Days')}
+                  aria-label={t('Days') || undefined}
+                  value={days}
+                  onChange={setDays}
+                  min={1}
+                  max={MAX_APPROVAL_DAYS}
+                  allowDecimal={false}
+                  allowNegative={false}
+                  disabled={pending !== null}
+                  w={110}
+                />
+                <Button
+                  variant="default"
+                  styles={{
+                    root: { maxWidth: '100%', height: 'auto', minHeight: 36 },
+                    label: { whiteSpace: 'normal' },
+                  }}
+                  disabled={pending !== null || !validDays || count === 0}
+                  loading={pending === 'older'}
+                  onClick={() => void revoke('older')}
+                >
+                  {t('Revoke Approvals Older Than {{days}} Days', { days: validDays ? days : 'N' })}
+                </Button>
+              </Group>
+            }
+          />
+        </SettingsSection>
+        <SettingsSection>
+          <Text size="sm" fw={500} px="md" pt="md">
+            {t('Smart Approval Policy')}
+          </Text>
+          {/* biome-ignore lint/nursery/useUniqueElementIds: Setting ids are stable settings-search anchors, not DOM ids. */}
+          <SettingSwitchRow
+            id="approval-auto-response-timer"
+            label={t('Approval Auto-Response Timer')}
+            description={t('When disabled, requests wait for your answer indefinitely.')}
+            checked={policy.autoResponseTimer}
+            onChange={(autoResponseTimer) => updatePolicy({ autoResponseTimer })}
+          />
+          {/* biome-ignore lint/nursery/useUniqueElementIds: Setting ids are stable settings-search anchors, not DOM ids. */}
+          <SettingRow
+            id="approval-response-timeout"
+            disabled={!policy.autoResponseTimer}
+            label={t('Timeout for Auto-Response')}
+            description={t(
+              'Seconds before an unanswered approval receives the automatic response. Applies to all approval requests, including deletion.'
+            )}
+            control={
+              <NumberInput
+                aria-label={t('Timeout for Auto-Response') || undefined}
+                value={seconds}
+                onChange={setSeconds}
+                onBlur={commitSeconds}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter') event.currentTarget.blur()
+                }}
+                min={1}
+                max={MAX_APPROVAL_TIMEOUT_SECONDS}
+                allowDecimal={false}
+                allowNegative={false}
+                disabled={!policy.autoResponseTimer}
+                suffix={` ${t('seconds')}`}
+                w={150}
+              />
+            }
+          />
+          {/* biome-ignore lint/nursery/useUniqueElementIds: Setting ids are stable settings-search anchors, not DOM ids. */}
+          <SettingSwitchRow
+            id="approve-on-timeout"
+            label={t('Approve on Timeout')}
+            description={t(
+              'Automatically choose Allow Once when the timer expires, including for deletion. Otherwise, choose Deny. No persistent approval is saved.'
+            )}
+            checked={policy.approveOnTimeout}
+            disabled={!policy.autoResponseTimer}
+            onChange={(approveOnTimeout) => updatePolicy({ approveOnTimeout })}
+          />
+        </SettingsSection>
       </div>
     </SettingsSection>
   )

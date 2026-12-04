@@ -2121,7 +2121,7 @@
   "Timeout for Auto-Response": "Zeitlimit für automatische Antwort",
   "Approve on Timeout": "Bei Ablauf genehmigen",
   "Approval Policy settings": "Genehmigungsrichtlinie einstellen",
-  "When disabled, requests wait for your answer indefinitely. Waiting for approval consumes no model tokens.": "Wenn deaktiviert, warten Anfragen unbegrenzt auf Ihre Antwort. Während des Wartens auf die Genehmigung werden keine Modell-Tokens verbraucht.",
+  "When disabled, requests wait for your answer indefinitely.": "Wenn deaktiviert, warten Anfragen unbegrenzt auf Ihre Antwort.",
   "Seconds before an unanswered approval receives the automatic response. Applies to all approval requests, including deletion.": "Sekunden bis zur automatischen Antwort auf eine unbeantwortete Genehmigungsanfrage. Gilt für alle Anfragen, einschließlich Löschungen.",
   "Automatically choose Allow Once when the timer expires, including for deletion. Otherwise, choose Deny. No persistent approval is saved.": "Bei Ablauf automatisch einmalig erlauben, auch bei Löschungen. Andernfalls ablehnen. Es wird keine dauerhafte Genehmigung gespeichert.",
   "Auto-allow once in {{count}}s": "Automatisch einmalig erlauben in {{count}} s"
