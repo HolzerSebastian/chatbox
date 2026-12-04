@@ -1,5 +1,7 @@
 # Remembered Work Mode approvals
 
+> Current sandbox, capability, host-escalation and deployment policy: [Desktop Work Mode security](./work-mode-security.md). The legacy exact-command descriptions below do not authorize host execution; validated file capabilities now exclude ordinary content payloads.
+
 Smart Approval offers **Deny**, **Allow Once** and **Allow Always** for rememberable tools. Only Allow Always creates a persistent grant. Always Ask ignores remembered grants; Full Access keeps its existing behavior except for tools requiring individual approval.
 
 Grants live in `settings.approvalRules` in the app's existing local configuration storage. Version 2 stores one SHA-256 key and a Unix timestamp in milliseconds per grant, deduplicates identical grants and supports indexed lookup. Reusing a grant does not refresh its creation date. Version 1 grants are imported as undated (timestamp zero) without losing their permissions. Commands, file contents and scope paths are not duplicated in the grant store.

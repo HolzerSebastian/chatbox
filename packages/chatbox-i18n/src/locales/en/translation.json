@@ -2124,5 +2124,11 @@
   "When disabled, requests wait for your answer indefinitely.": "When disabled, requests wait for your answer indefinitely.",
   "Seconds before an unanswered approval receives the automatic response. Applies to all approval requests, including deletion.": "Seconds before an unanswered approval receives the automatic response. Applies to all approval requests, including deletion.",
   "Automatically choose Allow Once when the timer expires, including for deletion. Otherwise, choose Deny. No persistent approval is saved.": "Automatically choose Allow Once when the timer expires, including for deletion. Otherwise, choose Deny. No persistent approval is saved.",
-  "Auto-allow once in {{count}}s": "Auto-allow once in {{count}}s"
+  "Auto-allow once in {{count}}s": "Auto-allow once in {{count}}s",
+  "Host execution runs with your account permissions outside sandbox protections. This approval applies once to this exact command and working directory.": "Host execution runs with your account permissions outside sandbox protections. This approval applies once to this exact command and working directory.",
+  "Automatically choose Allow Once when the timer expires, including for deletion. Host execution and external transfers always require manual approval. No persistent approval is saved.": "Automatically choose Allow Once when the timer expires, including for deletion. Host execution and external transfers always require manual approval. No persistent approval is saved.",
+  "Revoke": "Revoke",
+  "All chats": "All chats",
+  "This project": "This project",
+  "This chat": "This chat"
 }

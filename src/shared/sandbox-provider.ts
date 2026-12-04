@@ -8,6 +8,7 @@ export const DEFAULT_EXEC_TIMEOUT = 120_000
 export const SANDBOX_EXEC_ERROR_CODES = {
   BASH_NOT_AVAILABLE: 'BASH_NOT_AVAILABLE',
   POWERSHELL_NOT_AVAILABLE: 'POWERSHELL_NOT_AVAILABLE',
+  SANDBOX_UNAVAILABLE: 'SANDBOX_UNAVAILABLE',
 } as const
 
 export type SandboxExecErrorCode = (typeof SANDBOX_EXEC_ERROR_CODES)[keyof typeof SANDBOX_EXEC_ERROR_CODES]
@@ -20,6 +21,8 @@ export interface SandboxExecResult {
   errorCode?: SandboxExecErrorCode
   /** Complete output streamed to disk when the inline preview is truncated. */
   outputFile?: string
+  /** Only a confirmed pre-launch failure can be retried without risking duplicate side effects. */
+  launchFailed?: boolean
 }
 
 export interface SandboxRunCommandResult extends SandboxExecResult {
@@ -154,6 +157,9 @@ export interface SandboxProvider {
     language: SandboxExecLanguage
     timeout?: number
     toolCallId?: string
+    fileAccessToken?: string
+    maxOutputBytes?: number
+    approvalSource?: import('./types/user-exec').UserExecApprovalSource
   }): Promise<SandboxExecResult>
 
   /** Execute one platform shell command under the configured local sandbox. */
@@ -163,6 +169,8 @@ export interface SandboxProvider {
     workdir?: string
     timeout?: number
     toolCallId: string
+    fileAccessTokens?: string[]
+    approvalSource?: import('./types/user-exec').UserExecApprovalSource
   }): Promise<SandboxRunCommandResult>
 
   /** Search file contents inside the sandbox with the shared bounded search engine. */

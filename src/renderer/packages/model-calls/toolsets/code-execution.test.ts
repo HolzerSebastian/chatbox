@@ -1,4 +1,8 @@
 // @ts-nocheck — test file with heavily mocked types
+vi.mock('./file-access', () => ({
+  ensureFileAccess: async (_ctx: unknown, path: string) => ({ path }),
+  withFileAccess: (ctx: unknown) => ctx,
+}))
 
 import { sandboxAttachmentParsedRelPath, sandboxAttachmentRelPath } from '@shared/sandbox/attachment-path'
 import { SANDBOX_EXEC_ERROR_CODES } from '@shared/sandbox-provider'
@@ -396,7 +400,7 @@ describe('buildCodeExecutionTools', () => {
       expect(output.value).toContain('Reducing limit cannot recover')
       expect(output.value).toContain('bounded character chunks')
       expect(output.value).not.toContain('Use offset=3 to continue')
-      if (source === 'host') expect(fsReadMock).toHaveBeenCalledWith({ filePath, offset: 2, limit: 1 })
+      if (source === 'host') expect(mockProvider.readFileOut).toHaveBeenCalledWith(filePath, { offset: 2, limit: 1 })
     }
   )
 

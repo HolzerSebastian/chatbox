@@ -1,0 +1,56 @@
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+
+const { readPolicy } = vi.hoisted(() => ({ readPolicy: vi.fn() }))
+vi.mock('./sandbox/mxc', () => ({ readWindowsManagedWorkPolicy: readPolicy }))
+vi.mock('./work-mode-policy', () => ({ readUnixManagedWorkPolicy: readPolicy }))
+
+import { DEFAULT_MANAGED_WORK_POLICY } from '../shared/work-mode-policy'
+import { HostExecutionApprovals } from './host-execution-approval'
+
+let cwd: string
+beforeEach(() => {
+  cwd = mkdtempSync(path.join(tmpdir(), 'kid-chat-host-test-'))
+  readPolicy.mockReturnValue({
+    ...DEFAULT_MANAGED_WORK_POLICY,
+    networkMode: 'unrestricted',
+    allowHostExecution: true,
+    allowUnrestrictedHostExecution: true,
+  })
+})
+afterEach(() => {
+  rmSync(cwd, { recursive: true, force: true })
+})
+describe('main-process host authorization', () => {
+  test('rejects interpreter mismatches and invalid timeouts before issuing a host token', () => {
+    const approvals = new HostExecutionApprovals()
+    const params = { command: 'echo ok', cwd, sessionId: 'chat', toolCallId: 'call' }
+    const shell = process.platform === 'win32' ? 'bash' : 'powershell'
+    expect(() => approvals.issue(1, { ...params, shell })).toThrow('shell')
+    for (const timeout of [0, -1, Number.NaN, Number.POSITIVE_INFINITY])
+      expect(() => approvals.issue(1, { ...params, timeout })).toThrow('timeout')
+  })
+  test('binds the owner, invocation, command, cwd and context and consumes only once', () => {
+    const approvals = new HostExecutionApprovals()
+    const params = { command: 'echo ok', cwd, sessionId: 'chat', toolCallId: 'call' }
+    const token = approvals.issue(1, params)
+    approvals.consume(1, { ...params, hostApprovalToken: token })
+    expect(() => approvals.consume(1, { ...params, hostApprovalToken: token })).toThrow('fresh Allow Once')
+    const changed = approvals.issue(1, params)
+    expect(() => approvals.consume(2, { ...params, hostApprovalToken: changed })).toThrow('fresh Allow Once')
+    const another = approvals.issue(1, params)
+    expect(() => approvals.consume(1, { ...params, command: 'echo changed', hostApprovalToken: another })).toThrow(
+      'fresh Allow Once'
+    )
+  })
+  test('administrative changes invalidate a pending approval and audit strings cannot authorize execution', () => {
+    const approvals = new HostExecutionApprovals()
+    const params = { command: 'echo ok', cwd, sessionId: 'chat', toolCallId: 'call' }
+    expect(() => approvals.consume(1, { ...params, approvalSource: 'user' })).toThrow('fresh Allow Once')
+    const token = approvals.issue(1, params)
+    readPolicy.mockReturnValue(DEFAULT_MANAGED_WORK_POLICY)
+    expect(() => approvals.consume(1, { ...params, hostApprovalToken: token })).toThrow('managed policy')
+  })
+})

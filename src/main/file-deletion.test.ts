@@ -118,6 +118,26 @@ describe('approved native file deletion', () => {
     expect(await readFile(file, 'utf8')).toBe('a')
   })
 
+  it('refuses nonlocal paths before preview and rechecks locality after approval', async () => {
+    const file = path.join(dir, 'local.txt')
+    await writeFile(file, 'keep')
+    let local = false
+    service = new FileDeletionService({
+      validatePath: () => {
+        if (!local) throw new Error('Network filesystem access is unavailable')
+      },
+    })
+    expect(await service.prepare(1, request([file]))).toMatchObject({
+      success: false,
+      error: expect.stringContaining('Network filesystem'),
+    })
+    local = true
+    const { approved } = await prepare([file])
+    local = false
+    expect(await service.delete(1, approved)).toMatchObject({ success: false, errorCode: 'STALE_APPROVAL' })
+    expect(await readFile(file, 'utf8')).toBe('keep')
+  })
+
   it('preserves the preview fingerprint across days and restarts, but detects target changes', async () => {
     const file = path.join(dir, 'a.txt')
     await writeFile(file, 'a')

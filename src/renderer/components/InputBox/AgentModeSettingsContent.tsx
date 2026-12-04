@@ -41,7 +41,7 @@ export const CommandApprovalOptions: FC<{
             {t('Always Ask')}
           </Text>
           <Text size="xs" c="chatbox-secondary" className="leading-snug">
-            {t('Ask before every command that needs host access.')}
+            {t('Ask before each sandbox command. Host execution always requires separate approval.')}
           </Text>
         </Stack>
         {mode === 'always_ask' && <IconCheck size={14} className="text-[var(--chatbox-tint-brand)] shrink-0" />}
@@ -67,7 +67,9 @@ export const CommandApprovalOptions: FC<{
             {t('Smart Approval')}
           </Text>
           <Text size="xs" c="chatbox-secondary" className="leading-snug">
-            {t('Automatically approve safe commands and ask when uncertain.')}
+            {t(
+              'Run within authorized workspace permissions and ask for additional access. Scripts can modify or delete writable workspace files.'
+            )}
           </Text>
           <Button
             size="compact-xs"
@@ -106,7 +108,7 @@ export const CommandApprovalOptions: FC<{
           </Text>
           <Text size="xs" c="red" className="leading-snug">
             {t(
-              'Skip approval prompts for commands and file edits, and run without periodic step confirmations. Deletions still require approval.'
+              'Skip eligible sandbox prompts and periodic step confirmations. Outside access, host execution, deletion tools and external transfers still require approval.'
             )}
           </Text>
         </Stack>

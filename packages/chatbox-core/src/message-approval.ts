@@ -31,11 +31,23 @@ export type PendingApprovalToolCall = {
 }
 
 /** Built-in policy is authoritative even for older, edited or imported paused calls. */
-const ONCE_ONLY_TOOLS: ReadonlySet<string> = new Set(['delete_files'])
+const ONCE_ONLY_TOOLS: ReadonlySet<string> = new Set(['delete_files', 'user_exec'])
 
 export function canRememberToolApproval(toolName: string, pauseReason?: MessageToolCallPart['pauseReason']): boolean {
   return (
-    !ONCE_ONLY_TOOLS.has(toolName) && !(isApprovalPauseReason(pauseReason) && pauseReason.approvalPolicy === 'once')
+    !ONCE_ONLY_TOOLS.has(toolName) &&
+    !(pauseReason?.type === 'user_exec_approval' && pauseReason.approvalPolicy !== 'rememberable') &&
+    pauseReason?.type !== 'command_escalation_approval' &&
+    !(isApprovalPauseReason(pauseReason) && pauseReason.approvalPolicy === 'once')
+  )
+}
+
+/** Host execution always requires a deliberate, single-invocation user decision. */
+export function requiresManualApproval(pause: MessageToolCallPart['pauseReason']): boolean {
+  return (
+    pause?.type === 'command_escalation_approval' ||
+    (pause?.type === 'app_action_approval' && pause.action === 'network.fetch') ||
+    (pause?.type === 'user_exec_approval' && pause.approvalPolicy !== 'rememberable')
   )
 }
 

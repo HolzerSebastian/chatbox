@@ -139,7 +139,7 @@ function pausedPart(overrides: Partial<MessageToolCallPart>): MessageToolCallPar
     type: 'tool-call',
     state: 'paused',
     toolCallId: 'tc-1',
-    toolName: 'user_exec',
+    toolName: 'run_command',
     args: {},
     ...overrides,
   } as MessageToolCallPart
@@ -198,7 +198,12 @@ function withForkPosition(session: Session, pivotMessageId: string, position: nu
 
 const commandApproval = pausedPart({
   toolCallId: 'tc-cmd',
-  pauseReason: { type: 'user_exec_approval', command: 'rm -rf build', workdir: '/repo' },
+  pauseReason: {
+    type: 'user_exec_approval',
+    approvalPolicy: 'rememberable',
+    command: 'rm -rf build',
+    workdir: '/repo',
+  },
 })
 
 const fileApproval = pausedPart({
@@ -633,7 +638,7 @@ describe('PendingActionBar', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Allow Always' }))
     expect(rememberToolApproval).toHaveBeenCalledWith(commandApproval, { type: 'global' })
     expect(currentGenerationService.continuePausedToolCall).not.toHaveBeenCalled()
-    await act(async () => finishSave!())
+    await act(async () => finishSave?.())
     expect(currentGenerationService.continuePausedToolCall).toHaveBeenCalledWith('session-1', 'msg-1', 'tc-cmd')
   })
 
@@ -869,7 +874,12 @@ describe('PendingActionBar', () => {
   it('resets progress and transient state when the active thread changes', () => {
     const nextThreadApproval = pausedPart({
       toolCallId: 'tc-next-thread',
-      pauseReason: { type: 'user_exec_approval', command: 'pnpm check', workdir: '/repo' },
+      pauseReason: {
+        type: 'user_exec_approval',
+        approvalPolicy: 'rememberable',
+        command: 'pnpm check',
+        workdir: '/repo',
+      },
     })
     const { container, rerender } = renderBar(
       makeSession([commandApproval, fileApproval], { messageId: 'thread-a-root' })
@@ -900,7 +910,12 @@ describe('PendingActionBar', () => {
       withForkPosition(makeSession(parts, { messageId: pivotMessageId }), pivotMessageId, 0)
     const branchTwoApproval = pausedPart({
       toolCallId: 'tc-fork-two',
-      pauseReason: { type: 'user_exec_approval', command: 'pnpm test', workdir: '/repo' },
+      pauseReason: {
+        type: 'user_exec_approval',
+        approvalPolicy: 'rememberable',
+        command: 'pnpm test',
+        workdir: '/repo',
+      },
     })
     const branchTwoFile = pausedPart({ ...fileApproval, toolCallId: 'tc-fork-two-file' })
     const { rerender } = renderBar(branchOne([commandApproval, fileApproval]))

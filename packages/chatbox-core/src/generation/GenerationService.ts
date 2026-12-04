@@ -25,7 +25,7 @@ import { isAutoCompactionEnabled, type RequestOverheadTokens } from '../applicat
 import type { CompactionServiceResult, GenerationCompactionRequest } from '../application/context/compaction-types'
 import type { GenerationSegmentSplitWriter } from '../application/session/generation-segment-split'
 import type { CompactionBudget } from '../application/token-estimation/math'
-import { type ApprovalDenyReason, type ApprovalPauseReason } from '../message-approval'
+import type { ApprovalDenyReason, ApprovalPauseReason } from '../message-approval'
 import type {
   AnalyticsPort,
   AttachmentContentPort,
@@ -122,6 +122,8 @@ type ExecutableTool = {
       approvalWorkdir?: string
       approvalRetryOf?: string
       approvalFileVersion?: string
+      approvalCapability?: import('@shared/work-mode-policy').FileAccessCapability
+      approvalCapabilities?: import('@shared/work-mode-policy').FileAccessCapability[]
       approvalDetails?: AppActionApprovalDetails
       abortSignal?: AbortSignal
     }
@@ -1597,6 +1599,12 @@ export class GenerationService<TContext> {
           abortSignal: retryRuntime.abortController.signal,
           toolCallId,
           approved: true,
+          ...(part.pauseReason?.type === 'file_mutation_approval' && part.pauseReason.capabilities
+            ? { approvalCapabilities: part.pauseReason.capabilities }
+            : {}),
+          ...(part.pauseReason?.type === 'file_mutation_approval' && part.pauseReason.capability
+            ? { approvalCapability: part.pauseReason.capability }
+            : {}),
           ...(part.pauseReason?.type === 'file_mutation_approval' && part.pauseReason.editPreview
             ? { approvalFileVersion: part.pauseReason.editPreview.version }
             : {}),

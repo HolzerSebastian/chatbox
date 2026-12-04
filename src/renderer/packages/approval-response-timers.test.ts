@@ -6,7 +6,7 @@ const request = (id = 'call-a'): PendingPauseInteraction => ({
   kind: 'approval',
   messageId: 'message',
   toolCallId: id,
-  pauseReason: { type: 'user_exec_approval', command: id },
+  pauseReason: { type: 'user_exec_approval', approvalPolicy: 'rememberable', command: id },
 })
 const policy = { autoResponseTimer: true, timeoutSeconds: 2, approveOnTimeout: false }
 let timers: ApprovalResponseTimers
@@ -24,6 +24,15 @@ afterEach(() => {
 })
 
 describe('app-owned approval clocks', () => {
+  it('never auto-allows host execution, including legacy approvals without a policy field', async () => {
+    timers.setPolicy({ ...policy, approveOnTimeout: true })
+    const pending = request()
+    if (pending.kind !== 'approval') throw new Error('Expected approval')
+    pending.pauseReason = { type: 'user_exec_approval', command: 'host command' }
+    timers.updateSession('chat', pending)
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(respond.mock.calls[0][2].approveOnTimeout).toBe(false)
+  })
   it('expires independent chats without any mounted subscribers', async () => {
     timers.updateSession('chat-a', request())
     await vi.advanceTimersByTimeAsync(500)

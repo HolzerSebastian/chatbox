@@ -467,7 +467,7 @@ When you create a Git commit that includes code changes, append this exact trail
     if (exposesCodeExecution) {
       tools = { ...tools, ...codeExecToolSet.tools }
       const legacyCodeExecution = tools.code_execution
-      if (commandPlatform === 'win32' && commandApprovalMode !== 'full_access' && legacyCodeExecution?.execute) {
+      if (commandApprovalMode === 'always_ask' && legacyCodeExecution?.execute) {
         const executeLegacyCode = legacyCodeExecution.execute
         tools.code_execution = {
           ...legacyCodeExecution,
@@ -478,7 +478,11 @@ When you create a Git commit that includes code changes, append this exact trail
               const language = codeInput.language ?? 'node'
               throw new UserExecApprovalPausedError(
                 toolOptions.toolCallId,
-                `${language} (legacy code_execution):\n${codeInput.code}`
+                `${language} (legacy code_execution):\n${codeInput.code}`,
+                undefined,
+                undefined,
+                undefined,
+                'rememberable'
               )
             }
             return await executeLegacyCode(input, toolOptions)
@@ -524,7 +528,14 @@ When you create a Git commit that includes code changes, append this exact trail
                   cmd,
                   ctx,
                   onStream,
-                  explanationSignal
+                  explanationSignal,
+                  {
+                    shell: commandPlatform === 'win32' ? 'powershell' : 'bash',
+                    workingDirectory: workdir,
+                    executionMode: 'host',
+                    authorizedReadRoots: [],
+                    authorizedWriteRoots: [],
+                  }
                 ),
             }
           : undefined
@@ -533,7 +544,15 @@ When you create a Git commit that includes code changes, append this exact trail
       onUsed: options.onAgentModeActivated,
     })
     tools.run_command = runCommand.tool
+    const { buildWorkNetworkTool } = await import('@/packages/model-calls/toolsets/work-network')
+    const fetchUrl = buildWorkNetworkTool({
+      sessionId: commandExecution.sessionId,
+      provider: commandExecution.provider,
+    })
+    if (fetchUrl) tools.fetch_url = fetchUrl
     instructions += runCommand.description
+    instructions +=
+      '\nSandbox processes are offline. Use fetch_url for explicitly approved HTTP/S requests, then write_file for downloads. Remote services enforce their own authorization.\n'
   }
 
   // Image viewing: agent mode + vision. prepareStepMessages bounds replay for every
@@ -855,35 +874,32 @@ function buildUserExecTool(options: BuildToolsOptions): ToolSet[string] {
         const userContext = recentUserMsgs.join('\n---\n')
 
         const sessionSettings = options.sessionSettings
-        const explanationCtx: ExplanationContext | undefined =
+        const _explanationCtx: ExplanationContext | undefined =
           sessionSettings && sessionId
             ? {
                 userContext,
                 generateExplanation: (cmd, ctx, onStream, signal) =>
-                  generateCommandExplanation(sessionSettings, sessionId, cmd, ctx, onStream, signal),
+                  generateCommandExplanation(sessionSettings, sessionId, cmd, ctx, onStream, signal, {
+                    shell: 'bash',
+                    workingDirectory: userExecWorkingDirectory,
+                    executionMode: 'host',
+                    authorizedReadRoots: [],
+                    authorizedWriteRoots: [],
+                  }),
               }
             : undefined
 
         let approvalSource: UserExecApprovalSource
         if (alreadyApproved && approvalContext.approvalWorkdir === userExecWorkingDirectory) {
           approvalSource = 'user'
-        } else if (agentFullAccess) {
-          approvalSource = 'full_access'
-        } else if (commandApprovalMode === 'always_ask') {
+        } else {
           throw new UserExecApprovalPausedError(
             toolOptions.toolCallId,
             execInput.command,
+            'Host execution runs with your employee account permissions outside all sandbox filesystem and network protections.',
             undefined,
-            undefined,
-            userExecWorkingDirectory
-          )
-        } else {
-          approvalSource = await requestUserExecApproval(
-            toolOptions.toolCallId,
-            execInput.command,
-            explanationCtx,
-            toolOptions.abortSignal,
-            userExecWorkingDirectory
+            userExecWorkingDirectory,
+            'once'
           )
         }
 
@@ -893,6 +909,13 @@ function buildUserExecTool(options: BuildToolsOptions): ToolSet[string] {
           trackAgentModeFullAccessBypass({ tool: 'user_exec' })
         }
         throwIfAborted(toolOptions.abortSignal)
+        if (!sessionId || !userExecWorkingDirectory)
+          throw new Error('Host execution requires a chat and explicit working directory')
+        const hostApprovalToken = await skillsController.approveHostExecution(execInput.command, {
+          cwd: userExecWorkingDirectory,
+          sessionId,
+          toolCallId: toolOptions.toolCallId,
+        })
         hostExecutionStarted = true
         const cancelHostExecution = () => {
           void skillsController.cancelUserExec({ sessionId, toolCallId: toolOptions.toolCallId })
@@ -905,6 +928,7 @@ function buildUserExecTool(options: BuildToolsOptions): ToolSet[string] {
             sessionId,
             toolCallId: toolOptions.toolCallId,
             approvalSource,
+            hostApprovalToken,
           })
         } finally {
           toolOptions.abortSignal?.removeEventListener('abort', cancelHostExecution)

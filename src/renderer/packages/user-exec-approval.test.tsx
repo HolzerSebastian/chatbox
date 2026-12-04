@@ -16,7 +16,7 @@ describe('persistent user approval pauses', () => {
     )
   })
   it('auto-approves read-only commands without pausing', async () => {
-    await expect(requestUserExecApproval('tool-a', 'pwd')).resolves.toBe('whitelist')
+    await expect(requestUserExecApproval('tool-a', 'pwd')).rejects.toMatchObject({ approvalPolicy: 'once' })
   })
 
   it('throws a persistent pause error for privileged commands', async () => {
@@ -58,7 +58,7 @@ describe('persistent user approval pauses', () => {
             safe: true,
           }),
       })
-    ).resolves.toBe('ai')
+    ).rejects.toMatchObject({ approvalPolicy: 'once' })
   })
 
   it('never auto-approves a locally ineligible command', async () => {

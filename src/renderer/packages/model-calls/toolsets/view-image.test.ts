@@ -49,6 +49,27 @@ vi.mock('@/utils/image', () => ({
   saveImage: (category: string, dataUrl: string) => saveImage(category, dataUrl),
 }))
 
+vi.mock('./file-access', () => ({
+  ensureFileAccess: async (_context: unknown, file: string) => ({
+    path: file.startsWith('/') ? file : '/sandbox/root/' + file,
+    token: 'fixture-token',
+  }),
+  withFileAccess: (context: { provider: unknown }) => ({
+    ...context,
+    provider: {
+      exec: async ({ code }: { code: string }) => {
+        const filePath = JSON.parse(code.split('const file=')[1].split(';const fd')[0])
+        const result = filePath.startsWith('/sandbox/root/')
+          ? await sandboxReadFileBytes({ filePath, maxBytes: 20 * 1024 * 1024 })
+          : await fsReadImage({ filePath })
+        if (!result.success) return { exitCode: 1, stdout: '', stderr: result.error }
+        const base64 = Buffer.from(result.bytes!).toString('base64')
+        return { exitCode: 0, stdout: base64, stderr: '' }
+      },
+    },
+  }),
+}))
+
 import { buildViewImageToolSet, withImageFileReading } from './view-image'
 
 // Minimal PNG header with a readable IHDR size.
@@ -96,7 +117,8 @@ beforeEach(() => {
   getStoreBlob.mockReset()
   getImageBase64AndResize.mockClear()
   svgToPngBase64.mockClear()
-  saveImage.mockClear()
+  saveImage.mockReset()
+  saveImage.mockResolvedValue('picture:view-image:session-id:uuid')
   fsReadImage.mockResolvedValue({ success: true, bytes: PNG_BUFFER })
   sandboxReadFileBytes.mockResolvedValue({ success: true, bytes: PNG_BUFFER })
   getStoreBlob.mockResolvedValue(null)
@@ -155,7 +177,8 @@ describe('view_image execute — format handling', () => {
       const result = (await execute(getViewImageTool(), { file_path: '/tmp/notes.txt' })) as Record<string, unknown>
       expect(String(result.error)).toContain('Unsupported')
       expect(getImageBase64AndResize).not.toHaveBeenCalled()
-      expect(atobSpy).not.toHaveBeenCalled()
+      // Scoped binary transport decodes once, before inspecting format headers.
+      expect(atobSpy).toHaveBeenCalledTimes(1)
     } finally {
       atobSpy.mockRestore()
     }
@@ -598,7 +621,7 @@ test.each([true, false])('SDK delivers a bounded batch before trimming history (
       return count
     }, 0)
   expect(prompts).toHaveLength(3)
-  expect(imageCount(prompts[1])).toBe(8)
+  expect(imageCount(prompts[1]), JSON.stringify(prompts[1])).toBe(8)
   expect(JSON.stringify(prompts[1])).toContain('Image not read: at most 8 images can be viewed or captured per step')
   expect(imageCount(prompts[2])).toBe(6)
   expect(JSON.stringify(prompts[2])).toContain('next.png')

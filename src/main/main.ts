@@ -72,6 +72,8 @@ import { getMainRuntimePolicy } from './qa-runtime'
 import { getQaWindowPlacementMode, resolveQaWindowBounds } from './qa-window'
 import { runRipgrepSearch } from './ripgrep-search'
 import { cleanupSandboxResources, registerSandboxHandlers } from './sandbox'
+import { isLocalWindowsPath } from './sandbox/mxc'
+import { protectApplicationPath } from './sandbox/path-safety'
 import { bufferToArrayBuffer } from './sandbox/read-file-base64'
 import { registerSkillsHandlers } from './skills'
 import {
@@ -758,6 +760,7 @@ if (quitForInstallRequested) {
   app
     .whenReady()
     .then(async () => {
+      protectApplicationPath(app.getPath('userData'))
       // Main is a separate JS context from the renderer, so it selects its own Chatbox API origin.
       startChatboxAPIOriginProbing({ fetch: mainFetch })
       await knowledgeBaseInitPromise
@@ -1161,7 +1164,12 @@ ipcMain.handle('fs:write', async (_event, params: { filePath: string; content: s
 })
 
 ipcMain.handle('fs:edit', async (_event, params: FileEditRequest) => editTextFile(params))
-const fileDeletionService = new FileDeletionService()
+const fileDeletionService = new FileDeletionService({
+  validatePath: (value) => {
+    if (process.platform === 'win32' && !isLocalWindowsPath(value))
+      throw new Error('Network filesystem deletion is unavailable through Work Mode.')
+  },
+})
 ipcMain.handle('fs:prepare-deletion', (event, params: FileDeletionRequest) =>
   fileDeletionService.prepare(event.sender.id, params)
 )

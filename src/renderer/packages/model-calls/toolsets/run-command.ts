@@ -3,10 +3,10 @@ import type { CommandApprovalMode, RunCommandShell } from '@shared/types/command
 import type { UserExecApprovalSource } from '@shared/types/user-exec'
 import { validatedToolSchema } from '@shared/validated-tool-schema'
 import type { ToolSet } from 'ai'
-import { trackAgentModeFullAccessBypass } from '@/analytics/agent-mode'
 import { skillsController } from '@/packages/skills/controller'
 import { CommandEscalationApprovalPausedError, UserExecApprovalPausedError } from '@/packages/user-exec-approval'
 import platform from '@/platform'
+import { ensureFileAccesses } from './file-access'
 import { asRecord, numberField, stringField, toTextModelOutput } from './model-output'
 
 const DEFAULT_TIMEOUT_MS = 120_000
@@ -133,17 +133,16 @@ export function buildRunCommandTool(context: RunCommandContext): { tool: ToolSet
   const sandboxProvider = context.provider
   const sandboxRunCommand = sandboxProvider?.runCommand?.bind(sandboxProvider)
   const ensureSandbox = context.ensureSandbox
-  const sandboxAvailable = !isWindows && sandboxRunCommand !== undefined && ensureSandbox !== undefined
+  const sandboxAvailable = sandboxRunCommand !== undefined && ensureSandbox !== undefined
   const fullAccess = context.approvalMode === 'full_access'
-  const hostRetryAvailable = sandboxAvailable && !fullAccess
+  const hostRetryAvailable = sandboxAvailable
   const executionCache = new Map<string, { signature: string; promise: Promise<RunCommandResult> }>()
 
-  const executionGuidance = fullAccess
-    ? '- Full Access is enabled: commands run directly on the host without an approval step.'
-    : !sandboxAvailable
-      ? '- No OS command sandbox is available in this session; commands run on the host following the session approval policy.'
-      : `- Commands run in the file sandbox first; user-granted workdirs remain writable inside the sandbox.
-- Request full host access only after a real failed sandbox call, by repeating the exact command/workdir/shell with \`sandbox_permissions\` and \`justification\`. A sandbox-denied marker is one signal, not the only one.`
+  const executionGuidance = !sandboxAvailable
+    ? '- An OS sandbox is unavailable. Host execution requires a separate Allow Once decision and administrator policy permission.'
+    : `- Commands run in the OS sandbox; authorized workspace operations do not require repeated Smart Approval.
+- Request full host access only after a confirmed sandbox launch failure, by repeating the exact command/workdir/shell with \`sandbox_permissions\` and \`justification\`. Ordinary failures and uncertain partial execution do not authorize retries.
+- Sandboxed scripts can modify or delete writable workspace files. Prefer structured file tools and use delete_files for explicitly requested deletions.`
 
   const description = `
 ## Command Execution
@@ -157,11 +156,9 @@ ${executionGuidance}
   const tool: ToolSet[string] = {
     description:
       `Run a ${shell} command in the current project. ` +
-      (fullAccess
-        ? 'This session has Full Access, so commands run directly on the host without an approval step.'
-        : sandboxAvailable
-          ? 'Commands run in the sandbox first; an exact failed call can request a one-time host retry.'
-          : 'No OS command sandbox is available in this session, so host execution follows the session approval policy.'),
+      (sandboxAvailable
+        ? 'Commands run in the sandbox first; an exact failed call can request a one-time host retry.'
+        : 'Host execution requires separate manual Allow Once approval and administrator permission.'),
     inputSchema: validatedToolSchema({
       type: 'object',
       properties: {
@@ -238,11 +235,15 @@ ${executionGuidance}
         const alreadyApproved = approvalContext.approved === true
 
         let sandboxReady = false
+        let sandboxError = 'No enforceable command sandbox is available'
         let sandboxWorkingDirectory: string | undefined
         if (sandboxRunCommand && ensureSandbox) {
           try {
-            sandboxReady = (await ensureSandbox()).success
-          } catch {
+            const setup = await ensureSandbox()
+            sandboxReady = setup.success
+            sandboxError = setup.error ?? sandboxError
+          } catch (error) {
+            sandboxError = error instanceof Error ? error.message : sandboxError
             // A runtime startup failure is recoverable through the normal host approval path below.
           }
           throwIfAborted(toolOptions.abortSignal)
@@ -256,7 +257,7 @@ ${executionGuidance}
         const cwd = await skillsController.resolveUserExecCwd({ cwd: input.workdir, baseCwd })
         let retryOf: string | undefined
         let retryResolutionError: string | undefined
-        if (escalationRequested && !fullAccess) {
+        if (escalationRequested) {
           const retry = await skillsController.resolveCommandRetry({
             sessionId: context.sessionId,
             ...(alreadyApproved && approvalContext.approvalRetryOf ? { retryOf: approvalContext.approvalRetryOf } : {}),
@@ -273,9 +274,31 @@ ${executionGuidance}
           escalationIgnoredReason = fullAccess ? 'full_access' : 'no_matching_failure'
         }
 
-        if (!isWindows && sandboxRunCommand && sandboxReady && !fullAccess && !groundedEscalation) {
-          const cwd = input.workdir ?? sandboxProvider?.getAcceptedExtraWritableDirs?.()[0] ?? sandboxWorkingDirectory
+        if (sandboxRunCommand && sandboxReady && !groundedEscalation) {
           if (!cwd) throw new Error('No sandbox working directory is available')
+          let fileAccessTokens: string[] = []
+          if (sandboxProvider?.type === 'local' && platform.sandboxPlanCommand) {
+            const plan = await platform.sandboxPlanCommand({ command: input.command, cwd })
+            if (plan.destructive)
+              throw new Error(
+                'Use delete_files for explicitly requested deletions; deletion commands cannot inherit sandbox command approval.'
+              )
+            fileAccessTokens = await ensureFileAccesses(
+              { provider: sandboxProvider, sessionId: context.sessionId },
+              plan.operations,
+              toolOptions as never
+            )
+          }
+          if (context.approvalMode === 'always_ask' && !(alreadyApproved && approvalContext.approvalWorkdir === cwd)) {
+            throw new UserExecApprovalPausedError(
+              toolOptions.toolCallId,
+              input.command,
+              'Execution remains inside the OS sandbox.',
+              false,
+              cwd,
+              'rememberable'
+            )
+          }
           const cancel = () => {
             void platform.sandboxKill?.({ sessionId: context.sessionId, toolCallId: toolOptions.toolCallId })
           }
@@ -287,6 +310,13 @@ ${executionGuidance}
               workdir: cwd,
               timeout,
               toolCallId: toolOptions.toolCallId,
+              fileAccessTokens,
+              approvalSource:
+                (toolOptions as { approvalSource?: string }).approvalSource === 'persistent'
+                  ? 'persistent'
+                  : alreadyApproved
+                    ? 'user'
+                    : 'workspace',
             })
             const executedCwd = result.cwd ?? cwd
             const output = compactCommandOutput(result.stdout, result.stderr, result.outputFile)
@@ -319,7 +349,7 @@ ${executionGuidance}
             throw new Error('Invalid host retry request')
           }
           if (!cwd) throw new Error('A workdir is required to retry a sandboxed command with host access')
-          if (!approvalMatchesCwd && !fullAccess) {
+          if (!approvalMatchesCwd) {
             throw new CommandEscalationApprovalPausedError(
               toolOptions.toolCallId,
               input.command,
@@ -330,24 +360,27 @@ ${executionGuidance}
           }
         }
 
-        let approvalSource: UserExecApprovalSource
-        if (approvalMatchesCwd) approvalSource = 'user'
-        else if (fullAccess) approvalSource = 'full_access'
-        else if (context.approvalMode === 'always_ask') {
-          throw new UserExecApprovalPausedError(toolOptions.toolCallId, input.command, undefined, undefined, cwd)
-        } else {
-          approvalSource = await context.requestSmartApproval(
+        if (!approvalMatchesCwd)
+          throw new UserExecApprovalPausedError(
             toolOptions.toolCallId,
             input.command,
-            toolOptions.abortSignal,
-            cwd
+            `${sandboxError}. Host execution runs with your employee account permissions outside all sandbox filesystem and network protections.`,
+            false,
+            cwd,
+            'once'
           )
-        }
+        const approvalSource: UserExecApprovalSource = 'user'
 
-        if (!alreadyApproved && fullAccess) {
-          trackAgentModeFullAccessBypass({ tool: 'run_command' })
-        }
         throwIfAborted(toolOptions.abortSignal)
+        const hostApprovalToken = await skillsController.approveHostExecution(input.command, {
+          cwd,
+          sessionId: context.sessionId,
+          toolCallId: toolOptions.toolCallId,
+          timeout,
+          shell,
+          ...(retryOf ? { retryOf } : {}),
+          injectBundledNode: true,
+        })
         hostExecutionStarted = true
         const cancel = () => {
           void skillsController.cancelUserExec({ sessionId: context.sessionId, toolCallId: toolOptions.toolCallId })
@@ -360,6 +393,7 @@ ${executionGuidance}
             sessionId: context.sessionId,
             toolCallId: toolOptions.toolCallId,
             approvalSource,
+            hostApprovalToken,
             ...(retryOf ? { retryOf, shell } : {}),
             ...(baseCwd ? { baseCwd } : {}),
             injectBundledNode: true,

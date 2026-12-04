@@ -1,5 +1,5 @@
 import { resolveSmartApprovalPolicy, type SmartApprovalPolicy } from '@chatbox/core/domain/settings'
-import type { PendingPauseInteraction } from '@chatbox/core/message-approval'
+import { type PendingPauseInteraction, requiresManualApproval } from '@chatbox/core/message-approval'
 
 export function approvalInteractionKey(interaction: PendingPauseInteraction): string {
   return JSON.stringify([
@@ -123,7 +123,10 @@ export class ApprovalResponseTimers {
         this.epoch === epoch &&
         this.policy.autoResponseTimer &&
         !entry.holds.size
-      void this.respond(sessionId, entry.interaction, this.policy, isCurrent)
+      const responsePolicy = requiresManualApproval(entry.interaction.pauseReason)
+        ? { ...this.policy, approveOnTimeout: false }
+        : this.policy
+      void this.respond(sessionId, entry.interaction, responsePolicy, isCurrent)
         .then((result) => {
           if (result === false) entry.fired = false
         })

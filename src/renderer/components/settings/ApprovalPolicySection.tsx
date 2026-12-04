@@ -7,19 +7,29 @@ import { Button, Group, NumberInput, Text } from '@mantine/core'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { getLogger } from '@/lib/utils'
-import { revokePersistentApprovals } from '@/packages/remembered-approvals'
+import { revokePersistentApproval, revokePersistentApprovals } from '@/packages/remembered-approvals'
 import { useSettingsStore } from '@/stores/settingsStore'
 import * as toastActions from '@/stores/toastActions'
 import { SettingRow, SettingSwitchRow, SettingsSection } from './SettingsLayout'
 
 const log = getLogger('approval-policy')
 const MAX_APPROVAL_DAYS = Math.floor(Number.MAX_SAFE_INTEGER / 86_400_000)
+function describeGrant(task: string): string {
+  try {
+    const capability = JSON.parse(task)[1]
+    if (capability?.kind === 'filesystem') return `${capability.access}: ${capability.canonicalPath}`
+  } catch (error) {
+    log.warn('Unable to display approval metadata', error)
+  }
+  return 'Exact task approval'
+}
 
 export function ApprovalPolicySection() {
   const { t } = useTranslation()
   const [days, setDays] = useState<string | number>(30)
   const [pending, setPending] = useState<'all' | 'older' | null>(null)
   const count = useSettingsStore((state) => Object.keys(state.approvalRules?.allow ?? {}).length)
+  const grants = useSettingsStore((state) => state.approvalRules)
   const rawPolicy = useSettingsStore((state) => state.smartApprovalPolicy)
   const setSettings = useSettingsStore((state) => state.setSettings)
   const policy = resolveSmartApprovalPolicy(rawPolicy)
@@ -84,6 +94,32 @@ export function ApprovalPolicySection() {
               </Button>
             }
           />
+          {Object.entries(grants?.details ?? {}).map(([key, detail]) => (
+            <Group key={key} justify="space-between" px="md" py="xs" wrap="nowrap">
+              <Text size="xs" style={{ overflowWrap: 'anywhere' }}>
+                {t(
+                  detail.scope.type === 'global'
+                    ? 'All chats'
+                    : detail.scope.type === 'project'
+                      ? 'This project'
+                      : 'This chat'
+                )}{' '}
+                · {describeGrant(detail.task)}
+              </Text>
+              <Button
+                variant="default"
+                size="xs"
+                onClick={() => {
+                  void revokePersistentApproval(key).catch((error) => {
+                    log.error('Failed to revoke approval', error)
+                    toastActions.add(t('Failed to revoke approvals. Please try again.'))
+                  })
+                }}
+              >
+                {t('Revoke')}
+              </Button>
+            </Group>
+          ))}
           {/* biome-ignore lint/nursery/useUniqueElementIds: Setting ids are stable settings-search anchors, not DOM ids. */}
           <SettingRow
             id="revoke-older-approvals"
@@ -166,7 +202,7 @@ export function ApprovalPolicySection() {
             id="approve-on-timeout"
             label={t('Approve on Timeout')}
             description={t(
-              'Automatically choose Allow Once when the timer expires, including for deletion. Otherwise, choose Deny. No persistent approval is saved.'
+              'Automatically choose Allow Once when the timer expires, including for deletion. Host execution and external transfers always require manual approval. No persistent approval is saved.'
             )}
             checked={policy.approveOnTimeout}
             disabled={!policy.autoResponseTimer}

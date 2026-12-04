@@ -1,6 +1,6 @@
 import type { ChildProcess } from 'node:child_process'
 import { spawn, spawnSync } from 'node:child_process'
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs'
 import {
   copyFile as fsCopyFile,
@@ -8,13 +8,20 @@ import {
   realpath as fsRealpath,
   writeFile as fsWriteFile,
 } from 'node:fs/promises'
-import { homedir, tmpdir } from 'node:os'
+import { homedir, tmpdir, userInfo } from 'node:os'
 import path from 'node:path'
 import { StringDecoder } from 'node:string_decoder'
 import { pathToFileURL } from 'node:url'
 import type { SandboxRuntimeConfig } from '@anthropic-ai/sandbox-runtime'
 import { app, type UtilityProcess, utilityProcess } from 'electron'
-import { type FileEditRequest, type FileEditResult, fileEditError } from '../../shared/file-edits'
+import { summarizeFileEdit } from '../../shared/file-edit-summary'
+import {
+  applyTextEdits,
+  type FileEditRequest,
+  type FileEditResult,
+  fileEditError,
+  MAX_EDIT_FILE_BYTES,
+} from '../../shared/file-edits'
 import { sandboxAttachmentRelPath } from '../../shared/sandbox/attachment-path'
 import {
   SANDBOX_EXEC_ERROR_CODES,
@@ -34,6 +41,7 @@ import {
 } from '../../shared/task-sandbox'
 import { shellQuote } from '../../shared/utils/shell'
 import { normalizeWindowsAbsolutePath } from '../../shared/utils/windows-path'
+import { type FileAccessCapability, sanitizedWorkEnvironment } from '../../shared/work-mode-policy'
 import { clearFailedCommandRetries, recordFailedSandboxCommand } from '../command-execution-policy'
 import {
   COMMAND_OUTPUT_CAPTURE_FAILED_MESSAGE,
@@ -41,13 +49,13 @@ import {
   createCommandOutputCapturePath,
   getCommandOutputCaptureRoot,
 } from '../command-output-capture'
-import { editTextFile, writeTextFile } from '../file-mutations'
 import { buildOperationFinishLog, buildOperationStartLog, createOperationId } from '../operation-log'
 import { killProcessTree } from '../process-tree'
 import { getChatboxQaPaths } from '../qa-runtime'
-import { runRipgrepFileList, runRipgrepSearch } from '../ripgrep-search'
+import { buildRipgrepArgs, getRipgrepBinaryPath, runRipgrepFileList, runRipgrepSearch } from '../ripgrep-search'
 import { getLogger } from '../util'
 import { resolveWindowsPowerShell } from '../windows-powershell'
+import { readUnixManagedWorkPolicy } from '../work-mode-policy'
 import { pathContainsAttachmentSeedManifest } from './attachment-seed'
 import {
   classifyAttachmentSeedCopy,
@@ -58,7 +66,21 @@ import {
 import { buildSandboxStdinScript, stripCodesignNoise } from './exec-script'
 import { buildSandboxReadScript } from './file-read'
 import { getLoginShellPath } from './login-shell-env'
-import { isUnsafeResolvedPath, safeRealpathSync } from './path-safety'
+import {
+  classifyPowerShell,
+  isLocalWindowsPath,
+  mxcRunnerPath,
+  mxcSystemPaths,
+  probeMxc,
+  readWindowsManagedWorkPolicy,
+  runMxc,
+} from './mxc'
+import {
+  isUnsafeResolvedPath,
+  protectApplicationPath,
+  protectedApplicationPaths,
+  safeRealpathSync,
+} from './path-safety'
 import { headTruncate, tailTruncate } from './truncate'
 
 export { resetWindowsPowerShellResolutionCache, resolveWindowsPowerShell } from '../windows-powershell'
@@ -127,6 +149,25 @@ function getSession(sessionId?: string): SandboxSession | undefined {
  */
 export function getSessionWorkingDirectory(sessionId?: string): string | null {
   return getSession(sessionId)?.workingDirectory ?? null
+}
+
+export async function isSessionFilePathAuthorized(
+  sessionId: string,
+  file: string,
+  access: 'read' | 'write' = 'write'
+): Promise<boolean> {
+  const session = getSession(sessionId)
+  if (!session?.workingDirectory || session.state !== 'initialized') return false
+  const resolved = path.resolve(session.workingDirectory, normalizeWindowsShellPath(file))
+  if (access === 'write') return (await validateSessionWritePath(session, resolved)).valid
+  return (
+    await validateWritePathAgainstGrants(
+      resolved,
+      [session.workingDirectoryGrant, ...session.userWriteGrants].filter(
+        (grant): grant is WritePathGrant => grant !== null
+      )
+    )
+  ).valid
 }
 
 function getOrCreateSession(sessionId?: string): SandboxSession {
@@ -340,6 +381,7 @@ function getSafeUserWriteGrants(userWritePaths: string[]): WritePathGrant[] {
   const safeGrants: WritePathGrant[] = []
   for (const userPath of userWritePaths) {
     const normalized = normalizeWindowsShellPath(userPath)
+    if (process.platform === 'win32' && !isLocalWindowsPath(normalized)) continue
     if (!path.isAbsolute(normalized)) {
       log.warn(`Refusing to grant sandbox write access to unsafe directory: ${userPath}`)
       continue
@@ -351,10 +393,17 @@ function getSafeUserWriteGrants(userWritePaths: string[]): WritePathGrant[] {
     }
     // Check both the selected path and its canonical target so a symlink cannot smuggle
     // a broad or sensitive root into allowWrite.
-    if (isUnsafeResolvedPath(grant.root) || isUnsafeResolvedPath(grant.canonicalRoot)) {
+    const sensitiveRoot = /(?:^|[\\/])(?:\.ssh|\.aws|\.gnupg|\.kube|\.docker)(?:[\\/]|$)/i
+    if (
+      isUnsafeResolvedPath(grant.root) ||
+      isUnsafeResolvedPath(grant.canonicalRoot) ||
+      sensitiveRoot.test(grant.root) ||
+      sensitiveRoot.test(grant.canonicalRoot)
+    ) {
       log.warn(`Refusing to grant sandbox write access to unsafe directory: ${userPath}`)
       continue
     }
+    if (process.platform === 'win32' && !isLocalWindowsPath(grant.canonicalRoot)) continue
     safeGrants.push(grant)
   }
   return safeGrants.filter(
@@ -379,20 +428,27 @@ function pathContains(parent: string, child: string): boolean {
   return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel))
 }
 
-function buildConfig(
+export function buildConfig(
   workDir: string,
   // Extra real directories the user granted write access to (sandbox working-directory
   // feature). buildConfig is macOS/Linux-only (Windows skips SRT), so these are POSIX paths.
-  userWriteGrants: WritePathGrant[] = []
-): Omit<SandboxRuntimeConfig, 'network'> & {
-  network: Omit<SandboxRuntimeConfig['network'], 'allowedDomains'>
-} {
+  userWriteGrants: WritePathGrant[] = [],
+  fileAccesses: FileAccessCapability[] = []
+): SandboxRuntimeConfig {
   // buildConfig is only used by the macOS/Linux SRT path; Windows skips SRT (see initSandbox).
   const isMacOS = process.platform === 'darwin'
-  const tempWritePaths = [tmpdir(), '/tmp'].flatMap((p) => [p, safeRealpathSync(p)])
+  const tempPath = path.join(workDir, '.kid-chat', 'tmp')
+  const tempWritePaths = [tempPath]
   // Both the lexical and symlink-resolved forms of each granted dir.
   const userWriteVariants = userWriteGrants.flatMap((grant) => [grant.root, grant.canonicalRoot])
-  const allowWrite = [...new Set([workDir, ...TASK_SANDBOX_EXTRA_WRITE_PATHS, ...tempWritePaths, ...userWriteVariants])]
+  const allowWrite = [
+    ...new Set([
+      workDir,
+      ...tempWritePaths,
+      ...userWriteVariants,
+      ...fileAccesses.filter((grant) => grant.access === 'write').map((grant) => grant.canonicalPath),
+    ]),
+  ]
 
   // Protect sensitive files (.env, etc.) inside granted dirs with ABSOLUTE deny paths.
   // The bare relative patterns in TASK_SANDBOX_DENY_WRITE_PATHS are resolved by
@@ -407,18 +463,52 @@ function buildConfig(
   const userGitMetadataDenyWrite = userWriteVariants.flatMap((base) =>
     TASK_SANDBOX_PROTECTED_GIT_METADATA_PATHS.flatMap((name) => [`${base}/${name}`, `${base}/${name}/**`])
   )
-  const denyWrite = [...new Set([...TASK_SANDBOX_DENY_WRITE_PATHS, ...userDenyWrite, ...userGitMetadataDenyWrite])]
+  const denyWrite = [
+    ...new Set([
+      ...TASK_SANDBOX_DENY_WRITE_PATHS,
+      ...userDenyWrite,
+      ...userGitMetadataDenyWrite,
+      ...protectedApplicationPaths(),
+    ]),
+  ]
   const captureRoot = getCommandOutputCaptureRoot()
 
-  // WARN: `allowedDomains: ['*']` is NOT a wildcard — it's a literal match.
-  // Omit `allowedDomains` so wrapWithSandbox generates `(allow network*)`.
+  // Agent processes remain offline; approved HTTP/S uses the main-owned broker.
   return {
     ...(isMacOS ? { ripgrep: { command: 'sh' } } : {}),
-    network: {
-      deniedDomains: [] as string[],
-    },
+    network: { allowedDomains: [], deniedDomains: [] },
     filesystem: {
-      denyRead: [...TASK_SANDBOX_DENY_READ_PATHS, captureRoot, safeRealpathSync(captureRoot)],
+      denyRead: [
+        // SRT allowRead re-allows paths inside denied regions; it is not a
+        // standalone allowlist. Deny the host root before adding scoped reads.
+        '/',
+        ...TASK_SANDBOX_DENY_READ_PATHS.map((file) =>
+          file.startsWith('~/') ? path.join(userInfo().homedir, file.slice(2)) : file
+        ),
+        ...protectedApplicationPaths(),
+        captureRoot,
+        safeRealpathSync(captureRoot),
+      ],
+      allowRead: [
+        ...allowWrite,
+        ...fileAccesses.map((grant) => grant.canonicalPath),
+        path.dirname(process.execPath),
+        ...(process.platform === 'darwin' ? [path.resolve(path.dirname(process.execPath), '../Frameworks')] : []),
+        '/usr',
+        '/bin',
+        '/sbin',
+        '/lib',
+        '/lib64',
+        '/System',
+        '/Library/Frameworks',
+        '/etc/ssl',
+        '/etc/resolv.conf',
+        '/etc/hosts',
+        '/etc/localtime',
+        '/dev/null',
+        '/dev/urandom',
+        ...readUnixManagedWorkPolicy().runtimeReadPaths,
+      ],
       allowWrite,
       denyWrite,
     },
@@ -472,6 +562,8 @@ async function validateWritePathAgainstGrants(
   allowedRoots: WritePathGrant[]
 ): Promise<WritePathValidationResult> {
   const targetPath = path.resolve(resolved)
+  if (process.platform === 'win32' && !isLocalWindowsPath(targetPath))
+    return { valid: false, error: 'Network filesystem access is unavailable through Work Mode' }
 
   for (const grant of allowedRoots) {
     if (!pathContains(grant.root, targetPath)) continue
@@ -542,8 +634,7 @@ function isProtectedUserWritePath(
   )
 }
 
-// Main-process file tools bypass the OS sandbox, so the seatbelt denyWrite rules for
-// top-level Git metadata (buildConfig) are mirrored here for user-granted roots.
+// Mirror protected Git metadata during direct-tool validation before sandbox execution.
 function isProtectedGitMetadataPath(
   resolved: string,
   canonicalTarget: string | undefined,
@@ -609,12 +700,21 @@ function toByteView(buffer: Buffer): Uint8Array {
   return new Uint8Array(buffer.buffer, buffer.byteOffset, buffer.byteLength)
 }
 
-async function writeContentToFile(targetPath: string, content: string): Promise<void> {
-  const parentDir = path.dirname(targetPath)
-  if (!existsSync(parentDir)) {
-    mkdirSync(parentDir, { recursive: true })
+async function writeContentToFile(targetPath: string, content: string, sessionId?: string): Promise<void> {
+  const bytes = contentToFileBuffer(content)
+  // Bound each stdin request, including large binary attachments. Every chunk is
+  // written by a confined process, so replacing a parent link cannot enlist main.
+  const chunkSize = 2 * 1024 * 1024
+  for (let offset = 0; offset < bytes.length || offset === 0; offset += chunkSize) {
+    const payload = bytes.subarray(offset, offset + chunkSize).toString('base64')
+    const result = await execCode({
+      sessionId,
+      language: 'node',
+      timeout: 30_000,
+      code: `const fs=require('node:fs'),p=require('node:path');const target=${JSON.stringify(targetPath)};fs.mkdirSync(p.dirname(target),{recursive:true});fs.writeFileSync(target,Buffer.from(${JSON.stringify(payload)},'base64'),{flag:${JSON.stringify(offset === 0 ? 'w' : 'a')}});`,
+    })
+    if (result.exitCode !== 0) throw new Error(result.stderr || 'Sandboxed attachment write failed')
   }
-  await fsWriteFile(targetPath, toByteView(contentToFileBuffer(content)))
 }
 
 // ─── Sandbox lifecycle ───────────────────────────────────────────────
@@ -624,6 +724,11 @@ export async function initSandbox(
   sessionId?: string,
   userWritePaths: string[] = []
 ): Promise<{ success: boolean; acceptedWorkingDirectories?: string[]; error?: string }> {
+  protectApplicationPath(app.getPath('userData'))
+  if (process.platform === 'win32' && !isLocalWindowsPath(workDir))
+    return { success: false, error: 'The workspace must be a local filesystem' }
+  if (isUnsafeResolvedPath(path.resolve(workDir)) || isUnsafeResolvedPath(safeRealpathSync(workDir)))
+    return { success: false, error: 'The workspace cannot be a protected or broad system/application resource' }
   let session = getOrCreateSession(sessionId)
   const initConfigKey = getSandboxInitConfigKey(workDir, userWritePaths)
 
@@ -644,12 +749,25 @@ export async function initSandbox(
   // process.platform=linux, but cannot run bubblewrap/socat inside a HAP; Node code is launched
   // through Electron's utilityProcess instead (see execHarmonyNodeCode below).
   if (process.platform === 'win32' || isHarmonyBuild()) {
+    if (isHarmonyBuild())
+      return {
+        success: false,
+        error:
+          'Work Mode requires an enforceable filesystem and network sandbox; this platform backend is unavailable.',
+      }
+    const health = probeMxc()
+    if (!health.available) return { success: false, error: health.reason }
+    try {
+      readWindowsManagedWorkPolicy()
+    } catch (error) {
+      return { success: false, error: error instanceof Error ? error.message : 'Managed policy is invalid' }
+    }
     session.workingDirectory = workDir
     session.workingDirectoryGrant = workingDirectoryGrant
     session.userWriteGrants = safeUserWriteGrants
     session.initConfigKey = initConfigKey
     session.state = 'initialized'
-    const backend = isHarmonyBuild() ? 'HarmonyOS utility process' : 'native Windows, no OS isolation'
+    const backend = 'Windows MXC ProcessContainer'
     log.info(`Sandbox session ${sessionId || DEFAULT_SESSION} initialized (${backend})`)
     return { success: true, acceptedWorkingDirectories: safeUserWriteGrants.map((grant) => grant.root) }
   }
@@ -1012,11 +1130,8 @@ async function execHarmonyNodeCode(params: {
  * there is no shell escaping and no base64 round-trip.
  *
  * macOS/Linux: the spawn argv comes from SandboxManager.wrapWithSandboxArgv() and runs with
- * {shell:false}, applying SRT confinement. HarmonyOS: Node.js runs through Electron's
- * utilityProcess inside the application sandbox; Bash and PowerShell are unavailable.
- * Windows: @anthropic-ai/sandbox-runtime does not run there, so the program executes natively
- * with NO OS sandbox (see docs/technical/windows-sandbox.md) — the session working directory
- * is the only scoping.
+ * {shell:false}, applying SRT confinement. Windows uses MXC ProcessContainer.
+ * HarmonyOS initialization is disabled until an enforceable backend is available.
  */
 export async function execCode(params: {
   code: string
@@ -1026,13 +1141,49 @@ export async function execCode(params: {
   sessionId?: string
   toolCallId?: string
   outputFilePath?: string
+  /** Internal main-process field; IPC accepts only a consumed file-access token. */
+  fileAccess?: FileAccessCapability
+  maxOutputBytes?: number
+  fileAccesses?: FileAccessCapability[]
+  approvalSource?: import('../../shared/types/user-exec').UserExecApprovalSource
 }): Promise<ExecResult> {
   const session = getSession(params.sessionId)
+  if (
+    params.maxOutputBytes !== undefined &&
+    (!Number.isSafeInteger(params.maxOutputBytes) ||
+      params.maxOutputBytes < 1 ||
+      params.maxOutputBytes > 64 * 1024 * 1024)
+  )
+    throw new Error('Output limit must be a positive integer no larger than 64 MB')
   if (!session || session.state !== 'initialized') {
     throw new Error('Sandbox not initialized. Call initSandbox first.')
   }
   const isWindows = process.platform === 'win32'
+  if (!isWindows && session.workingDirectory)
+    session.sandboxConfig = buildConfig(
+      session.workingDirectory,
+      session.userWriteGrants,
+      [params.fileAccess, ...(params.fileAccesses ?? [])].filter(
+        (grant): grant is FileAccessCapability => grant !== undefined
+      )
+    )
+  if (isWindows && params.language === 'bash')
+    return {
+      stdout: '',
+      stderr:
+        'Bash/WSL execution is unavailable under the Windows MXC policy because its host IPC requirements cannot be safely confined. Use PowerShell or Node.js.',
+      exitCode: 127,
+      errorCode: SANDBOX_EXEC_ERROR_CODES.BASH_NOT_AVAILABLE,
+    }
   const cwd = params.cwd ?? session.workingDirectory ?? undefined
+  if (isWindows && params.language === 'powershell' && cwd) {
+    const plan = classifyPowerShell(params.code, cwd)
+    if (plan.failed) throw new Error('PowerShell planning failed; the command was not attempted')
+    if (plan.destructive)
+      throw new Error(
+        'Use delete_files for explicitly requested deletions. PowerShell deletion commands require the dedicated deletion approval path.'
+      )
+  }
   const timeout = params.timeout ?? 30_000
   const operationId = createOperationId()
   const startedAt = Date.now()
@@ -1041,6 +1192,8 @@ export async function execCode(params: {
     buildOperationStartLog({
       operationId,
       kind: 'sandbox_exec_code',
+      approvalSource: params.approvalSource ?? 'workspace',
+      approvalScope: params.fileAccess?.path ?? cwd,
       sessionId: params.sessionId,
       toolCallId: params.toolCallId,
       cwd,
@@ -1100,24 +1253,16 @@ export async function execCode(params: {
     // npm's cache defaults to ~/.npm, which is not writable under SRT now that HOME is
     // real; redirect it so `npm install` keeps working inside the sandbox.
     envOverrides.npm_config_cache = path.join(cacheDir, 'npm')
+    const isolatedTemp = path.join(session.workingDirectory, '.kid-chat', 'tmp')
+    mkdirSync(isolatedTemp, { recursive: true })
+    envOverrides.HOME = session.workingDirectory
+    envOverrides.TMPDIR = envOverrides.TMP = envOverrides.TEMP = isolatedTemp
+    envOverrides.GIT_CONFIG_NOSYSTEM = '1'
+    envOverrides.GIT_CONFIG_GLOBAL = path.join(session.workingDirectory, '.kid-chat', 'gitconfig')
     if (isWindows) {
-      // Native Windows execution has NO OS sandbox (docs/technical/windows-sandbox.md), so
-      // nothing would deny writes to the real profile. Like execHarmonyNodeCode, keep the
-      // HOME/temp redirect as the only thing steering `~`, os.homedir(), and temp files
-      // into the session directory; real-HOME inheritance is deliberately limited to the
-      // platforms where the OS sandbox keeps the real home write-protected.
-      envOverrides.HOME = session.workingDirectory
-      envOverrides.TMPDIR = envOverrides.TMP = envOverrides.TEMP = session.workingDirectory
-      // Git for Windows resolves its global config from HOME, so the redirect above is the
-      // one thing still hiding the user's git identity here (the bug the real-HOME change
-      // fixed on the SRT platforms). Point git — and only git — back at the real global
-      // config. `git config --global` writes then target the real file, which unsandboxed
-      // native execution could already do, so this opens no new exposure.
-      const realHome = process.env.USERPROFILE || homedir()
-      const globalGitConfig = [path.join(realHome, '.gitconfig'), path.join(realHome, '.config', 'git', 'config')].find(
-        existsSync
-      )
-      if (globalGitConfig) envOverrides.GIT_CONFIG_GLOBAL = globalGitConfig
+      if (process.env.LOCALAPPDATA) envOverrides.LOCALAPPDATA = process.env.LOCALAPPDATA
+      // Keep tool defaults inside the workspace; MXC enforces the actual boundary.
+      envOverrides.USERPROFILE = session.workingDirectory
     }
   }
 
@@ -1160,7 +1305,76 @@ export async function execCode(params: {
     args = []
   }
 
-  // Build the spawn descriptor. macOS/Linux wrap the argv with the OS sandbox; Windows runs direct.
+  if (isWindows) {
+    if (!cwd) throw new Error('MXC requires an authorized working directory')
+    const validation = await validateSessionWritePath(session, cwd)
+    if (!validation.valid)
+      return unavailableResult(
+        validation.error ?? 'Unauthorized working directory',
+        SANDBOX_EXEC_ERROR_CODES.SANDBOX_UNAVAILABLE
+      )
+    const roots = [session.workingDirectoryGrant, ...session.userWriteGrants].filter(
+      (grant): grant is WritePathGrant => grant !== null
+    )
+    const writes = roots.flatMap((grant) => [grant.root, grant.canonicalRoot])
+    const policy = readWindowsManagedWorkPolicy()
+    const systemPaths = mxcSystemPaths()
+    envOverrides.SystemRoot = envOverrides.WINDIR = systemPaths.systemRoot
+    envOverrides.SystemDrive = systemPaths.systemDrive
+    envOverrides.ProgramFiles = systemPaths.programFiles
+    envOverrides.LOCALAPPDATA = systemPaths.localAppData
+    const runtimeRoots = [
+      systemPaths.systemRoot,
+      systemPaths.programFiles,
+      path.dirname(process.execPath),
+      getRipgrepBinaryPath(),
+      ...policy.runtimeReadPaths,
+    ]
+    const deniedPaths = roots.flatMap((grant) =>
+      [...TASK_SANDBOX_DENY_WRITE_PATHS, ...TASK_SANDBOX_PROTECTED_GIT_METADATA_PATHS].map((name) =>
+        path.join(grant.root, name)
+      )
+    )
+    const result = await runMxc({
+      argv: [cmd, ...args],
+      script: buildSandboxStdinScript(params.code, params.language, process.execPath, false, true),
+      cwd,
+      readPaths: [
+        ...runtimeRoots,
+        ...deniedPaths,
+        ...[params.fileAccess, ...(params.fileAccesses ?? [])].flatMap((grant) =>
+          grant?.access === 'read' ? [grant.canonicalPath] : []
+        ),
+      ],
+      writePaths: [
+        ...writes,
+        ...[params.fileAccess, ...(params.fileAccesses ?? [])].flatMap((grant) =>
+          grant?.access === 'write' ? [grant.canonicalPath] : []
+        ),
+      ],
+      denyPaths: [path.dirname(mxcRunnerPath()), ...protectedApplicationPaths()],
+      maxOutputBytes: params.maxOutputBytes,
+      env: { ...sanitizedWorkEnvironment(process.env), ...envOverrides } as Record<string, string>,
+      timeout,
+      onChild: (child) => {
+        if (trackRunningChild(session, child, params.toolCallId)) terminateTrackedChild(child)
+      },
+    })
+    if (params.outputFilePath) {
+      const capture = createCommandOutputCapture(params.outputFilePath)
+      capture.append('stdout', Buffer.from(result.stdout))
+      capture.append('stderr', Buffer.from(result.stderr))
+      const outputFile = await capture.finish()
+      return {
+        ...result,
+        stdout: headTruncate(result.stdout),
+        stderr: tailTruncate(result.stderr),
+        ...(outputFile ? { outputFile } : {}),
+      }
+    }
+    return result
+  }
+  // macOS/Linux keep the existing native sandbox backend.
   let spawnCmd: string
   let spawnArgs: string[]
   let spawnEnv: NodeJS.ProcessEnv
@@ -1174,13 +1388,13 @@ export async function execCode(params: {
       throw new Error('Sandbox not initialized. Call initSandbox first.')
     }
     // Per-session config is passed as customConfig so each session's allowWrite is respected.
-    const customConfig = session.sandboxConfig as Parameters<typeof mgr.wrapWithSandboxArgv>[2]
+    const customConfig = session.sandboxConfig
     const innerCommand = [cmd, ...args].map((token) => shellQuote(token)).join(' ')
-    const { argv, env: wrappedEnv } = await mgr.wrapWithSandboxArgv(innerCommand, undefined, customConfig)
+    const { argv, env: wrappedEnv } = await mgr.wrapWithSandboxArgv(innerCommand, undefined, customConfig ?? undefined)
     spawnCmd = argv[0]
     spawnArgs = argv.slice(1)
     // On macOS/Linux wrappedEnv is process.env with proxy vars baked in; layer overrides on top.
-    spawnEnv = { ...wrappedEnv, ...envOverrides }
+    spawnEnv = { ...sanitizedWorkEnvironment(wrappedEnv), ...envOverrides }
     // GUI-launched Electron inherits launchd's minimal PATH (missing /opt/homebrew/bin,
     // ~/.local/bin, version-manager shims, …), so user-installed commands would not resolve.
     const loginShellPath = await getLoginShellPath()
@@ -1191,7 +1405,7 @@ export async function execCode(params: {
   // process.execPath is not executable inside WSL. PowerShell reads its script directly.
   // macOS/Linux Bash needs the bundled-node shim.
   const script = buildSandboxStdinScript(params.code, params.language, process.execPath, !isWindows, isWindows)
-  const MAX_BUFFER_BYTES = params.outputFilePath ? 6_000 : 10 * 1024 * 1024
+  const MAX_BUFFER_BYTES = params.outputFilePath ? 6_000 : (params.maxOutputBytes ?? 10 * 1024 * 1024)
   const outputCapture = params.outputFilePath ? createCommandOutputCapture(params.outputFilePath) : undefined
 
   return new Promise((resolve, reject) => {
@@ -1348,17 +1562,16 @@ export async function runSandboxCommand(params: {
   timeout?: number
   sessionId?: string
   toolCallId: string
+  fileAccesses?: FileAccessCapability[]
+  approvalSource?: import('../../shared/types/user-exec').UserExecApprovalSource
 }): Promise<import('../../shared/sandbox-provider').SandboxRunCommandResult> {
   const session = getSession(params.sessionId)
   if (!session || session.state !== 'initialized' || !session.workingDirectory) {
     throw new Error('Sandbox not initialized. Call initSandbox first.')
   }
   if (!params.sessionId) throw new Error('Session ID is required for run_command')
-  if (process.platform === 'win32') {
-    throw new Error('Windows has no confined command runner; use the host approval path')
-  }
-  if (params.shell !== 'bash') {
-    throw new Error('Sandboxed run_command uses Bash on macOS and Linux')
+  if (params.shell !== (process.platform === 'win32' ? 'powershell' : 'bash')) {
+    throw new Error('Sandbox command shell does not match the platform')
   }
 
   const defaultCwd = session.userWriteGrants[0]?.root ?? session.workingDirectory
@@ -1375,15 +1588,18 @@ export async function runSandboxCommand(params: {
 
   const result = await execCode({
     code: params.command,
-    language: 'bash',
+    language: params.shell,
     timeout: params.timeout,
     cwd,
     sessionId: params.sessionId,
     toolCallId: params.toolCallId,
     outputFilePath: createCommandOutputCapturePath(params.toolCallId),
+    fileAccesses: params.fileAccesses,
+    approvalSource: params.approvalSource,
   })
+  const denied = result.exitCode !== 0 && SANDBOX_DENIAL_PATTERNS.some((pattern) => pattern.test(result.stderr))
   const retryOf =
-    result.exitCode !== 0
+    result.launchFailed === true
       ? recordFailedSandboxCommand({
           sessionId: params.sessionId,
           toolCallId: params.toolCallId,
@@ -1393,7 +1609,6 @@ export async function runSandboxCommand(params: {
           shell: params.shell,
         })
       : undefined
-  const denied = result.exitCode !== 0 && SANDBOX_DENIAL_PATTERNS.some((pattern) => pattern.test(result.stderr))
   return {
     ...result,
     cwd,
@@ -1513,12 +1728,14 @@ export async function writeFile(
     if (!validation.valid) {
       return { success: false, error: validation.error }
     }
-    const parentDir = path.dirname(resolved)
-    if (!existsSync(parentDir)) {
-      mkdirSync(parentDir, { recursive: true })
+    {
+      const result = await execCode({
+        sessionId,
+        language: 'node',
+        code: `const fs=require('fs'),path=require('path');const file=${JSON.stringify(resolved)};fs.mkdirSync(path.dirname(file),{recursive:true});fs.writeFileSync(file,${JSON.stringify(content)},'utf8');`,
+      })
+      return result.exitCode === 0 ? { success: true } : { success: false, error: result.stderr }
     }
-    await writeTextFile(resolved, content)
-    return { success: true }
   } catch (error) {
     return { success: false, error: error instanceof Error ? error.message : String(error) }
   }
@@ -1542,7 +1759,31 @@ export async function editFile(
     if (!validation.valid) {
       return fileEditError('PATH_REJECTED')
     }
-    return await editTextFile({ ...input, filePath: resolved })
+    {
+      const edits =
+        input.edits ??
+        (input.search !== undefined && input.replace !== undefined
+          ? [{ search: input.search, replace: input.replace }]
+          : [])
+      const result = await execCode({
+        sessionId,
+        language: 'node',
+        code: `
+const fs=require('fs'),crypto=require('crypto');const file=${JSON.stringify(resolved)};
+const fd=fs.openSync(file,'r');const stat=fs.fstatSync(fd);if(!stat.isFile()||stat.size>${MAX_EDIT_FILE_BYTES})throw new Error('File is not an editable regular file');
+const buffer=Buffer.alloc(${MAX_EDIT_FILE_BYTES + 1});let size=0;while(size<buffer.length){const n=fs.readSync(fd,buffer,size,buffer.length-size,null);if(!n)break;size+=n;}fs.closeSync(fd);
+if(size>${MAX_EDIT_FILE_BYTES})throw new Error('File exceeds edit limit');const before=buffer.toString('utf8',0,size),version=crypto.createHash('sha256').update(before).digest('hex');
+const expected=${JSON.stringify(input.expectedVersion ?? null)}, apply=(${applyTextEdits.toString()});
+const result=expected&&expected!==version?{success:false,errorCode:'STALE_CONTENT',error:'The file changed after review'}:apply(before,${JSON.stringify(edits)});
+if(!result.success)console.log(JSON.stringify(result));else{if(!${input.dryRun === true}&&result.content!==before)fs.writeFileSync(file,result.content,'utf8');console.log(JSON.stringify({success:true,before,after:result.content,version}));}
+`,
+      })
+      if (result.exitCode !== 0) return fileEditError('RESULT_UNCONFIRMED')
+      const output = JSON.parse(result.stdout)
+      return output.success
+        ? { ...summarizeFileEdit(output.before, output.after, edits.length), version: output.version }
+        : output
+    }
   } catch {
     return fileEditError('SANDBOX_UNAVAILABLE')
   }
@@ -1592,6 +1833,16 @@ export async function searchFiles(
   }
 
   const root = path.resolve(session.workingDirectory, dirPath ?? '.')
+  if (process.platform === 'win32') {
+    const args = buildRipgrepArgs({ root, pattern, regex: options?.regex, include: options?.include })
+    const result = await execCode({
+      sessionId,
+      language: 'node',
+      timeout: 10_000,
+      code: `const cp=require('child_process');const result=cp.spawnSync(${JSON.stringify(getRipgrepBinaryPath())},${JSON.stringify(args)},{encoding:'utf8',maxBuffer:2000000,windowsHide:true});process.stdout.write(result.stdout||'');process.stderr.write(result.stderr||'');process.exitCode=result.status===1?0:(result.status??1);`,
+    })
+    return result.exitCode === 0 ? { success: true, content: result.stdout } : { success: false, error: result.stderr }
+  }
   return await runRipgrepSearch(
     { root, pattern, regex: options?.regex, include: options?.include },
     {
@@ -1628,6 +1879,17 @@ export async function findFiles(
     return { success: false, error: 'Sandbox not initialized' }
   }
 
+  if (process.platform === 'win32') {
+    const root = path.resolve(session.workingDirectory, dirPath)
+    const args = ['--no-config', '--files', '--hidden', ...(pattern ? ['--glob', pattern] : []), '--', root]
+    const result = await execCode({
+      sessionId,
+      language: 'node',
+      timeout: 10_000,
+      code: `const cp=require('child_process');const result=cp.spawnSync(${JSON.stringify(getRipgrepBinaryPath())},${JSON.stringify(args)},{encoding:'utf8',maxBuffer:2000000,windowsHide:true});process.stdout.write(result.stdout||'');process.stderr.write(result.stderr||'');process.exitCode=result.status===1?0:(result.status??1);`,
+    })
+    return result.exitCode === 0 ? { success: true, content: result.stdout } : { success: false, error: result.stderr }
+  }
   return await runRipgrepFileList(
     { root: session.workingDirectory, path: dirPath, pattern },
     {
@@ -1708,7 +1970,7 @@ export async function checkAvailability(): Promise<{ available: boolean; reason?
   if (isHarmonyBuild()) {
     // The HAP cannot launch bubblewrap/socat, but Electron's utility process provides the
     // packaged Node runtime without going through the blocked child_process/appspawn path.
-    return { available: true }
+    return { available: false, reason: 'An enforceable Work Mode sandbox is unavailable on HarmonyOS' }
   }
 
   if (process.platform === 'darwin') {
@@ -1722,7 +1984,8 @@ export async function checkAvailability(): Promise<{ available: boolean; reason?
         const { SandboxManager } = await import(getSandboxRuntimeImportTarget())
         globalSandboxManager = SandboxManager
       }
-      const deps = globalSandboxManager!.checkDependencies()
+      const deps = globalSandboxManager?.checkDependencies()
+      if (!deps) return { available: false, reason: 'Sandbox runtime did not provide dependency status' }
       if (deps.errors.length > 0) {
         return { available: false, reason: `Missing Linux dependencies: ${deps.errors.join('; ')}` }
       }
@@ -1734,10 +1997,8 @@ export async function checkAvailability(): Promise<{ available: boolean; reason?
   }
 
   if (process.platform === 'win32') {
-    // Native Windows runs code without an OS sandbox (see docs/technical/windows-sandbox.md).
-    // The bundled Node runtime is always present, so `node` is available; the `bash` language
-    // additionally needs Git Bash or WSL on PATH, which execCode checks at call time.
-    return { available: true }
+    // Probe actual MXC support; never substitute unconfined execution.
+    return probeMxc()
   }
 
   return { available: false, reason: `Unsupported platform: ${process.platform}` }
@@ -1765,6 +2026,11 @@ export async function initSandboxWithTempDir(
 
   const tempBase = path.join(getSandboxTmpRoot(), sessionId)
   try {
+    if (process.platform === 'win32' && !isLocalWindowsPath(tempBase))
+      return {
+        success: false,
+        error: 'The sandbox temporary root must be a local filesystem without remote reparse targets',
+      }
     mkdirSync(tempBase, { recursive: true })
     const result = await initSandbox(tempBase, sessionId, userWritePaths)
     if (result.success) {
@@ -1841,7 +2107,7 @@ export async function copyFileToSandbox(
   }
 
   try {
-    await writeContentToFile(target.targetPath, content)
+    await writeContentToFile(target.targetPath, content, sessionId)
     return { success: true, sandboxPath: target.targetPath }
   } catch (error) {
     const msg = error instanceof Error ? error.message : String(error)
@@ -1970,8 +2236,16 @@ async function seedAttachmentBlob(
     // baseline so later reseeds can skip. Different bytes mean another file needs this
     // name; relocate the incoming blob, keeping the working copy if there is nowhere
     // else for the blob to go.
-    const existing = await fsReadFile(targetPath)
-    if (contentToFileBuffer(content).equals(toByteView(existing))) {
+    const expected = contentToFileBuffer(content)
+    const digest = createHash('sha256').update(toByteView(expected)).digest('hex')
+    const comparison = await execCode({
+      sessionId,
+      language: 'node',
+      timeout: 30_000,
+      code: `const fs=require('node:fs'),crypto=require('node:crypto');const fd=fs.openSync(${JSON.stringify(targetPath)},'r');try{const stat=fs.fstatSync(fd);if(!stat.isFile()||stat.size!==${expected.length})console.log('different');else{const hash=crypto.createHash('sha256'),buffer=Buffer.alloc(65536);let size=0,n;while((n=fs.readSync(fd,buffer,0,buffer.length,null))>0){size+=n;if(size>${expected.length})throw new Error('Attachment changed during comparison');hash.update(buffer.subarray(0,n));}console.log(hash.digest('hex')===${JSON.stringify(digest)}?'same':'different');}}finally{fs.closeSync(fd);}`,
+    })
+    if (comparison.exitCode !== 0) throw new Error(comparison.stderr || 'Sandboxed attachment comparison failed')
+    if (comparison.stdout.trim() === 'same') {
       recordAttachmentSeed(workDir, seedKey, blobKey)
       return { success: true, sandboxPath: targetPath }
     }
@@ -2002,7 +2276,7 @@ async function seedAttachmentBlob(
     })
   }
 
-  await writeContentToFile(targetPath, content)
+  await writeContentToFile(targetPath, content, sessionId)
   recordAttachmentSeed(workDir, seedKey, blobKey)
   return { success: true, sandboxPath: targetPath }
 }
@@ -2041,7 +2315,7 @@ async function writeOrRelocateAttachmentSeed(params: {
       recordAttachmentSeed(workDir, seedKey, blobKey)
       return { success: true, sandboxPath: targetPath }
     }
-    await writeContentToFile(targetPath, content)
+    await writeContentToFile(targetPath, content, sessionId)
     recordAttachmentSeed(workDir, seedKey, blobKey)
     return { success: true, sandboxPath: targetPath }
   }
@@ -2143,7 +2417,7 @@ export async function exportFileFromSandbox(
 
     // Security: ensure resolved path is inside a known sandbox working directory
     const isInsideSandbox = sandboxRoots.some(
-      (root) => resolvedPath === root || resolvedPath!.startsWith(root + path.sep)
+      (root) => resolvedPath === root || resolvedPath?.startsWith(root + path.sep)
     )
     if (!isInsideSandbox) {
       return { success: false, error: 'Access denied: path is outside the sandbox' }

@@ -211,7 +211,22 @@ export interface Platform extends Storage {
     timeout?: number
     sessionId?: string
     toolCallId?: string
+    fileAccessToken?: string
+    maxOutputBytes?: number
+    approvalSource?: import('@shared/types/user-exec').UserExecApprovalSource
   }): Promise<SandboxExecResult>
+  sandboxPlanFileAccess?(params: {
+    sessionId: string
+    path: string
+    access: 'read' | 'write'
+  }): Promise<{ authorized: boolean; capability: import('@shared/work-mode-policy').FileAccessCapability }>
+  sandboxApproveUrl?(url: string): Promise<string>
+  sandboxFetchUrl?(params: { url: string; token: string }): Promise<import('@shared/work-mode-policy').WorkUrlResult>
+  sandboxApproveFileAccess?(params: {
+    sessionId: string
+    toolCallId: string
+    capability: import('@shared/work-mode-policy').FileAccessCapability
+  }): Promise<string>
   sandboxRunCommand?(params: {
     command: string
     shell: 'bash' | 'powershell'
@@ -219,7 +234,13 @@ export interface Platform extends Storage {
     timeout?: number
     sessionId?: string
     toolCallId: string
+    fileAccessTokens?: string[]
+    approvalSource?: import('@shared/types/user-exec').UserExecApprovalSource
   }): Promise<import('@shared/sandbox-provider').SandboxRunCommandResult>
+  sandboxPlanCommand?(params: {
+    command: string
+    cwd: string
+  }): Promise<{ unknown: boolean; destructive?: boolean; operations: { operation: 'read' | 'write'; path: string }[] }>
   sandboxRead?(params: {
     filePath: string
     offset?: number

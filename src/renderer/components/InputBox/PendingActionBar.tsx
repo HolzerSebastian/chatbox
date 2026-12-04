@@ -5,6 +5,7 @@ import {
   canRememberToolApproval,
   listPendingPauseInteractions,
   type PendingPauseInteraction,
+  requiresManualApproval,
 } from '@chatbox/core/message-approval'
 import { Box, Button, Checkbox, Group, Loader, Menu, Spoiler, Text, UnstyledButton } from '@mantine/core'
 import { AutomationStateAttr, TestId } from '@shared/automation/testids'
@@ -371,6 +372,11 @@ const ApprovalBody: FC<{
     case 'command_escalation_approval':
       return (
         <>
+          <Text size="xs" c="chatbox-error">
+            {t(
+              'Host execution runs with your account permissions outside sandbox protections. This approval applies once to this exact command and working directory.'
+            )}
+          </Text>
           <PayloadBlock>{pauseReason.command}</PayloadBlock>
           <ExplanationText {...explanation}>{pauseReason.justification}</ExplanationText>
         </>
@@ -688,7 +694,9 @@ const PendingActionBarContent: FC<PendingActionContentProps> = ({ sessionId, mes
   const [expandedExplanationKey, setExpandedExplanationKey] = useState<string | null>(null)
   const isExplanationExpanded = currentKey !== undefined && expandedExplanationKey === currentKey
   const isAutoResponding = approvalResponseTimers.isResponding(sessionId, currentKey ?? '')
-  if (isAutoResponding) lastActionRef.current = approvalPolicy.approveOnTimeout ? 'approve' : 'deny'
+  const approveOnTimeout =
+    approvalPolicy.approveOnTimeout && !(current?.kind === 'approval' && requiresManualApproval(current.pauseReason))
+  if (isAutoResponding) lastActionRef.current = approveOnTimeout ? 'approve' : 'deny'
   const isActing = acting?.interactionKey === currentKey || isAutoResponding
   const hasCountdown = current?.kind === 'approval' && approvalPolicy.autoResponseTimer
   const approvalTimeoutMs = approvalPolicy.timeoutSeconds * 1000
@@ -850,7 +858,7 @@ const PendingActionBarContent: FC<PendingActionContentProps> = ({ sessionId, mes
               ? {
                   remainingMs: countdownRemainingMs,
                   paused: isExplanationExpanded,
-                  approveOnTimeout: approvalPolicy.approveOnTimeout,
+                  approveOnTimeout,
                 }
               : null
           }

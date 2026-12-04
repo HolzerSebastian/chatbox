@@ -1,10 +1,10 @@
-import { spawn } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import type { MarketplaceSkill } from '@shared/types/skills'
 import { app, BrowserWindow, ipcMain, shell } from 'electron'
 import { resolveFailedCommandRetry } from '../command-execution-policy'
+import { HostExecutionApprovals } from '../host-execution-approval'
 import { getLoginShellPath } from '../sandbox/login-shell-env'
 import { getLogger } from '../util'
 import { discoverBuiltinSkills, ensureBuiltinSeeded, syncBuiltinSkills } from './builtin-sync'
@@ -30,6 +30,7 @@ import { isValidSkillName } from './validation'
 const log = getLogger('skills:ipc-handlers')
 
 const userExecRunner = createDefaultUserExecRunner()
+const hostApprovals = new HostExecutionApprovals()
 
 function getSkillsDir(): string {
   return path.join(app.getPath('userData'), 'skills')
@@ -179,104 +180,12 @@ export function registerSkillsHandlers() {
     ): Promise<{ success: boolean; stdout: string; stderr: string; exitCode: number | null }> => {
       const { skillName, scriptName, args = [] } = params
 
-      try {
-        if (!skillName || !scriptName) {
-          throw new Error('Skill name and script name are required')
-        }
-
-        if (skillName.includes('..') || skillName.includes('/') || skillName.includes('\\')) {
-          throw new Error('Invalid skill name: path traversal not allowed')
-        }
-
-        if (scriptName.includes('..') || scriptName.includes('/') || scriptName.includes('\\')) {
-          throw new Error('Invalid script name: path traversal not allowed')
-        }
-
-        const skillsDir = getSkillsDir()
-        const scriptPath = path.join(skillsDir, skillName, 'scripts', scriptName)
-        if (!fs.existsSync(scriptPath)) {
-          throw new Error(`Script not found: ${scriptName}`)
-        }
-        const resolvedSkillsDir = fs.realpathSync(skillsDir)
-        const resolvedScriptPath = fs.realpathSync(scriptPath)
-        if (!resolvedScriptPath.startsWith(`${resolvedSkillsDir}${path.sep}`)) {
-          throw new Error('Script path escapes skills directory')
-        }
-
-        const scriptDir = path.dirname(resolvedScriptPath)
-
-        return await new Promise((resolve) => {
-          const TIMEOUT_MS = 30_000
-          let stdout = ''
-          let stderr = ''
-          let settled = false
-
-          const resolveOnce = (result: {
-            success: boolean
-            stdout: string
-            stderr: string
-            exitCode: number | null
-          }) => {
-            if (settled) {
-              return
-            }
-            settled = true
-            resolve(result)
-          }
-
-          const child = spawn(resolvedScriptPath, args, {
-            cwd: scriptDir,
-            timeout: TIMEOUT_MS,
-            stdio: ['ignore', 'pipe', 'pipe'],
-            env: {
-              PATH: process.env.PATH,
-              HOME: process.env.HOME,
-              LANG: process.env.LANG,
-              TERM: process.env.TERM,
-              SKILL_DIR: path.join(skillsDir, skillName),
-            },
-          })
-
-          const MAX_OUTPUT_BYTES = 1024 * 1024 // 1MB
-          child.stdout.on('data', (data: Buffer) => {
-            if (stdout.length < MAX_OUTPUT_BYTES) stdout += data.toString()
-          })
-
-          child.stderr.on('data', (data: Buffer) => {
-            if (stderr.length < MAX_OUTPUT_BYTES) stderr += data.toString()
-          })
-
-          child.on('error', (error) => {
-            log.error(`skills:execute-script spawn error for ${skillName}/${scriptName}`, error)
-            resolveOnce({ success: false, stdout, stderr: stderr || error.message, exitCode: null })
-          })
-
-          child.on('close', (code, signal) => {
-            if (signal === 'SIGTERM') {
-              resolveOnce({ success: false, stdout, stderr: stderr || 'Script timed out', exitCode: null })
-            } else {
-              resolveOnce({ success: code === 0, stdout, stderr, exitCode: code })
-            }
-          })
-
-          setTimeout(() => {
-            if (settled) {
-              return
-            }
-            if (!child.killed) {
-              child.kill('SIGTERM')
-              resolveOnce({ success: false, stdout, stderr: stderr || 'Script timed out (30s)', exitCode: null })
-            }
-          }, TIMEOUT_MS)
-        })
-      } catch (error) {
-        log.error(`skills:execute-script failed for ${skillName}/${scriptName}`, error)
-        return {
-          success: false,
-          stdout: '',
-          stderr: error instanceof Error ? error.message : 'Unknown error',
-          exitCode: null,
-        }
+      return {
+        success: false,
+        stdout: '',
+        stderr:
+          'Direct skill script execution is disabled. Use run_command so execution remains inside the session sandbox.',
+        exitCode: null,
       }
     }
   )
@@ -346,7 +255,13 @@ export function registerSkillsHandlers() {
     }
   })
 
-  ipcMain.handle('skills:user-exec', (_event, params: UserExecParams) => userExecRunner.run(params))
+  ipcMain.handle('skills:approve-host-execution', (event, params: UserExecParams) =>
+    hostApprovals.issue(event.sender.id, params)
+  )
+  ipcMain.handle('skills:user-exec', (event, params: UserExecParams & { hostApprovalToken?: string }) => {
+    hostApprovals.consume(event.sender.id, params)
+    return userExecRunner.run(params)
+  })
   ipcMain.handle('skills:resolve-user-exec-cwd', (_event, params: Pick<UserExecParams, 'cwd' | 'baseCwd'>) =>
     resolveUserExecCwd(params)
   )

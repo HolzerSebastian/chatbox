@@ -28,6 +28,7 @@ import {
 
 const pause: ApprovalPauseReason = {
   type: 'user_exec_approval',
+  approvalPolicy: 'rememberable',
   command: 'Remove-Item file.txt',
   workdir: 'C:/project',
 }
@@ -71,7 +72,7 @@ describe('remembered tool approval execution', () => {
     await expect(revokePersistentApprovals(90)).rejects.toThrow('Disk full')
     expect(state.approvalRules).toEqual(rules)
     expect(await revokePersistentApprovals(90)).toBe(1)
-    expect(Object.values(state.approvalRules!.allow)).toEqual([now - 20 * day])
+    expect(Object.values(state.approvalRules?.allow)).toEqual([now - 20 * day])
   })
 
   it('does not use an automatic approval revoked while persistence was pending', async () => {
@@ -80,7 +81,8 @@ describe('remembered tool approval execution', () => {
       pause.command,
       undefined,
       undefined,
-      pause.workdir
+      pause.workdir,
+      'rememberable'
     )
     state.approvalRules = rememberApproval(undefined, approvalTaskIdentity('run_command', args, pause), {
       type: 'global',
@@ -95,12 +97,14 @@ describe('remembered tool approval execution', () => {
     const execute = vi.fn(() => {
       throw error
     })
-    const request = withRememberedApprovals({ run_command: { inputSchema: z.unknown(), execute } }, {}).run_command
-      .execute!(args, options)
+    const request = withRememberedApprovals(
+      { run_command: { inputSchema: z.unknown(), execute } },
+      {}
+    ).run_command.execute?.(args, options)
     const rejected = expect(request).rejects.toBe(error)
     await vi.waitFor(() => expect(flush).toHaveBeenCalledOnce())
     state.approvalRules = { v: 2, allow: {} }
-    finish!()
+    finish?.()
     await rejected
     expect(execute).toHaveBeenCalledOnce()
   })
@@ -124,7 +128,8 @@ describe('remembered tool approval execution', () => {
       pause.command,
       undefined,
       undefined,
-      pause.workdir
+      pause.workdir,
+      'rememberable'
     )
     const execute = vi.fn((_args, ctx) => {
       if (!ctx.approved) throw error
@@ -132,14 +137,14 @@ describe('remembered tool approval execution', () => {
     })
     try {
       await expect(
-        withRememberedApprovals({ run_command: { inputSchema: z.unknown(), execute } }, {}).run_command.execute!(
+        withRememberedApprovals({ run_command: { inputSchema: z.unknown(), execute } }, {}).run_command.execute?.(
           args,
           options
         )
       ).rejects.toBe(error)
       expect(execute).toHaveBeenCalledOnce()
     } finally {
-      finish!()
+      finish?.()
       await grant
       await revocation
     }
@@ -152,7 +157,8 @@ describe('remembered tool approval execution', () => {
       pause.command,
       undefined,
       undefined,
-      pause.workdir
+      pause.workdir,
+      'rememberable'
     )
     state.approvalRules = rememberApproval(undefined, approvalTaskIdentity('run_command', args, pause), {
       type: 'project',
@@ -166,7 +172,7 @@ describe('remembered tool approval execution', () => {
       withRememberedApprovals(
         { run_command: { inputSchema: z.unknown(), execute } },
         { sessionId: 'chat', resolveProjectId }
-      ).run_command.execute!(args, options)
+      ).run_command.execute?.(args, options)
     ).rejects.toBe(error)
     expect(execute).toHaveBeenCalledOnce()
   })
@@ -177,7 +183,8 @@ describe('remembered tool approval execution', () => {
       pause.command,
       undefined,
       undefined,
-      pause.workdir
+      pause.workdir,
+      'rememberable'
     )
     state.approvalRules = rememberApproval(undefined, approvalTaskIdentity('run_command', args, pause), {
       type: 'project',
@@ -196,7 +203,7 @@ describe('remembered tool approval execution', () => {
         },
       }
     )
-    await expect(tools.run_command.execute!(args, options)).rejects.toBe(error)
+    await expect(tools.run_command.execute?.(args, options)).rejects.toBe(error)
     expect(execute).toHaveBeenCalledOnce()
     expect(warn).toHaveBeenCalled()
   })
@@ -208,7 +215,14 @@ describe('remembered tool approval execution', () => {
     })
     const execute = vi.fn((_args, ctx) => {
       if (!ctx.approved)
-        throw new UserExecApprovalPausedError(ctx.toolCallId, pause.command, undefined, undefined, pause.workdir)
+        throw new UserExecApprovalPausedError(
+          ctx.toolCallId,
+          pause.command,
+          undefined,
+          undefined,
+          pause.workdir,
+          'rememberable'
+        )
       return { success: true }
     })
     for (const sessionId of ['chat-a', 'chat-b']) {
@@ -216,13 +230,13 @@ describe('remembered tool approval execution', () => {
         { run_command: { inputSchema: z.unknown(), execute } },
         { sessionId, resolveProjectId: async () => 'project-a' }
       )
-      await expect(tools.run_command.execute!(args, options)).resolves.toMatchObject({ success: true })
+      await expect(tools.run_command.execute?.(args, options)).resolves.toMatchObject({ success: true })
     }
     const other = withRememberedApprovals(
       { run_command: { inputSchema: z.unknown(), execute } },
       { sessionId: 'chat-c', resolveProjectId: async () => 'project-b' }
     )
-    await expect(other.run_command.execute!(args, options)).rejects.toBeInstanceOf(UserExecApprovalPausedError)
+    await expect(other.run_command.execute?.(args, options)).rejects.toBeInstanceOf(UserExecApprovalPausedError)
   })
 
   it.each(['global', 'chat'] as const)('does not require project metadata for a %s grant', async (type) => {
@@ -236,14 +250,21 @@ describe('remembered tool approval execution', () => {
     })
     const execute = vi.fn((_args, ctx) => {
       if (!ctx.approved)
-        throw new UserExecApprovalPausedError(ctx.toolCallId, pause.command, undefined, undefined, pause.workdir)
+        throw new UserExecApprovalPausedError(
+          ctx.toolCallId,
+          pause.command,
+          undefined,
+          undefined,
+          pause.workdir,
+          'rememberable'
+        )
       return { success: true }
     })
     const tools = withRememberedApprovals(
       { run_command: { inputSchema: z.unknown(), execute } },
       { sessionId: 'chat-a', resolveProjectId }
     )
-    await expect(tools.run_command.execute!(args, options)).resolves.toMatchObject({ success: true })
+    await expect(tools.run_command.execute?.(args, options)).resolves.toMatchObject({ success: true })
     expect(resolveProjectId).not.toHaveBeenCalled()
   })
   it('refuses remembered grants for deletion even if an imported pause omits its policy', async () => {
@@ -269,7 +290,7 @@ describe('remembered tool approval execution', () => {
       throw error
     })
     const wrapped = withRememberedApprovals({ delete_files: { inputSchema: z.unknown(), execute } }, {})
-    await expect(async () => wrapped.delete_files.execute!(args, options)).rejects.toBe(error)
+    await expect(async () => wrapped.delete_files.execute?.(args, options)).rejects.toBe(error)
     expect(execute).toHaveBeenCalledOnce()
     expect(flush).not.toHaveBeenCalled()
   })
@@ -292,7 +313,7 @@ describe('remembered tool approval execution', () => {
       throw error
     })
     const wrapped = withRememberedApprovals({ future_tool: { inputSchema: z.unknown(), execute } }, {})
-    await expect(wrapped.future_tool.execute!(args, options)).rejects.toBe(error)
+    await expect(wrapped.future_tool.execute?.(args, options)).rejects.toBe(error)
     expect(execute).toHaveBeenCalledOnce()
     expect(flush).not.toHaveBeenCalled()
   })
@@ -300,17 +321,24 @@ describe('remembered tool approval execution', () => {
     await rememberToolApproval(part, { type: 'global' })
     await rememberToolApproval(part, { type: 'global' })
     expect(flush).toHaveBeenCalledTimes(2)
-    expect(Object.keys(state.approvalRules!.allow)).toHaveLength(1)
+    expect(Object.keys(state.approvalRules?.allow ?? {})).toHaveLength(1)
     const execute = vi.fn((_args, ctx) => {
       if (!ctx.approved)
-        throw new UserExecApprovalPausedError(ctx.toolCallId, pause.command, undefined, undefined, pause.workdir)
+        throw new UserExecApprovalPausedError(
+          ctx.toolCallId,
+          pause.command,
+          undefined,
+          undefined,
+          pause.workdir,
+          'rememberable'
+        )
       expect(ctx.approvalWorkdir).toBe(pause.workdir)
       return { success: true }
     })
     const tools = withRememberedApprovals({ run_command: { inputSchema: z.unknown(), execute } } as ToolSet, {
       sessionId: 'another-chat',
     })
-    await expect(tools.run_command.execute!(args, options)).resolves.toEqual({ success: true })
+    await expect(tools.run_command.execute?.(args, options)).resolves.toEqual({ success: true })
     expect(execute).toHaveBeenCalledTimes(2)
   })
 
@@ -320,18 +348,19 @@ describe('remembered tool approval execution', () => {
       pause.command,
       undefined,
       undefined,
-      pause.workdir
+      pause.workdir,
+      'rememberable'
     )
     const execute = vi.fn(() => {
       throw error
     })
     const tools = withRememberedApprovals({ run_command: { inputSchema: z.unknown(), execute } } as ToolSet, {})
-    await expect(tools.run_command.execute!(args, options)).rejects.toBe(error)
+    await expect(tools.run_command.execute?.(args, options)).rejects.toBe(error)
     expect(execute).toHaveBeenCalledOnce()
     execute.mockImplementation(() => {
       throw new Error('Execution failed')
     })
-    await expect(tools.run_command.execute!(args, options)).rejects.toThrow('Execution failed')
+    await expect(tools.run_command.execute?.(args, options)).rejects.toThrow('Execution failed')
   })
 
   it('rolls back a grant when persistence fails', async () => {
@@ -356,8 +385,10 @@ describe('remembered tool approval execution', () => {
       expect(ctx.approvalFileVersion).toBe('fresh')
       return { success: true }
     })
-    await withRememberedApprovals({ edit_file: { inputSchema: z.unknown(), execute } } as ToolSet, {}).edit_file
-      .execute!(args, options)
+    await withRememberedApprovals(
+      { edit_file: { inputSchema: z.unknown(), execute } } as ToolSet,
+      {}
+    ).edit_file.execute?.(args, options)
     expect(execute).toHaveBeenCalledTimes(2)
   })
 
@@ -384,8 +415,13 @@ describe('remembered tool approval execution', () => {
       expect(ctx.approvalRetryOf).toBe('fresh-retry')
       return { success: true }
     })
-    await withRememberedApprovals({ run_command: { inputSchema: z.unknown(), execute } } as ToolSet, {}).run_command
-      .execute!(args, options)
+    await expect(
+      withRememberedApprovals(
+        { run_command: { inputSchema: z.unknown(), execute } } as ToolSet,
+        {}
+      ).run_command.execute?.(args, options)
+    ).rejects.toMatchObject({ name: 'CommandEscalationApprovalPausedError' })
+    expect(execute).toHaveBeenCalledOnce()
   })
 
   it('checks cancellation before an approved retry', async () => {
@@ -393,11 +429,20 @@ describe('remembered tool approval execution', () => {
     const controller = new AbortController()
     controller.abort()
     const execute = vi.fn(() => {
-      throw new UserExecApprovalPausedError(options.toolCallId, pause.command, undefined, undefined, pause.workdir)
+      throw new UserExecApprovalPausedError(
+        options.toolCallId,
+        pause.command,
+        undefined,
+        undefined,
+        pause.workdir,
+        'rememberable'
+      )
     })
     await expect(
-      withRememberedApprovals({ run_command: { inputSchema: z.unknown(), execute } } as ToolSet, {}).run_command
-        .execute!(args, {
+      withRememberedApprovals(
+        { run_command: { inputSchema: z.unknown(), execute } } as ToolSet,
+        {}
+      ).run_command.execute?.(args, {
         ...options,
         abortSignal: controller.signal,
       })

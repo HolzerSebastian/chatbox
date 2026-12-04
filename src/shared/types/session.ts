@@ -2,6 +2,7 @@ import type { JSONValue, ProviderMetadata } from 'ai'
 import { z } from 'zod'
 import { FileDeletionApprovalDetailsSchema } from '../file-deletion'
 import { SessionSettingsSchema } from '../types/settings'
+import { FileAccessCapabilitySchema } from '../work-mode-policy'
 import { MemoryToolContextSchema, SessionPromptContextSnapshotSchema } from './agent-persona'
 import { ModelProviderEnum } from './provider'
 
@@ -210,6 +211,7 @@ export const AppActionApprovalDetailsSchema = z.discriminatedUnion('type', [
   ImageGenerationApprovalDetailsSchema,
   BrowserUploadApprovalDetailsSchema,
   FileDeletionApprovalDetailsSchema,
+  z.object({ type: z.literal('network_request'), url: z.string(), destination: FileAccessCapabilitySchema.optional() }),
 ])
 
 /**
@@ -269,6 +271,8 @@ export const MessageToolCallPartSchema = z.object({
       }),
       z.object({
         type: z.literal('file_mutation_approval'),
+        capability: FileAccessCapabilitySchema.optional(),
+        capabilities: z.array(FileAccessCapabilitySchema).min(1).max(32).optional(),
         approvalPolicy: z.enum(['once', 'rememberable']).optional(),
         title: z.string(),
         preview: z.string(),

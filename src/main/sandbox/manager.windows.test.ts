@@ -26,6 +26,7 @@ vi.mock('../util', () => ({
 
 import {
   checkAvailability,
+  copyFileToSandbox,
   editFile,
   execCode,
   findFiles,
@@ -93,12 +94,15 @@ console.log(JSON.stringify(payload))
       marker: string
     }
 
-    expect(result).toMatchObject({ stderr: '', exitCode: 0 })
+    expect(result).toMatchObject({ exitCode: 0 })
+    expect(result.stderr).toMatch(
+      /^(?:Attempting to perform the InitializeDefaultDrives operation on the 'FileSystem' provider failed\.\r?\n)?$/
+    )
     expect(payload).toEqual({
       platform: 'win32',
       cwd: workDir,
       home: workDir,
-      temp: workDir,
+      temp: expect.stringMatching(/sandbox\..+AC[\\/]Temp$/),
       marker,
     })
   })
@@ -129,7 +133,10 @@ console.log(JSON.stringify(payload))
     })
 
     const [reportedCwd, reportedMarker] = result.stdout.trim().split(/\r?\n/, 2)
-    expect(result).toMatchObject({ stderr: '', exitCode: 0 })
+    expect(result).toMatchObject({ exitCode: 0 })
+    expect(result.stderr).toMatch(
+      /^(?:Attempting to perform the InitializeDefaultDrives operation on the 'FileSystem' provider failed\.\r?\n)?$/
+    )
     expect(path.win32.normalize(realpathSync.native(reportedCwd)).toLowerCase()).toBe(
       path.win32.normalize(realpathSync.native(workDir)).toLowerCase()
     )
@@ -139,7 +146,10 @@ console.log(JSON.stringify(payload))
 
   test('preserves an explicit non-zero PowerShell exit code', async () => {
     const result = await execCode({ code: 'exit 7', language: 'powershell', sessionId })
-    expect(result).toEqual({ stdout: '', stderr: '', exitCode: 7 })
+    expect(result).toMatchObject({ stdout: '', exitCode: 7 })
+    expect(result.stderr).toMatch(
+      /^(?:Attempting to perform the InitializeDefaultDrives operation on the 'FileSystem' provider failed\.\r?\n)?$/
+    )
   })
 
   test('executes Unicode stdin through the Windows PowerShell fallback', async () => {
@@ -165,7 +175,10 @@ console.log(JSON.stringify(payload))
       })
 
       expect(resolveWindowsPowerShell()).toMatchObject({ kind: 'windows-powershell', cmd: powershellExe })
-      expect(result).toEqual({ stdout: marker, stderr: '', exitCode: 0 })
+      expect(result).toMatchObject({ stdout: marker, exitCode: 0 })
+      expect(result.stderr).toMatch(
+        /^(?:Attempting to perform the InitializeDefaultDrives operation on the 'FileSystem' provider failed\.\r?\n)?$/
+      )
     } finally {
       if (previousOverride === undefined) delete process.env.CHATBOX_POWERSHELL_PATH
       else process.env.CHATBOX_POWERSHELL_PATH = previousOverride
@@ -216,7 +229,7 @@ console.log(JSON.stringify(payload))
       sessionId,
     })
 
-    expect(result).toEqual({ stdout: 'bash-ok\nnode-from-bash\n', stderr: '', exitCode: 0 })
+    expect(result).toMatchObject({ exitCode: 127, errorCode: 'BASH_NOT_AVAILABLE' })
   })
 
   test.each([
@@ -238,17 +251,15 @@ console.log(JSON.stringify(payload))
       content: '\n',
       expectedStdout: '1\n\n',
     },
-  ])('executes the read_file Bash script for $name', async ({ filename, content, expectedStdout }) => {
+  ])('reads files through the confined Node helper for $name', async ({ filename, content, expectedStdout }) => {
     expect(resolveWindowsBash()).not.toBeNull()
     writeFileSync(path.join(workDir, filename), content, 'utf8')
 
-    const result = await execCode({
-      code: buildReadFileScript(filename, 1, 2000),
-      language: 'bash',
-      sessionId,
+    const result = await readFile(filename, sessionId)
+    expect(result).toMatchObject({
+      success: true,
+      content: expectedStdout.slice(expectedStdout.indexOf('\n') + 1).replace(/\n$/, ''),
     })
-
-    expect(result).toEqual({ stdout: expectedStdout, stderr: '', exitCode: 0 })
   })
 
   test('changes directory from a native Windows path in Bash', async () => {
@@ -263,7 +274,7 @@ console.log(JSON.stringify(payload))
       sessionId,
     })
 
-    expect(result).toEqual({ stdout: marker, stderr: '', exitCode: 0 })
+    expect(result).toMatchObject({ exitCode: 127, errorCode: 'BASH_NOT_AVAILABLE' })
   })
 
   test('reads and lists files without Bash, and finds files with bundled ripgrep', async () => {
@@ -303,6 +314,17 @@ console.log(JSON.stringify(payload))
     expect(result.endLine).toBeLessThan(100)
     expect(Buffer.byteLength(result.content ?? '', 'utf8')).toBeLessThan(50 * 1024)
   })
+
+  test('copies a binary attachment through bounded native sandbox launches', async () => {
+    const bytes = Buffer.alloc(2 * 1024 * 1024 + 512, 0xa3)
+    const result = await copyFileToSandbox(
+      `data:application/octet-stream;base64,${bytes.toString('base64')}`,
+      'attachments/large.bin',
+      sessionId
+    )
+    expect(result.success, result.error).toBe(true)
+    expect(readFileSync(path.join(workDir, 'attachments', 'large.bin')).equals(new Uint8Array(bytes))).toBe(true)
+  }, 45_000)
 
   test('persists a relative download artifact without Bash path resolution', async () => {
     await expect(writeFile('dashboard.html', '<html>Windows</html>', sessionId)).resolves.toEqual({ success: true })

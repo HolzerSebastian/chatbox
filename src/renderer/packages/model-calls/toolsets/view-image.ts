@@ -30,6 +30,7 @@ import type { ModelMessage, ToolResultPart, ToolSet } from 'ai'
 import { getImageBase64AndResize, MODEL_IMAGE_MAX_DIMENSION, svgToPngBase64 } from '@/packages/pic_utils'
 import platform from '@/platform'
 import { saveImage } from '@/utils/image'
+import { ensureFileAccess, withFileAccess } from './file-access'
 import { isAbsolutePath, normalizeToolPathForPlatform } from './filesystem'
 import { asRecord, stringField } from './model-output'
 import { remapPhantomHomePathForProvider } from './sandbox-paths'
@@ -118,26 +119,34 @@ function parseDataUrl(dataUrl: string): { base64Data: string; mediaType: string 
 
 async function readImageBytes(
   context: ViewImageContext,
-  filePath: string
+  filePath: string,
+  approval: {
+    toolCallId: string
+    approved?: boolean
+    approvalCapability?: import('@shared/work-mode-policy').FileAccessCapability
+    approvalSource?: string
+  }
 ): Promise<{ bytes: ArrayBuffer } | { error: string }> {
+  if (platform.type === 'desktop' && context.provider?.type !== 'local')
+    return { error: 'Image filesystem access requires the local Work Mode sandbox and scoped authorization.' }
+  if (context.provider?.type === 'local') {
+    const grant = await ensureFileAccess(context, filePath, 'read', approval)
+    const provider = withFileAccess(context, grant.token, approval.toolCallId, approval).provider!
+    const result = await provider.exec({
+      language: 'node',
+      maxOutputBytes: 30 * 1024 * 1024,
+      code: `const fs=require('fs');const file=${JSON.stringify(grant.path)};const fd=fs.openSync(file,'r');const stat=fs.fstatSync(fd);if(!stat.isFile()||stat.size>${VIEW_IMAGE_MAX_READ_BYTES})throw new Error('Image exceeds the file limit');const data=Buffer.alloc(${VIEW_IMAGE_MAX_READ_BYTES + 1});let size=0;while(size<data.length){const n=fs.readSync(fd,data,size,data.length-size,null);if(!n)break;size+=n;}fs.closeSync(fd);if(size>${VIEW_IMAGE_MAX_READ_BYTES})throw new Error('Image exceeds the file limit');console.log(data.subarray(0,size).toString('base64'));`,
+    })
+    if (result.exitCode !== 0) return { error: result.stderr }
+    const binary = atob(result.stdout.trim())
+    return { bytes: Uint8Array.from(binary, (character) => character.charCodeAt(0)).buffer }
+  }
   if (!isAbsolutePath(filePath)) {
     // Relative paths resolve inside the session sandbox working directory.
     if (!context.provider || !context.sessionId) {
       return { error: 'Relative paths require an active session sandbox. Use an absolute path instead.' }
     }
-    if (context.provider.type !== 'local') {
-      return { error: 'view_image only supports the local sandbox. Use an absolute path on the user filesystem.' }
-    }
-    const setup = await context.provider.init(context.sessionId)
-    if (!setup.success) return { error: setup.error ?? 'Sandbox is not available' }
-    const status = await context.provider.getStatus().catch(() => null)
-    const workingDirectory = status?.workingDirectory
-    if (!workingDirectory) return { error: 'Sandbox working directory is unavailable' }
-    if (!platform.sandboxReadFileBytes) return { error: 'Image viewing is not available on this platform' }
-    const joinedPath = `${workingDirectory.replace(/[\\/]+$/, '')}/${filePath}`
-    return toReadOutcome(
-      await platform.sandboxReadFileBytes({ filePath: joinedPath, maxBytes: VIEW_IMAGE_MAX_READ_BYTES })
-    )
+    return { error: 'view_image only supports the local sandbox for filesystem images.' }
   }
   // Absolute paths read the host filesystem (read-only, same policy as list_files /
   // search_files). Sandbox working dirs and persisted artifacts are host paths too.
@@ -189,6 +198,9 @@ export interface ViewImageToolSetResult {
     filePath: string
     /** Step messages; absent when a paused or failed call is resumed outside a model step. */
     messages?: ModelMessage[]
+    approved?: boolean
+    approvalCapability?: import('@shared/work-mode-policy').FileAccessCapability
+    approvalSource?: string
   }): Promise<ViewImageToolResult | { error: string }>
 }
 
@@ -215,6 +227,11 @@ export function withImageFileReading(
         toolCallId: toolOptions.toolCallId,
         filePath: (input as { file_path: string }).file_path,
         messages: toolOptions.messages,
+        approved: (toolOptions as { approved?: boolean }).approved,
+        approvalCapability: (
+          toolOptions as { approvalCapability?: import('@shared/work-mode-policy').FileAccessCapability }
+        ).approvalCapability,
+        approvalSource: (toolOptions as { approvalSource?: string }).approvalSource,
       })
     },
     toModelOutput: (options: { toolCallId: string; input: unknown; output: unknown }) => {
@@ -344,7 +361,14 @@ export function buildViewImageToolSet(context: ViewImageContext): ViewImageToolS
     return buildViewImageToolResultContent(parsed)
   }
 
-  const viewFile: ViewImageToolSetResult['viewFile'] = async ({ toolCallId, filePath: requestedPath, messages }) => {
+  const viewFile: ViewImageToolSetResult['viewFile'] = async ({
+    toolCallId,
+    filePath: requestedPath,
+    messages,
+    approved,
+    approvalCapability,
+    approvalSource,
+  }) => {
     reserveImageCall(messages)
     if (isUploadedFilePath(requestedPath))
       return {
@@ -353,7 +377,12 @@ export function buildViewImageToolSet(context: ViewImageContext): ViewImageToolS
     let filePath = await remapPhantomHomePathForProvider(requestedPath, context.provider)
     filePath = normalizeToolPathForPlatform(filePath)
 
-    const readResult = await readImageBytes(context, filePath)
+    const readResult = await readImageBytes(context, filePath, {
+      toolCallId,
+      approved,
+      approvalCapability,
+      approvalSource,
+    })
     if ('error' in readResult) return { error: readResult.error }
     const sourceBytes = new Uint8Array(readResult.bytes)
 
@@ -433,6 +462,11 @@ export function buildViewImageToolSet(context: ViewImageContext): ViewImageToolS
         toolCallId: toolOptions.toolCallId,
         filePath: (input as { file_path: string }).file_path,
         messages: toolOptions.messages,
+        approved: (toolOptions as { approved?: boolean }).approved,
+        approvalCapability: (
+          toolOptions as { approvalCapability?: import('@shared/work-mode-policy').FileAccessCapability }
+        ).approvalCapability,
+        approvalSource: (toolOptions as { approvalSource?: string }).approvalSource,
       }),
     // Within the running generation, later steps must receive the actual image — never
     // base64-as-text. Media-capable protocols embed it in the tool result; others get a

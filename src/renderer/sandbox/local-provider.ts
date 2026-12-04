@@ -190,6 +190,9 @@ export class LocalSandboxProvider implements SandboxProvider {
     language: SandboxExecLanguage
     timeout?: number
     toolCallId?: string
+    fileAccessToken?: string
+    maxOutputBytes?: number
+    approvalSource?: import('@shared/types/user-exec').UserExecApprovalSource
   }): Promise<SandboxExecResult> {
     const timeout = params.timeout ?? DEFAULT_EXEC_TIMEOUT
     if (!platform.sandboxExecCode) {
@@ -203,6 +206,9 @@ export class LocalSandboxProvider implements SandboxProvider {
       timeout,
       sessionId: this.sessionId ?? undefined,
       ...(params.toolCallId ? { toolCallId: params.toolCallId } : {}),
+      ...(params.fileAccessToken ? { fileAccessToken: params.fileAccessToken } : {}),
+      ...(params.maxOutputBytes ? { maxOutputBytes: params.maxOutputBytes } : {}),
+      ...(params.approvalSource ? { approvalSource: params.approvalSource } : {}),
     })
   }
 
@@ -212,6 +218,8 @@ export class LocalSandboxProvider implements SandboxProvider {
     workdir?: string
     timeout?: number
     toolCallId: string
+    fileAccessTokens?: string[]
+    approvalSource?: import('@shared/types/user-exec').UserExecApprovalSource
   }): Promise<SandboxRunCommandResult> {
     if (!platform.sandboxRunCommand) {
       return { stdout: '', stderr: 'Sandbox command execution is unavailable on this platform', exitCode: 1 }

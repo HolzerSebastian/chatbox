@@ -64,7 +64,7 @@ describe('operation log', () => {
     expect(log).toContain('"stderrBytes":300')
   })
 
-  it('includes bounded output previews for failed operations', () => {
+  it('does not retain output payloads even for failed operations', () => {
     const log = buildOperationFinishLog({
       operationId: 'op-1',
       success: false,
@@ -75,8 +75,7 @@ describe('operation log', () => {
     })
 
     expect(log.length).toBeLessThan(2500)
-    expect(log).toContain('stderrPreview')
-    expect(log).toContain('token=[REDACTED]')
+    expect(log).not.toContain('stderrPreview')
     expect(log).not.toContain('token=secret')
   })
 
@@ -88,7 +87,8 @@ describe('operation log', () => {
     })
 
     expect(log).toContain('"commandHash"')
-    expect(log).toContain('"commandPreview":"echo hello"')
+    expect(log).not.toContain('commandPreview')
+    expect(log).toContain('"executionMode":"host"')
   })
 
   it('records how a user command was approved', () => {

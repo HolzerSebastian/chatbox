@@ -4,23 +4,32 @@ import { z } from 'zod'
 import type { ApprovalPauseReason } from '../../message-approval'
 
 const approvalKey = z.string().regex(/^[a-f0-9]{64}$/)
+const scopeSchema = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('global') }),
+  z.object({ type: z.literal('chat'), id: z.string().min(1) }),
+  z.object({ type: z.literal('project'), id: z.string().min(1) }),
+])
 const datedApprovalRulesSchema = z
   .object({
     v: z.literal(2),
     allow: z.record(approvalKey, z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER)),
+    /** Optional metadata for inspectable capabilities; legacy exact grants stay compact. */
+    details: z.record(approvalKey, z.object({ scope: scopeSchema, task: z.string().max(10000) })).optional(),
   })
   .strict()
 /** One SHA-256 key and grant timestamp per decision. Zero means an undated legacy grant. */
-export const ApprovalRulesSchema = z.union([
-  datedApprovalRulesSchema,
-  z
-    .object({ v: z.literal(1), allow: z.record(approvalKey, z.literal(1)) })
-    .strict()
-    .transform((legacy) => ({
-      v: 2 as const,
-      allow: Object.fromEntries(Object.keys(legacy.allow).map((key) => [key, 0])),
-    })),
-])
+export const ApprovalRulesSchema = z
+  .union([
+    datedApprovalRulesSchema,
+    z
+      .object({ v: z.literal(1), allow: z.record(approvalKey, z.literal(1)) })
+      .strict()
+      .transform((legacy) => ({
+        v: 2 as const,
+        allow: Object.fromEntries(Object.keys(legacy.allow).map((key) => [key, 0])),
+      })),
+  ])
+  .pipe(datedApprovalRulesSchema)
 export type ApprovalRules = z.infer<typeof ApprovalRulesSchema>
 export type ApprovalScope = { type: 'global' } | { type: 'chat'; id: string } | { type: 'project'; id: string }
 export interface ApprovalRuleContext {
@@ -43,6 +52,10 @@ function canonical(value: unknown): unknown {
 
 /** Excludes call IDs, explanations, retry IDs and file versions, which change between identical tasks. */
 export function approvalTaskIdentity(toolName: string, args: unknown, pause: ApprovalPauseReason): string {
+  // A validated file capability covers the requested resource and operation, independent of text payload.
+  // Execution mode, canonical resource and current machine policy remain part of the match.
+  if (pause.type === 'file_mutation_approval' && pause.capability)
+    return JSON.stringify(canonical([2, pause.capability]))
   // The resolved workdir below is authoritative. Retry prose and timing do not change the authorized command.
   const taskArgs =
     toolName === 'run_command' && args && typeof args === 'object' && !Array.isArray(args)
@@ -59,6 +72,14 @@ export function approvalTaskIdentity(toolName: string, args: unknown, pause: App
         ? { title: pause.title }
         : { action: pause.action, preview: pause.preview, details: pause.details }
   return JSON.stringify(canonical([1, toolName, taskArgs, pause.type, boundary]))
+}
+
+export function approvalTaskIdentities(toolName: string, args: unknown, pause: ApprovalPauseReason): string[] {
+  return pause.type === 'file_mutation_approval' && pause.capabilities
+    ? pause.capabilities.map((capability) =>
+        approvalTaskIdentity(toolName, args, { ...pause, capabilities: undefined, capability })
+      )
+    : [approvalTaskIdentity(toolName, args, pause)]
 }
 
 function ruleKey(task: string, scope: ApprovalScope): string {
@@ -87,7 +108,16 @@ export function rememberApproval(
   const key = ruleKey(task, scope)
   if (rules && hasGrant(rules, key)) return rules
   if (!Number.isSafeInteger(now) || now < 0) throw new Error('Invalid approval date')
-  return { v: 2, allow: { ...rules?.allow, [key]: now } }
+  const capability = fileCapability(task)
+  return {
+    v: 2,
+    allow: { ...rules?.allow, [key]: now },
+    ...(capability
+      ? { details: { ...rules?.details, [key]: { scope, task } } }
+      : rules?.details
+        ? { details: rules.details }
+        : {}),
+  }
 }
 
 /** Includes the cutoff date and undated grants; revocation does not refresh surviving grants. */
@@ -108,7 +138,13 @@ export function revokeApprovalRules(
     Object.entries(rules?.allow ?? {}).filter(([, grantedAt]) => grantedAt !== 0 && grantedAt > cutoff)
   )
   if (rules && Object.keys(allow).length === Object.keys(rules.allow).length) return rules
-  return { v: 2, allow }
+  return {
+    v: 2,
+    allow,
+    ...(rules?.details
+      ? { details: Object.fromEntries(Object.entries(rules.details).filter(([key]) => Object.hasOwn(allow, key))) }
+      : {}),
+  }
 }
 
 export function hasRememberedApproval(
@@ -120,6 +156,52 @@ export function hasRememberedApproval(
   return (
     hasGrant(rules, ruleKey(task, { type: 'global' })) ||
     (!!context.sessionId && hasGrant(rules, ruleKey(task, { type: 'chat', id: context.sessionId }))) ||
-    (!!context.projectId && hasGrant(rules, ruleKey(task, { type: 'project', id: context.projectId })))
+    (!!context.projectId && hasGrant(rules, ruleKey(task, { type: 'project', id: context.projectId }))) ||
+    matchesFileCapability(rules, task, context)
   )
+}
+
+function fileCapability(task: string): Record<string, unknown> | undefined {
+  try {
+    const value = JSON.parse(task)
+    if (value[0] === 2 && value[1]?.kind === 'filesystem' && value[1]?.executionMode === 'sandbox') return value[1]
+  } catch {
+    return undefined
+  }
+  return undefined
+}
+
+function matchesFileCapability(rules: ApprovalRules, task: string, context: ApprovalRuleContext): boolean {
+  const requested = fileCapability(task)
+  if (!requested) return false
+  const normalized = (value: unknown) =>
+    typeof value === 'string'
+      ? (requested.platform === 'win32' ? value.replaceAll('\\', '/').toLowerCase() : value).replace(/\/+$/, '')
+      : ''
+  return Object.entries(rules.details ?? {}).some(([key, detail]) => {
+    if (!hasGrant(rules, key) || ruleKey(detail.task, detail.scope) !== key) return false
+    if (detail.scope.type === 'chat' && detail.scope.id !== context.sessionId) return false
+    if (detail.scope.type === 'project' && detail.scope.id !== context.projectId) return false
+    const allowed = fileCapability(detail.task)
+    if (
+      !allowed ||
+      allowed.resourceType !== 'directory' ||
+      allowed.access !== requested.access ||
+      allowed.policyKey !== requested.policyKey ||
+      allowed.platform !== requested.platform
+    )
+      return false
+    const root = normalized(allowed.canonicalPath),
+      target = normalized(requested.canonicalPath)
+    // Native planning canonicalizes each request; only path-segment containment can inherit a directory capability.
+    return root.length > 1 && (target === root || target.startsWith(`${root}/`))
+  })
+}
+
+export function revokeApprovalKey(rules: ApprovalRules | undefined, key: string): ApprovalRules {
+  const allow = { ...rules?.allow }
+  delete allow[key]
+  const details = { ...rules?.details }
+  delete details[key]
+  return { v: 2, allow, ...(rules?.details ? { details } : {}) }
 }

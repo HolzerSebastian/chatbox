@@ -90,6 +90,7 @@ export const skillsController = {
       shell?: 'bash' | 'powershell'
       baseCwd?: string
       injectBundledNode?: boolean
+      hostApprovalToken?: string
     }
   ): Promise<SkillScriptResult> {
     return window.electronAPI.invoke('skills:user-exec', { command, ...options })
@@ -97,6 +98,21 @@ export const skillsController = {
 
   resolveUserExecCwd(options: { cwd?: string; baseCwd?: string }): Promise<string> {
     return window.electronAPI.invoke('skills:resolve-user-exec-cwd', options)
+  },
+
+  approveHostExecution(
+    command: string,
+    options: {
+      cwd: string
+      sessionId: string
+      toolCallId: string
+      timeout?: number
+      retryOf?: string
+      shell?: 'bash' | 'powershell'
+      injectBundledNode?: boolean
+    }
+  ): Promise<string> {
+    return window.electronAPI.invoke('skills:approve-host-execution', { command, ...options })
   },
 
   resolveCommandRetry(options: {

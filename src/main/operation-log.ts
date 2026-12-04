@@ -1,15 +1,13 @@
 import { createHash, randomUUID } from 'node:crypto'
 import type { UserExecApprovalSource } from '@shared/types/user-exec'
 
-const COMMAND_PREVIEW_CHARS = 500
-const OUTPUT_PREVIEW_CHARS = 1500
-
 export interface OperationStartRecord {
   operationId: string
   kind: 'sandbox_exec' | 'sandbox_exec_code' | 'user_exec'
   sessionId?: string
   toolCallId?: string
   approvalSource?: UserExecApprovalSource | 'unknown'
+  approvalScope?: string
   cwd?: string
   timeoutMs?: number
   command?: string
@@ -59,21 +57,21 @@ export function buildOperationStartLog(record: OperationStartRecord): string {
   const payload = {
     operationId: record.operationId,
     kind: record.kind,
+    executionMode: record.kind === 'user_exec' ? 'host' : 'sandbox',
     sessionId: record.sessionId,
     toolCallId: record.toolCallId,
     approvalSource: record.approvalSource,
+    approvalScope: record.approvalScope,
     cwd: record.cwd,
     timeoutMs: record.timeoutMs,
     language: record.language,
     commandHash: commandOrCode ? createHash('sha256').update(commandOrCode).digest('hex').slice(0, 16) : undefined,
     commandBytes: commandOrCode ? Buffer.byteLength(commandOrCode, 'utf-8') : undefined,
-    commandPreview: commandOrCode ? operationTextPreview(commandOrCode, COMMAND_PREVIEW_CHARS) : undefined,
   }
   return `agent_operation start ${JSON.stringify(payload)}`
 }
 
 export function buildOperationFinishLog(record: OperationFinishRecord): string {
-  const includeOutputPreview = !record.success || record.timedOut
   const payload = {
     operationId: record.operationId,
     success: record.success,
@@ -82,8 +80,6 @@ export function buildOperationFinishLog(record: OperationFinishRecord): string {
     timedOut: record.timedOut || undefined,
     stdoutBytes: record.stdoutBytes ?? Buffer.byteLength(record.stdout, 'utf-8'),
     stderrBytes: record.stderrBytes ?? Buffer.byteLength(record.stderr, 'utf-8'),
-    stdoutPreview: includeOutputPreview ? operationTextPreview(record.stdout, OUTPUT_PREVIEW_CHARS) : undefined,
-    stderrPreview: includeOutputPreview ? operationTextPreview(record.stderr, OUTPUT_PREVIEW_CHARS) : undefined,
   }
   return `agent_operation finish ${JSON.stringify(payload)}`
 }

@@ -1,0 +1,239 @@
+import { type ChildProcess, spawn, spawnSync } from 'node:child_process'
+import { existsSync, realpathSync } from 'node:fs'
+import path from 'node:path'
+import { createInterface } from 'node:readline'
+import { StringDecoder } from 'node:string_decoder'
+import { app } from 'electron'
+import type { ManagedWorkPolicy } from '../../shared/work-mode-policy'
+import {
+  DEFAULT_MANAGED_WORK_POLICY,
+  ManagedWorkPolicySchema,
+  sanitizedWorkEnvironment,
+} from '../../shared/work-mode-policy'
+import { killProcessTree } from '../process-tree'
+
+export function mxcRunnerPath(): string {
+  return app.isPackaged
+    ? path.join(process.resourcesPath, 'mxc', 'KidChat.MxcRunner.exe')
+    : path.resolve(
+        `native/mxc-runner/bin/Release/net10.0-windows/win-${process.arch === 'arm64' ? 'arm64' : 'x64'}/publish/KidChat.MxcRunner.exe`
+      )
+}
+
+function validatedRunner(): string {
+  const runner = mxcRunnerPath()
+  if (!existsSync(runner)) throw new Error('Windows MXC runner is not installed. Repair the managed installation.')
+  const resolved = realpathSync.native(runner)
+  if (app.isPackaged) {
+    const programFiles = process.env.ProgramFiles || 'C:\\Program Files'
+    const relative = path.relative(programFiles, resolved)
+    if (!relative || relative.startsWith('..') || path.isAbsolute(relative))
+      throw new Error('Windows MXC requires an administrator-installed runner under Program Files')
+  }
+  return resolved
+}
+
+function helperOperation(operation: '--probe' | '--read-policy' | '--system-paths'): unknown {
+  const result = spawnSync(validatedRunner(), [operation], {
+    encoding: 'utf8',
+    timeout: 15_000,
+    windowsHide: true,
+    maxBuffer: 1_000_000,
+    env: sanitizedWorkEnvironment(process.env),
+  })
+  if (result.error || result.status !== 0) throw new Error('Windows MXC helper or protected policy validation failed')
+  return JSON.parse(result.stdout)
+}
+
+let systemPathsCache:
+  | { systemRoot: string; programFiles: string; localAppData: string; systemDrive: string }
+  | undefined
+export function mxcSystemPaths(): {
+  systemRoot: string
+  programFiles: string
+  localAppData: string
+  systemDrive: string
+} {
+  if (systemPathsCache) return systemPathsCache
+  const result = helperOperation('--system-paths') as Record<string, unknown>
+  for (const key of ['systemRoot', 'programFiles', 'localAppData', 'systemDrive'])
+    if (typeof result[key] !== 'string' || !path.isAbsolute(result[key] as string))
+      throw new Error('Windows did not provide valid native runtime paths')
+  systemPathsCache = Object.freeze(
+    result as { systemRoot: string; programFiles: string; localAppData: string; systemDrive: string }
+  )
+  return systemPathsCache
+}
+
+export function readWindowsManagedWorkPolicy(): ManagedWorkPolicy {
+  // With no runner no host exceptions can be authorized. Invalid policy never falls back to permissive defaults.
+  if (!existsSync(mxcRunnerPath())) return DEFAULT_MANAGED_WORK_POLICY
+  return ManagedWorkPolicySchema.parse(helperOperation('--read-policy'))
+}
+
+export function probeMxc(): { available: boolean; reason?: string } {
+  try {
+    const result = helperOperation('--probe') as { available?: unknown; reason?: unknown }
+    return {
+      available: result.available === true,
+      ...(typeof result.reason === 'string' ? { reason: result.reason } : {}),
+    }
+  } catch (error) {
+    return { available: false, reason: error instanceof Error ? error.message : 'Windows MXC is unavailable' }
+  }
+}
+
+export function isLocalWindowsPath(file: string): boolean {
+  if (/^\\\\/.test(file)) return false
+  const result = spawnSync(validatedRunner(), ['--is-local-path', file], {
+    encoding: 'utf8',
+    timeout: 10_000,
+    windowsHide: true,
+    maxBuffer: 4096,
+    env: sanitizedWorkEnvironment(process.env),
+  })
+  if (result.error || result.status !== 0) return false
+  return JSON.parse(result.stdout).local === true
+}
+
+export function classifyPowerShell(
+  command: string,
+  cwd: string
+): {
+  unknown: boolean
+  failed?: boolean
+  destructive?: boolean
+  operations: { operation: 'read' | 'write'; path: string }[]
+} {
+  const result = spawnSync(validatedRunner(), ['--classify-powershell'], {
+    input: `${JSON.stringify({ command, workingDirectory: cwd })}\n`,
+    encoding: 'utf8',
+    timeout: 10_000,
+    windowsHide: true,
+    maxBuffer: 65536,
+    env: sanitizedWorkEnvironment(process.env),
+  })
+  if (result.error || result.status !== 0) return { unknown: true, failed: true, operations: [] }
+  const plan = JSON.parse(result.stdout)
+  if (typeof plan.unknown !== 'boolean' || !Array.isArray(plan.operations))
+    return { unknown: true, failed: true, operations: [] }
+  return plan
+}
+
+/** Windows CreateProcess quoting, not shell escaping. The executable is resolved by the trusted caller. */
+export function quoteWindowsArg(value: string): string {
+  if (value.includes('\0')) throw new Error('Invalid Windows argument')
+  return `"${value.replace(/(\\*)"/g, '$1$1\\"').replace(/(\\+)$/g, '$1$1')}"`
+}
+
+export interface MxcResult {
+  stdout: string
+  stderr: string
+  exitCode: number
+  launchFailed?: boolean
+}
+
+export function runMxc(params: {
+  argv: string[]
+  script: string
+  cwd: string
+  readPaths: string[]
+  writePaths: string[]
+  denyPaths: string[]
+  env: Record<string, string>
+  timeout: number
+  maxOutputBytes?: number
+  onChild: (child: ChildProcess) => void
+}): Promise<MxcResult> {
+  const runner = validatedRunner()
+  const request = JSON.stringify({
+    command: params.argv.map(quoteWindowsArg).join(' '),
+    script: params.script,
+    workingDirectory: params.cwd,
+    readonlyPaths: params.readPaths,
+    readwritePaths: params.writePaths,
+    deniedPaths: params.denyPaths,
+    environment: params.env,
+    timeoutMs: params.timeout,
+  })
+  if (Buffer.byteLength(request) > 8_000_000) throw new Error('MXC launch request exceeds its size limit')
+  return new Promise((resolve, reject) => {
+    const child = spawn(runner, [], {
+      cwd: path.dirname(runner),
+      env: sanitizedWorkEnvironment(process.env),
+      windowsHide: true,
+      shell: false,
+      stdio: ['pipe', 'pipe', 'pipe'],
+    })
+    params.onChild(child)
+    let stdout = ''
+    let stderr = ''
+    let outputBytes = 0
+    const stdoutDecoder = new StringDecoder('utf8')
+    const stderrDecoder = new StringDecoder('utf8')
+    let terminal: MxcResult | undefined
+    let started = false
+    let invalid = false
+    const timer = setTimeout(() => killProcessTree(child, 'SIGKILL'), params.timeout + 15_000)
+    const lines = createInterface({ input: child.stdout })
+    const fail = () => {
+      invalid = true
+      killProcessTree(child, 'SIGKILL')
+    }
+    lines.on('line', (line) => {
+      try {
+        if (line.length > 20_000 || terminal) {
+          fail()
+          return
+        }
+        const frame = JSON.parse(line)
+        if (frame.type === 'started' && !started) started = true
+        else if (['stdout', 'stderr'].includes(frame.type) && started && typeof frame.data === 'string') {
+          const content = Buffer.from(frame.data, 'base64')
+          if (frame.type === 'stdout') stdout += stdoutDecoder.write(content)
+          else stderr += stderrDecoder.write(content)
+          outputBytes += content.length
+          if (outputBytes > (params.maxOutputBytes ?? 10 * 1024 * 1024)) fail()
+        } else if (frame.type === 'result' && started && Number.isInteger(frame.exitCode)) {
+          stdout += stdoutDecoder.end()
+          stderr += stderrDecoder.end()
+          terminal = {
+            stdout,
+            stderr: stderr + (frame.timedOut ? '\nSandbox command timed out' : ''),
+            exitCode: frame.timedOut ? 124 : frame.exitCode,
+          }
+        } else if (frame.type === 'error' && typeof frame.launched === 'boolean') {
+          const code =
+            typeof frame.code === 'string' && /^[a-zA-Z0-9_]{1,80}$/.test(frame.code) ? ` (${frame.code})` : ''
+          terminal = {
+            stdout,
+            stderr: `MXC ${frame.launched ? 'execution' : 'initialization'} failed${code}. No host retry was attempted.`,
+            exitCode: 125,
+            launchFailed: !started && !frame.launched,
+          }
+        } else fail()
+      } catch {
+        fail()
+      }
+    })
+    // Native diagnostics are never forwarded: they can contain command/environment data.
+    child.stderr.resume()
+    child.once('error', (error) => {
+      clearTimeout(timer)
+      reject(error)
+    })
+    child.once('close', () => {
+      clearTimeout(timer)
+      if (invalid || !terminal)
+        resolve({
+          stdout,
+          stderr:
+            'MXC did not confirm a terminal outcome. The command may have partially executed; inspect before retrying.',
+          exitCode: 125,
+        })
+      else resolve(terminal)
+    })
+    child.stdin.on('error', fail)
+    child.stdin.end(`${request}\n`)
+  })
+}

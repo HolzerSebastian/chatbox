@@ -45,7 +45,13 @@ describe('backup settings commit', () => {
   it('restores approval timer settings with persistent grants on a new host', async () => {
     const host = setup()
     const smartApprovalPolicy = { autoResponseTimer: false, timeoutSeconds: 360, approveOnTimeout: true }
-    const approvalRules = { v: 2, allow: { ['a'.repeat(64)]: 1234 } }
+    const approvalRules = {
+      v: 2,
+      allow: { ['a'.repeat(64)]: 1234 },
+      details: {
+        ['a'.repeat(64)]: { scope: { type: 'project', id: 'fixture-project' }, task: '[2,{"kind":"filesystem"}]' },
+      },
+    }
     await commitBackupSettings({ ...imported, smartApprovalPolicy, approvalRules }, host)
     expect(host.settings.getSettings()).toMatchObject({ smartApprovalPolicy, approvalRules })
     expect(host.read()).toMatchObject({ smartApprovalPolicy, approvalRules })

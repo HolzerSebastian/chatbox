@@ -80,7 +80,7 @@ export function getRipgrepBinaryPath(): string {
   return candidates.find((candidate) => existsSync(candidate)) ?? candidates[0]
 }
 
-function buildRipgrepArgs(params: RipgrepSearchParams): string[] {
+export function buildRipgrepArgs(params: RipgrepSearchParams): string[] {
   const args = [
     '--no-config',
     '--hidden',

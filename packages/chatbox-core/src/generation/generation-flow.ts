@@ -7,6 +7,7 @@ import type {
   MessageContentToolCallPart,
   MessageToolCallPart,
 } from '@shared/types'
+import { type FileAccessCapability, FileAccessCapabilitySchema } from '@shared/work-mode-policy'
 import type { ToolSet } from 'ai'
 import { isApprovalPauseReason } from '../message-approval'
 import type { StreamProcessorState } from './stream-chunk-processor'
@@ -22,6 +23,8 @@ type ExecutableTool = {
       approvalWorkdir?: string
       approvalRetryOf?: string
       approvalFileVersion?: string
+      approvalCapability?: FileAccessCapability
+      approvalCapabilities?: FileAccessCapability[]
       approvalDetails?: AppActionApprovalDetails
       abortSignal?: AbortSignal
     }
@@ -38,6 +41,8 @@ export function createPausedToolCallExecutionContext(
   approvalWorkdir?: string
   approvalRetryOf?: string
   approvalFileVersion?: string
+  approvalCapability?: FileAccessCapability
+  approvalCapabilities?: FileAccessCapability[]
   approvalDetails?: AppActionApprovalDetails
   abortSignal?: AbortSignal
 } {
@@ -47,6 +52,12 @@ export function createPausedToolCallExecutionContext(
   return {
     toolCallId: part.toolCallId,
     approved,
+    ...(approved && part.pauseReason?.type === 'file_mutation_approval' && part.pauseReason.capabilities
+      ? { approvalCapabilities: part.pauseReason.capabilities }
+      : {}),
+    ...(approved && part.pauseReason?.type === 'file_mutation_approval' && part.pauseReason.capability
+      ? { approvalCapability: part.pauseReason.capability }
+      : {}),
     ...(approved && part.pauseReason?.type === 'file_mutation_approval' && part.pauseReason.editPreview
       ? { approvalFileVersion: part.pauseReason.editPreview.version }
       : {}),
@@ -97,6 +108,8 @@ interface FileMutationPauseError {
   preview: string
   stats?: unknown
   editPreview?: { version: string; diffTruncated?: boolean }
+  capability?: unknown
+  capabilities?: unknown
 }
 
 /** Narrow the optional stats an older or third-party tool may omit or malform. */
@@ -239,6 +252,12 @@ export function getToolCallPause(error: unknown): {
         ...approvalPolicyFields(error),
         title: error.title,
         preview: error.preview,
+        ...(FileAccessCapabilitySchema.array().min(1).max(32).safeParse(error.capabilities).success
+          ? { capabilities: FileAccessCapabilitySchema.array().parse(error.capabilities) }
+          : {}),
+        ...(FileAccessCapabilitySchema.safeParse(error.capability).success
+          ? { capability: FileAccessCapabilitySchema.parse(error.capability) }
+          : {}),
         stats: toFileMutationStats(error.stats),
         ...(typeof error.editPreview?.version === 'string'
           ? {

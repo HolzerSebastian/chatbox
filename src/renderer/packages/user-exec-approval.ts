@@ -2,9 +2,10 @@
 
 import type { FileMutationApprovalStats } from '@shared/types'
 import type { UserExecApprovalSource } from '@shared/types/user-exec'
+import type { FileAccessCapability } from '@shared/work-mode-policy'
 import type { CommandExplanationResult } from '@/packages/model-calls/command-explanation'
 import { getAiAutoApprovalEligibility } from './user-exec-ai-policy'
-import { isCommandAutoApprovable } from './user-exec-whitelist'
+import { type CommandSecurityContext, isCommandAutoApprovable } from './user-exec-whitelist'
 
 export interface ExplanationContext {
   userContext: string
@@ -41,7 +42,7 @@ export class CommandEscalationApprovalPausedError extends Error {
     readonly retryOf: string,
     readonly justification: string,
     readonly workdir: string,
-    readonly approvalPolicy?: 'once' | 'rememberable'
+    readonly approvalPolicy: 'once' = 'once'
   ) {
     super(`User approval required before retrying command with full access: ${command}`)
     this.name = 'CommandEscalationApprovalPausedError'
@@ -57,7 +58,9 @@ export class FileMutationApprovalPausedError extends Error {
     readonly preview: string,
     readonly stats?: FileMutationApprovalStats,
     readonly editPreview?: { version: string; diffTruncated?: boolean },
-    readonly approvalPolicy?: 'once' | 'rememberable'
+    readonly approvalPolicy?: 'once' | 'rememberable',
+    readonly capability?: FileAccessCapability,
+    readonly capabilities?: FileAccessCapability[]
   ) {
     super(`User approval required before mutating file: ${title}`)
     this.name = 'FileMutationApprovalPausedError'
@@ -94,22 +97,31 @@ export async function requestUserExecApproval(
   explanationCtx?: ExplanationContext,
   signal?: AbortSignal,
   workdir?: string,
-  approvalPolicy?: 'once' | 'rememberable'
+  approvalPolicy?: 'once' | 'rememberable',
+  executionContext?: CommandSecurityContext
 ): Promise<UserExecApprovalSource> {
   if (approvalPolicy === 'once') {
     throwIfAborted(signal)
     throw new UserExecApprovalPausedError(toolCallId, command, undefined, undefined, workdir, 'once')
   }
-  // Auto-approve safe read-only commands (no caching needed — idempotent)
-  if (isCommandAutoApprovable(command)) {
+  throwIfAborted(signal)
+  // Automatic classification is advisory only. Native host callers use the once-only boundary.
+  if (isCommandAutoApprovable(command, executionContext)) {
     return 'whitelist'
   }
 
-  const aiEligibility = getAiAutoApprovalEligibility(command)
+  const aiEligibility = getAiAutoApprovalEligibility(command, executionContext)
   const { explanation, explanationError, safe } = await generateApprovalAssessment(command, explanationCtx, signal)
   if (aiEligibility.eligible && safe) return 'ai'
 
-  throw new UserExecApprovalPausedError(toolCallId, command, explanation, explanationError, workdir)
+  throw new UserExecApprovalPausedError(
+    toolCallId,
+    command,
+    explanation,
+    explanationError,
+    workdir,
+    executionContext?.executionMode === 'sandbox' ? approvalPolicy : 'once'
+  )
 }
 
 function throwIfAborted(signal?: AbortSignal): void {

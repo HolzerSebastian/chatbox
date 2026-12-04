@@ -6,6 +6,7 @@ import {
   sandboxAttachmentParsedRelPath,
   sandboxAttachmentRelPath,
 } from '@shared/sandbox/attachment-path'
+import { buildSandboxReadScript } from '@shared/sandbox/file-read'
 import {
   DEFAULT_EXEC_TIMEOUT,
   type SandboxExecLanguage,
@@ -18,6 +19,7 @@ import { validatedToolSchema } from '@shared/validated-tool-schema'
 import type { ToolSet } from 'ai'
 import { getLogger } from '@/lib/utils'
 import platform from '@/platform'
+import { ensureFileAccess, withFileAccess } from './file-access'
 import { asRecord, contentOrErrorText, numberField, stringField, toTextModelOutput } from './model-output'
 import { remapPhantomHomePath, remapPhantomHomePathForProvider } from './sandbox-paths'
 import { isSoulVirtualPath, readSoulVirtualFile } from './soul-file'
@@ -345,7 +347,7 @@ export function buildCodeExecutionTools(context: CodeExecutionContext): {
       'For whole-document tasks, read sequentially with offset and limit; retrieval hits do not establish full coverage. ' +
       `Lowering limit cannot recover shortened lines; read them in character chunks with ${chunkReader}.`,
     inputSchema: validatedToolSchema(readFileSchema),
-    execute: async (input) => {
+    execute: async (input, toolOptions) => {
       const readInput = input as { file_path: string; offset?: number; limit?: number }
       if (isUploadedFilePath(readInput.file_path))
         return {
@@ -362,6 +364,37 @@ export function buildCodeExecutionTools(context: CodeExecutionContext): {
         }
       }
       readInput.file_path = await remapPhantomHomePathForProvider(readInput.file_path, provider)
+      if (provider.type === 'local') {
+        const grant = await ensureFileAccess(
+          { provider, sessionId: context.sessionId },
+          readInput.file_path,
+          'read',
+          toolOptions as never
+        )
+        if (!grant.token) {
+          const result = await provider.readFileOut(grant.path, { offset: readInput.offset, limit: readInput.limit })
+          return result.success
+            ? buildReadFileOutput(grant.path, result, chunkReader)
+            : { error: result.error, ...(result.errorCode ? { errorCode: result.errorCode } : {}) }
+        }
+        const scoped = withFileAccess(
+          { provider },
+          grant.token,
+          toolOptions.toolCallId,
+          toolOptions as { approvalSource?: unknown }
+        ).provider
+        const result = await scoped.exec({
+          language: 'node',
+          code: buildSandboxReadScript({
+            filePath: grant.path,
+            startLine: Math.max(1, Math.floor(readInput.offset ?? 1)),
+            limit: Math.min(2000, Math.max(1, Math.floor(readInput.limit ?? READ_FILE_DEFAULT_LINES))),
+            maxLineLength: 2000,
+          }),
+        })
+        if (result.exitCode !== 0) return { error: result.stderr }
+        return buildReadFileOutput(grant.path, JSON.parse(result.stdout), chunkReader)
+      }
       if (isAbsolutePath(readInput.file_path)) {
         const status = await provider.getStatus().catch(() => null)
         const sandboxRoot = status?.workingDirectory
@@ -500,7 +533,8 @@ process.stdout.write(fs.realpathSync(filePath))
     toModelOutput: toTextModelOutput(formatDownloadOutput),
   }
 
-  const runtimeList = '- Bash\n- Node.js\n- PowerShell (Windows only; PowerShell 7 preferred, Windows PowerShell fallback)'
+  const runtimeList =
+    '- Bash\n- Node.js\n- PowerShell (Windows only; PowerShell 7 preferred, Windows PowerShell fallback)'
   const runtimeNames = 'Node.js, PowerShell, or Bash'
   const scriptLanguageGuidance = '- Use Node.js for most file-processing tasks.'
   const description = `

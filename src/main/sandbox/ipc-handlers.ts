@@ -1,6 +1,10 @@
+import { randomUUID } from 'node:crypto'
+import path from 'node:path'
 import { ipcMain } from 'electron'
 import type { SandboxExecLanguage } from '../../shared/sandbox-provider'
 import { getLogger } from '../util'
+import { fetchApprovedWorkUrl } from '../work-network'
+import { describeFileAccess, fileAccessApprovals } from './file-access'
 import {
   checkAvailability,
   copyBlobToSandbox,
@@ -10,10 +14,13 @@ import {
   exportFileFromSandbox,
   findFiles,
   getSandboxAllowedRoots,
+  getSessionWorkingDirectory,
   getStatus,
   initSandboxWithTempDir,
+  isSessionFilePathAuthorized,
   killRunningCommand,
   listDir,
+  normalizeWindowsShellPath,
   readFile,
   resetSandbox,
   resolveSandboxWorkingDir,
@@ -22,31 +29,90 @@ import {
   seedBlobsToSandbox,
   writeFile,
 } from './manager'
+import { classifyPowerShell, isLocalWindowsPath } from './mxc'
 import { hasSessionArtifacts, persistSandboxArtifact, removeSessionArtifacts } from './persist-artifact'
 import { createSandboxHtmlPreviewUrl } from './preview-server'
 import { bufferToArrayBuffer, readSandboxFileBase64, readSandboxFileBytes } from './read-file-base64'
 
 const log = getLogger('sandbox:ipc-handlers')
+const approvedUrls = new Map<string, { owner: number; url: string; expires: number }>()
 
 export function registerSandboxIPCHandlers() {
+  ipcMain.handle('sandbox:plan-command', (_event, params: { command: string; cwd: string }) =>
+    process.platform === 'win32' ? classifyPowerShell(params.command, params.cwd) : { unknown: true, operations: [] }
+  )
+  ipcMain.handle('sandbox:approve-url', (event, url: string) => {
+    const parsed = new URL(url)
+    if (!['http:', 'https:'].includes(parsed.protocol) || parsed.username || parsed.password)
+      throw new Error('Only credential-free HTTP/S is supported')
+    for (const [key, value] of approvedUrls) if (value.expires < Date.now()) approvedUrls.delete(key)
+    if (approvedUrls.size >= 256) throw new Error('Too many pending network approvals')
+    const token = randomUUID()
+    approvedUrls.set(token, { owner: event.sender.id, url, expires: Date.now() + 60_000 })
+    return token
+  })
+  ipcMain.handle('sandbox:fetch-url', (event, params: { url: string; token: string }) => {
+    const grant = approvedUrls.get(params.token)
+    approvedUrls.delete(params.token)
+    if (!grant || grant.owner !== event.sender.id || grant.url !== params.url || grant.expires < Date.now())
+      throw new Error('A fresh full-URL approval is required')
+    return fetchApprovedWorkUrl(params.url)
+  })
+  ipcMain.handle(
+    'sandbox:plan-file-access',
+    async (_event, params: { sessionId: string; path: string; access: 'read' | 'write' }) => {
+      const root = getSessionWorkingDirectory(params.sessionId)
+      if (!root) throw new Error('Initialize the session sandbox before requesting resource access')
+      const file = path.resolve(root, normalizeWindowsShellPath(params.path))
+      if (process.platform === 'win32' && !isLocalWindowsPath(file))
+        throw new Error('Network filesystem access is unavailable through Work Mode')
+      const authorized = await isSessionFilePathAuthorized(params.sessionId, file, params.access)
+      const capability = describeFileAccess(file, params.access, authorized)
+      return { capability, authorized }
+    }
+  )
+  ipcMain.handle('sandbox:approve-file-access', (event, params) =>
+    fileAccessApprovals.issue(event.sender.id, params.sessionId, params.toolCallId, params.capability)
+  )
   // Single code-execution entry point for all platforms. The renderer sends raw {code, language};
   // execCode feeds it to the sandboxed process via stdin (macOS/Linux under SRT confinement,
-  // Windows natively with no OS sandbox). No base64 encoding or host-shell command building.
+  // Windows under MXC). No host-shell command building.
   ipcMain.handle(
     'sandbox:exec-code',
     async (
-      _event,
+      event,
       params: {
         code: string
         language: SandboxExecLanguage
         timeout?: number
         sessionId?: string
         toolCallId?: string
+        fileAccessToken?: string
+        maxOutputBytes?: number
+        approvalSource?: import('../../shared/types/user-exec').UserExecApprovalSource
       }
     ) => {
       try {
         log.debug(`sandbox:exec-code language=${params.language} bytes=${params.code.length}`)
-        return await execCode(params)
+        const fileAccess = params.fileAccessToken
+          ? fileAccessApprovals.consume(
+              event.sender.id,
+              params.sessionId ?? '',
+              params.toolCallId ?? '',
+              params.fileAccessToken
+            )
+          : undefined
+        // Never spread renderer input into privileged internal launch fields.
+        return await execCode({
+          code: params.code,
+          language: params.language,
+          timeout: params.timeout,
+          sessionId: params.sessionId,
+          toolCallId: params.toolCallId,
+          fileAccess,
+          maxOutputBytes: params.maxOutputBytes,
+          approvalSource: params.approvalSource,
+        })
       } catch (error: unknown) {
         const msg = error instanceof Error ? error.message : String(error)
         log.error('sandbox:exec-code failed', msg)
@@ -58,7 +124,7 @@ export function registerSandboxIPCHandlers() {
   ipcMain.handle(
     'sandbox:run-command',
     async (
-      _event,
+      event,
       params: {
         command: string
         shell: 'bash' | 'powershell'
@@ -66,11 +132,25 @@ export function registerSandboxIPCHandlers() {
         timeout?: number
         sessionId?: string
         toolCallId: string
+        fileAccessTokens?: string[]
+        approvalSource?: import('../../shared/types/user-exec').UserExecApprovalSource
       }
     ) => {
       try {
         log.debug(`sandbox:run-command shell=${params.shell} bytes=${params.command.length}`)
-        return await runSandboxCommand(params)
+        const fileAccesses = (params.fileAccessTokens ?? []).map((token) =>
+          fileAccessApprovals.consume(event.sender.id, params.sessionId ?? '', params.toolCallId, token)
+        )
+        return await runSandboxCommand({
+          command: params.command,
+          shell: params.shell,
+          workdir: params.workdir,
+          timeout: params.timeout,
+          sessionId: params.sessionId,
+          toolCallId: params.toolCallId,
+          fileAccesses,
+          approvalSource: params.approvalSource,
+        })
       } catch (error: unknown) {
         const msg = error instanceof Error ? error.message : String(error)
         log.error('sandbox:run-command failed', msg)

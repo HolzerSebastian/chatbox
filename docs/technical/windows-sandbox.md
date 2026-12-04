@@ -1,5 +1,7 @@
 # Windows 原生代码执行
 
+> Superseded by [Desktop Work Mode security and deployment](./work-mode-security.md). The native unconfined Windows approach below is historical; current Work Mode selects MXC and fails closed when unavailable.
+
 > Last updated: 2026-07
 >
 > 状态：**已实现最小原生支持（放弃文件隔离）**。本文记录 Windows 上代码执行的根因分析、

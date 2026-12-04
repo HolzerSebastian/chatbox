@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { isCommandAutoApprovable } from './user-exec-whitelist'
 
-describe('isCommandAutoApprovable', () => {
-  describe('simple safe commands', () => {
+describe('host commands never use an allowlist', () => {
+  describe('host commands cannot use automatic approvals', () => {
     it.each([
       'ls',
       'ls -la',
@@ -46,7 +46,7 @@ describe('isCommandAutoApprovable', () => {
       'cal',
       'seq 1 10',
     ])('approves: %s', (cmd) => {
-      expect(isCommandAutoApprovable(cmd)).toBe(true)
+      expect(isCommandAutoApprovable(cmd)).toBe(false)
     })
   })
 
@@ -68,7 +68,7 @@ describe('isCommandAutoApprovable', () => {
       'git config --list',
       'git describe --tags',
     ])('approves: %s', (cmd) => {
-      expect(isCommandAutoApprovable(cmd)).toBe(true)
+      expect(isCommandAutoApprovable(cmd)).toBe(false)
     })
   })
 
@@ -87,7 +87,7 @@ describe('isCommandAutoApprovable', () => {
       'pip3 show requests',
       'cargo tree',
     ])('approves: %s', (cmd) => {
-      expect(isCommandAutoApprovable(cmd)).toBe(true)
+      expect(isCommandAutoApprovable(cmd)).toBe(false)
     })
   })
 
@@ -104,7 +104,7 @@ describe('isCommandAutoApprovable', () => {
       'unknown-tool --help',
       'unknown-tool -h',
     ])('approves: %s', (cmd) => {
-      expect(isCommandAutoApprovable(cmd)).toBe(true)
+      expect(isCommandAutoApprovable(cmd)).toBe(false)
     })
   })
 
@@ -118,7 +118,7 @@ describe('isCommandAutoApprovable', () => {
       'ps aux | grep node',
       'git branch -a; git remote -v',
     ])('approves: %s', (cmd) => {
-      expect(isCommandAutoApprovable(cmd)).toBe(true)
+      expect(isCommandAutoApprovable(cmd)).toBe(false)
     })
   })
 
@@ -230,7 +230,7 @@ describe('isCommandAutoApprovable', () => {
       'kubectl config current-context',
       'go env GOPATH',
     ])('approves: %s', (cmd) => {
-      expect(isCommandAutoApprovable(cmd)).toBe(true)
+      expect(isCommandAutoApprovable(cmd)).toBe(false)
     })
   })
 
@@ -256,7 +256,7 @@ describe('isCommandAutoApprovable', () => {
       'ls &>/dev/null',
       'du -sh /tmp 2>>/dev/null',
     ])('approves: %s', (cmd) => {
-      expect(isCommandAutoApprovable(cmd)).toBe(true)
+      expect(isCommandAutoApprovable(cmd)).toBe(false)
     })
 
     it.each([
@@ -283,7 +283,7 @@ describe('isCommandAutoApprovable', () => {
       'df -h 2>/dev/null | grep /dev/disk',
       'brew list 2>/dev/null | wc -l',
     ])('approves: %s', (cmd) => {
-      expect(isCommandAutoApprovable(cmd)).toBe(true)
+      expect(isCommandAutoApprovable(cmd)).toBe(false)
     })
   })
 
@@ -300,7 +300,7 @@ describe('isCommandAutoApprovable', () => {
       'kubectl top nodes',
       'kubectl version --client',
     ])('approves: %s', (cmd) => {
-      expect(isCommandAutoApprovable(cmd)).toBe(true)
+      expect(isCommandAutoApprovable(cmd)).toBe(false)
     })
   })
 
@@ -316,7 +316,7 @@ describe('isCommandAutoApprovable', () => {
       'sysctl kern.osrelease',
       'vm_stat',
     ])('approves: %s', (cmd) => {
-      expect(isCommandAutoApprovable(cmd)).toBe(true)
+      expect(isCommandAutoApprovable(cmd)).toBe(false)
     })
   })
 
@@ -327,18 +327,18 @@ describe('isCommandAutoApprovable', () => {
     })
 
     it('handles full path commands', () => {
-      expect(isCommandAutoApprovable('/usr/bin/ls -la')).toBe(true)
-      expect(isCommandAutoApprovable('/bin/cat file.txt')).toBe(true)
+      expect(isCommandAutoApprovable('/usr/bin/ls -la')).toBe(false)
+      expect(isCommandAutoApprovable('/bin/cat file.txt')).toBe(false)
     })
 
     it('handles quoted arguments', () => {
-      expect(isCommandAutoApprovable('grep "hello world" file.txt')).toBe(true)
-      expect(isCommandAutoApprovable("echo 'single quoted'")).toBe(true)
+      expect(isCommandAutoApprovable('grep "hello world" file.txt')).toBe(false)
+      expect(isCommandAutoApprovable("echo 'single quoted'")).toBe(false)
     })
 
     it('handles backslash-escaped paths', () => {
-      expect(isCommandAutoApprovable('ls -la ~/Library/Application\\ Support/')).toBe(true)
-      expect(isCommandAutoApprovable('cat ~/Library/Application\\ Support/config.json')).toBe(true)
+      expect(isCommandAutoApprovable('ls -la ~/Library/Application\\ Support/')).toBe(false)
+      expect(isCommandAutoApprovable('cat ~/Library/Application\\ Support/config.json')).toBe(false)
     })
 
     it('rejects process substitution', () => {
@@ -350,4 +350,16 @@ describe('isCommandAutoApprovable', () => {
       expect(isCommandAutoApprovable('echo `hostname`')).toBe(false)
     })
   })
+})
+
+const sandboxContext = {
+  executionMode: 'sandbox' as const,
+  shell: 'bash' as const,
+  workingDirectory: '/workspace',
+  verifiedExecutable: 'echo',
+}
+it('honors quoting while rejecting expansions and compound operations', () => {
+  expect(isCommandAutoApprovable("echo 'literal $ | ; characters'", sandboxContext)).toBe(true)
+  for (const command of ['echo $(whoami)', 'echo x; rm file', 'echo x > file', 'unknown --help'])
+    expect(isCommandAutoApprovable(command, sandboxContext)).toBe(false)
 })

@@ -1,0 +1,97 @@
+import { createHash, randomUUID } from 'node:crypto'
+import { existsSync, realpathSync, statSync } from 'node:fs'
+import { userInfo } from 'node:os'
+import path from 'node:path'
+import { type FileAccessCapability, FileAccessCapabilitySchema } from '../../shared/work-mode-policy'
+import { readUnixManagedWorkPolicy } from '../work-mode-policy'
+import { isLocalWindowsPath, readWindowsManagedWorkPolicy } from './mxc'
+import { isUnsafeResolvedPath } from './path-safety'
+
+function canonicalTarget(file: string): string {
+  let ancestor = file
+  const suffix: string[] = []
+  while (!existsSync(ancestor)) {
+    const parent = path.dirname(ancestor)
+    if (parent === ancestor) throw new Error('Resource has no accessible local ancestor')
+    suffix.unshift(path.basename(ancestor))
+    ancestor = parent
+  }
+  return path.join(realpathSync.native(ancestor), ...suffix)
+}
+
+export function describeFileAccess(
+  file: string,
+  access: 'read' | 'write',
+  authorizedWorkspace = false
+): FileAccessCapability {
+  const resolved = path.resolve(file)
+  // Do this before any metadata read. Ordinary web/service exceptions never authorize SMB.
+  if (process.platform === 'win32' && !isLocalWindowsPath(resolved))
+    throw new Error('Network filesystem access is unavailable through this Work Mode backend')
+  const canonicalPath = canonicalTarget(resolved)
+  const startupFiles = ['.bashrc', '.bash_profile', '.profile', '.zshrc', '.zprofile', '.gitconfig'].map((name) =>
+    path.join(userInfo().homedir, name)
+  )
+  if (access === 'write' && startupFiles.some((file) => path.relative(file, canonicalPath) === ''))
+    throw new Error('Automatic host startup files cannot be modified through scoped agent permissions')
+  if (process.platform === 'win32' && !isLocalWindowsPath(canonicalPath))
+    throw new Error('Network filesystem aliases are not authorized')
+  if (!authorizedWorkspace && (isUnsafeResolvedPath(resolved) || isUnsafeResolvedPath(canonicalPath)))
+    throw new Error('This protected or broad resource cannot be granted through an agent approval')
+  const sensitive = /(?:^|[\\/])(?:\.ssh|\.aws|\.gnupg|\.kube|\.docker|\.npmrc|\.netrc|\.env(?:\.[^\\/]*)?)(?:[\\/]|$)/i
+  if (sensitive.test(resolved) || sensitive.test(canonicalPath))
+    throw new Error('Access to credentials or protected files is denied')
+  if (existsSync(canonicalPath) && statSync(canonicalPath).isFile() && statSync(canonicalPath).nlink > 1)
+    throw new Error('Scoped access to hard-linked files cannot be safely enforced')
+  const policy = process.platform === 'win32' ? readWindowsManagedWorkPolicy() : readUnixManagedWorkPolicy()
+  return {
+    kind: 'filesystem',
+    access,
+    path: resolved,
+    canonicalPath,
+    resourceType: existsSync(canonicalPath) && statSync(canonicalPath).isDirectory() ? 'directory' : 'file',
+    platform: process.platform as FileAccessCapability['platform'],
+    executionMode: 'sandbox',
+    policyKey: createHash('sha256')
+      .update(JSON.stringify([1, policy]))
+      .digest('hex'),
+  }
+}
+
+/** A freshly reviewed capability extends one sandbox launch, never host execution. */
+export class FileAccessApprovals {
+  private grants = new Map<
+    string,
+    { owner: number; sessionId: string; toolCallId: string; capability: FileAccessCapability; expires: number }
+  >()
+  issue(owner: number, sessionId: string, toolCallId: string, value: FileAccessCapability): string {
+    if (!sessionId || !toolCallId) throw new Error('Resource approval requires a chat and invocation')
+    const capability = FileAccessCapabilitySchema.parse(value)
+    if (JSON.stringify(describeFileAccess(capability.path, capability.access)) !== JSON.stringify(capability))
+      throw new Error('The resource or policy changed; review it again')
+    for (const [key, grant] of this.grants) if (grant.expires < Date.now()) this.grants.delete(key)
+    if (this.grants.size >= 256) throw new Error('Too many pending resource approvals')
+    const token = randomUUID()
+    this.grants.set(token, { owner, sessionId, toolCallId, capability, expires: Date.now() + 60_000 })
+    return token
+  }
+  consume(owner: number, sessionId: string, toolCallId: string, token: string): FileAccessCapability {
+    const grant = this.grants.get(token)
+    this.grants.delete(token)
+    if (
+      !grant ||
+      grant.owner !== owner ||
+      grant.sessionId !== sessionId ||
+      grant.toolCallId !== toolCallId ||
+      grant.expires < Date.now()
+    )
+      throw new Error('A fresh scoped resource approval is required')
+    if (
+      JSON.stringify(describeFileAccess(grant.capability.path, grant.capability.access)) !==
+      JSON.stringify(grant.capability)
+    )
+      throw new Error('Resource or policy changed after approval')
+    return grant.capability
+  }
+}
+export const fileAccessApprovals = new FileAccessApprovals()

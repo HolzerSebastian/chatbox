@@ -2124,5 +2124,11 @@
   "When disabled, requests wait for your answer indefinitely.": "Wenn deaktiviert, warten Anfragen unbegrenzt auf Ihre Antwort.",
   "Seconds before an unanswered approval receives the automatic response. Applies to all approval requests, including deletion.": "Sekunden bis zur automatischen Antwort auf eine unbeantwortete Genehmigungsanfrage. Gilt für alle Anfragen, einschließlich Löschungen.",
   "Automatically choose Allow Once when the timer expires, including for deletion. Otherwise, choose Deny. No persistent approval is saved.": "Bei Ablauf automatisch einmalig erlauben, auch bei Löschungen. Andernfalls ablehnen. Es wird keine dauerhafte Genehmigung gespeichert.",
-  "Auto-allow once in {{count}}s": "Automatisch einmalig erlauben in {{count}} s"
+  "Auto-allow once in {{count}}s": "Automatisch einmalig erlauben in {{count}} s",
+  "Host execution runs with your account permissions outside sandbox protections. This approval applies once to this exact command and working directory.": "Die Ausführung auf dem Host erfolgt mit Ihren Kontoberechtigungen außerhalb des Sandbox-Schutzes. Diese Genehmigung gilt einmalig für genau diesen Befehl und dieses Arbeitsverzeichnis.",
+  "Automatically choose Allow Once when the timer expires, including for deletion. Host execution and external transfers always require manual approval. No persistent approval is saved.": "Nach Ablauf des Timers automatisch einmal erlauben, auch bei Löschvorgängen. Host-Ausführung und externe Übertragungen erfordern immer eine manuelle Genehmigung. Es wird keine dauerhafte Genehmigung gespeichert.",
+  "Revoke": "Widerrufen",
+  "All chats": "Alle Chats",
+  "This project": "Dieses Projekt",
+  "This chat": "Dieser Chat"
 }

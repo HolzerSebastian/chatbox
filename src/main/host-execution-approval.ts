@@ -1,0 +1,67 @@
+import { randomUUID } from 'node:crypto'
+import { realpathSync } from 'node:fs'
+import path from 'node:path'
+import { hostExecutionPermitted } from '../shared/work-mode-policy'
+import { readWindowsManagedWorkPolicy } from './sandbox/mxc'
+import type { UserExecParams } from './skills/user-exec-runner'
+import { readUnixManagedWorkPolicy } from './work-mode-policy'
+
+export function assertHostExecutionPermitted(): void {
+  const policy = process.platform === 'win32' ? readWindowsManagedWorkPolicy() : readUnixManagedWorkPolicy()
+  if (!hostExecutionPermitted(policy))
+    throw new Error(
+      'Host execution is disabled by managed policy. Restricted permissions cannot be enforced outside the sandbox.'
+    )
+}
+
+function identity(owner: number, params: UserExecParams): string {
+  if (
+    typeof params.cwd !== 'string' ||
+    !params.cwd ||
+    [params.command, params.sessionId, params.toolCallId].some(
+      (value) => typeof value !== 'string' || !value || value.includes('\0')
+    )
+  )
+    throw new Error('Host execution requires an exact command, working directory, chat and invocation')
+  const shell = process.platform === 'win32' ? 'powershell' : 'bash'
+  if (params.shell !== undefined && params.shell !== shell)
+    throw new Error(`This host execution backend requires the ${shell} shell`)
+  if (
+    params.timeout !== undefined &&
+    (!Number.isSafeInteger(params.timeout) || params.timeout <= 0 || params.timeout > 2_147_483_647)
+  )
+    throw new Error('Host execution requires a valid positive timeout')
+  return JSON.stringify([
+    owner,
+    params.sessionId,
+    params.toolCallId,
+    params.command,
+    path.resolve(params.cwd),
+    realpathSync.native(params.cwd),
+    shell,
+    params.timeout ?? 120_000,
+    params.retryOf ?? null,
+    params.injectBundledNode === true,
+  ])
+}
+
+/** Owned by main; renderer audit strings, remembered approvals and AI assessments are not execution capabilities. */
+export class HostExecutionApprovals {
+  private grants = new Map<string, { identity: string; expires: number }>()
+  issue(owner: number, params: UserExecParams): string {
+    assertHostExecutionPermitted()
+    for (const [key, value] of this.grants) if (value.expires < Date.now()) this.grants.delete(key)
+    if (this.grants.size >= 256) throw new Error('Too many pending host approvals')
+    const token = randomUUID()
+    this.grants.set(token, { identity: identity(owner, params), expires: Date.now() + 60_000 })
+    return token
+  }
+  consume(owner: number, params: UserExecParams & { hostApprovalToken?: string }): void {
+    assertHostExecutionPermitted()
+    const token = params.hostApprovalToken ?? ''
+    const grant = this.grants.get(token)
+    this.grants.delete(token)
+    if (!grant || grant.expires < Date.now() || grant.identity !== identity(owner, params))
+      throw new Error('A fresh Allow Once decision is required for this exact host invocation')
+  }
+}

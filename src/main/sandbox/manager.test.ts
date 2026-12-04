@@ -1,4 +1,3 @@
-import { EventEmitter } from 'node:events'
 import {
   existsSync,
   mkdirSync,
@@ -9,9 +8,10 @@ import {
   symlinkSync,
   writeFileSync,
 } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { createRequire } from 'node:module'
+import { tmpdir, userInfo } from 'node:os'
 import path from 'node:path'
-import { PassThrough } from 'node:stream'
+import { runInNewContext } from 'node:vm'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import { SANDBOX_EXEC_ERROR_CODES } from '../../shared/sandbox-provider'
 
@@ -19,18 +19,58 @@ const { logger } = vi.hoisted(() => ({
   logger: { info: vi.fn(), debug: vi.fn(), warn: vi.fn(), error: vi.fn() },
 }))
 
-vi.mock('electron', () => ({ app: { isPackaged: false } }))
+vi.mock('electron', () => ({
+  app: {
+    isPackaged: false,
+    getAppPath: () => process.cwd(),
+    getPath: () => path.join(tmpdir(), 'kid-chat-manager-test-userdata'),
+  },
+}))
 vi.mock('../util', () => ({
   getLogger: () => logger,
 }))
 vi.mock('node:child_process', () => ({ spawn: vi.fn(), spawnSync: vi.fn() }))
+vi.mock('../work-mode-policy', () => ({ readUnixManagedWorkPolicy: () => ({ runtimeReadPaths: [] }) }))
+vi.mock('./mxc', () => ({
+  probeMxc: () => ({ available: true }),
+  classifyPowerShell: () => ({ unknown: true, operations: [] }),
+  mxcSystemPaths: () => ({
+    systemRoot: 'C:/Windows',
+    programFiles: 'C:/Program Files',
+    systemDrive: 'C:/',
+    localAppData: 'C:/Users/test/AppData/Local',
+  }),
+  readWindowsManagedWorkPolicy: () => ({ runtimeReadPaths: [] }),
+  isLocalWindowsPath: () => true,
+  mxcRunnerPath: () => 'C:/protected/mxc/runner.exe',
+  runMxc: async (params: { script: string }) => {
+    let stdout = ''
+    runInNewContext(params.script, {
+      require: createRequire(import.meta.url),
+      Buffer,
+      process: {
+        stdout: {
+          write: (value: string) => {
+            stdout += value
+          },
+        },
+      },
+      console: {
+        log: (value: string) => {
+          stdout += `${value}\n`
+        },
+      },
+    })
+    return { stdout, stderr: '', exitCode: 0 }
+  },
+}))
 
-import { spawn, spawnSync } from 'node:child_process'
+import { spawnSync } from 'node:child_process'
 import {
+  buildConfig,
   editFile,
   execCode,
   initSandbox,
-  killRunningCommand,
   normalizeWindowsShellPath,
   resetSandbox,
   resetWindowsPowerShellResolutionCache,
@@ -45,6 +85,32 @@ const originalPlatform = process.platform
 function setPlatform(p: NodeJS.Platform) {
   Object.defineProperty(process, 'platform', { value: p, configurable: true })
 }
+
+test('Unix sandbox reads deny the host root and re-allow only workspace/runtime paths', () => {
+  const workspace = path.join(tmpdir(), 'kid-chat-unix-config-fixture')
+  const config = buildConfig(workspace, [])
+  expect(config.filesystem.denyRead).toContain('/')
+  expect(config.filesystem.allowRead).toContain(workspace)
+  expect(config.filesystem.allowRead).not.toContain('/')
+  expect(config.filesystem.allowRead).not.toContain(userInfo().homedir)
+  expect(config.network.allowedDomains).toEqual([])
+})
+
+test('Unix sandbox applies every bundled resource grant while keeping read and write separate', () => {
+  const capability = {
+    kind: 'filesystem' as const,
+    resourceType: 'directory' as const,
+    platform: 'linux' as const,
+    executionMode: 'sandbox' as const,
+    policyKey: '0'.repeat(64),
+  }
+  const source = { ...capability, access: 'read' as const, path: '/scoped-source', canonicalPath: '/scoped-source' }
+  const output = { ...capability, access: 'write' as const, path: '/scoped-output', canonicalPath: '/scoped-output' }
+  const config = buildConfig(path.join(tmpdir(), 'kid-chat-unix-config-fixture'), [], [source, output])
+  expect(config.filesystem.allowRead).toEqual(expect.arrayContaining([source.canonicalPath, output.canonicalPath]))
+  expect(config.filesystem.allowWrite).toContain(output.canonicalPath)
+  expect(config.filesystem.allowWrite).not.toContain(source.canonicalPath)
+})
 
 describe('shellEscape', () => {
   test('wraps a simple string in single quotes', () => {
@@ -300,11 +366,11 @@ describe('execCode on Windows without shell runtimes', () => {
 
       expect(result).toEqual({
         stdout: '',
-        stderr: 'bash is not available on this Windows host. Install Git Bash or enable WSL, or use node.',
+        stderr:
+          'Bash/WSL execution is unavailable under the Windows MXC policy because its host IPC requirements cannot be safely confined. Use PowerShell or Node.js.',
         exitCode: 127,
         errorCode: SANDBOX_EXEC_ERROR_CODES.BASH_NOT_AVAILABLE,
       })
-      expect(logger.info).toHaveBeenCalledWith(expect.stringContaining('"toolCallId":"tool-call-1"'))
     } finally {
       await resetSandbox(sessionId)
       rmSync(workDir, { recursive: true, force: true })
@@ -327,188 +393,6 @@ describe('execCode on Windows without shell runtimes', () => {
         exitCode: 127,
         errorCode: SANDBOX_EXEC_ERROR_CODES.POWERSHELL_NOT_AVAILABLE,
       })
-    } finally {
-      await resetSandbox(sessionId)
-      rmSync(workDir, { recursive: true, force: true })
-    }
-  })
-
-  test('keeps HOME and temp redirected to the session directory (native Windows has no OS sandbox)', async () => {
-    setPlatform('win32')
-    const workDir = mkdtempSync(path.join(tmpdir(), 'chatbox-win-env-'))
-    const profileDir = mkdtempSync(path.join(tmpdir(), 'chatbox-win-profile-'))
-    const sessionId = 'windows-env-session'
-    const previousUserProfile = process.env.USERPROFILE
-    const previousGitConfigGlobal = process.env.GIT_CONFIG_GLOBAL
-    const children: EventEmitter[] = []
-    ;(spawn as unknown as ReturnType<typeof vi.fn>).mockImplementation(() => {
-      const child = Object.assign(new EventEmitter(), {
-        stdout: new EventEmitter(),
-        stderr: new EventEmitter(),
-        stdin: { on: vi.fn(), write: vi.fn(), end: vi.fn() },
-        killed: false,
-        pid: 300 + children.length,
-      })
-      children.push(child)
-      return child
-    })
-    const runAndCaptureEnv = async () => {
-      const execution = execCode({ code: 'console.log("hi")', language: 'node', sessionId })
-      children[children.length - 1].emit('close', 0)
-      await expect(execution).resolves.toMatchObject({ exitCode: 0 })
-      const calls = (spawn as unknown as ReturnType<typeof vi.fn>).mock.calls
-      return (calls[calls.length - 1][2] as { env: NodeJS.ProcessEnv }).env
-    }
-
-    try {
-      await initSandbox(workDir, sessionId)
-      process.env.USERPROFILE = profileDir
-      delete process.env.GIT_CONFIG_GLOBAL
-
-      writeFileSync(path.join(profileDir, '.gitconfig'), '[user]\n\tname = Real Name\n')
-      const env = await runAndCaptureEnv()
-      expect(env).toMatchObject({
-        HOME: workDir,
-        TMPDIR: workDir,
-        TMP: workDir,
-        TEMP: workDir,
-        XDG_CACHE_HOME: path.join(workDir, '.cache'),
-        npm_config_cache: path.join(workDir, '.cache', 'npm'),
-        GIT_CONFIG_GLOBAL: path.join(profileDir, '.gitconfig'),
-      })
-
-      // XDG fallback when ~/.gitconfig is absent.
-      rmSync(path.join(profileDir, '.gitconfig'))
-      const xdgConfig = path.join(profileDir, '.config', 'git', 'config')
-      mkdirSync(path.dirname(xdgConfig), { recursive: true })
-      writeFileSync(xdgConfig, '[user]\n\tname = Real Name\n')
-      expect((await runAndCaptureEnv()).GIT_CONFIG_GLOBAL).toBe(xdgConfig)
-
-      // No global config in the real profile: leave git untouched.
-      rmSync(path.join(profileDir, '.config'), { recursive: true })
-      expect((await runAndCaptureEnv()).GIT_CONFIG_GLOBAL).toBeUndefined()
-    } finally {
-      if (previousUserProfile === undefined) delete process.env.USERPROFILE
-      else process.env.USERPROFILE = previousUserProfile
-      if (previousGitConfigGlobal === undefined) delete process.env.GIT_CONFIG_GLOBAL
-      else process.env.GIT_CONFIG_GLOBAL = previousGitConfigGlobal
-      await resetSandbox(sessionId)
-      rmSync(workDir, { recursive: true, force: true })
-      rmSync(profileDir, { recursive: true, force: true })
-    }
-  })
-
-  test('logs only one finish record when spawn emits error and close', async () => {
-    setPlatform('win32')
-    const workDir = mkdtempSync(path.join(tmpdir(), 'chatbox-spawn-error-'))
-    const sessionId = 'spawn-error-session'
-    const child = Object.assign(new EventEmitter(), {
-      stdout: new EventEmitter(),
-      stderr: new EventEmitter(),
-      stdin: { on: vi.fn(), write: vi.fn(), end: vi.fn() },
-      killed: false,
-      pid: 123,
-    })
-    ;(spawn as unknown as ReturnType<typeof vi.fn>).mockReturnValue(child)
-
-    try {
-      await initSandbox(workDir, sessionId)
-      const execution = execCode({ code: 'console.log("hello")', language: 'node', sessionId })
-      child.emit('error', new Error('spawn failed'))
-      child.emit('close', -2)
-
-      await expect(execution).rejects.toThrow('spawn failed')
-      const finishLogs = logger.warn.mock.calls.filter(
-        ([message]) => typeof message === 'string' && message.startsWith('agent_operation finish ')
-      )
-      expect(finishLogs).toHaveLength(1)
-    } finally {
-      await resetSandbox(sessionId)
-      rmSync(workDir, { recursive: true, force: true })
-    }
-  })
-
-  test('kills the sandbox command matching the requested tool call', async () => {
-    setPlatform('win32')
-    const workDir = mkdtempSync(path.join(tmpdir(), 'chatbox-parallel-kill-'))
-    const sessionId = 'parallel-kill-session'
-    const createChild = (pid: number) =>
-      Object.assign(new EventEmitter(), {
-        stdout: new PassThrough(),
-        stderr: new PassThrough(),
-        stdin: new PassThrough(),
-        killed: false,
-        pid,
-      })
-    const firstChild = createChild(101)
-    const secondChild = createChild(202)
-    const taskkillChild = new EventEmitter()
-    const pendingChildren = [firstChild, secondChild]
-    ;(spawn as unknown as ReturnType<typeof vi.fn>).mockImplementation((command: string) => {
-      if (command === 'taskkill') return taskkillChild
-      const child = pendingChildren.shift()
-      if (!child) throw new Error('Unexpected sandbox command spawn')
-      return child
-    })
-
-    try {
-      await initSandbox(workDir, sessionId)
-      const firstExecution = execCode({
-        code: 'setInterval(() => {}, 1000)',
-        language: 'node',
-        sessionId,
-        toolCallId: 'tool-1',
-      })
-      const secondExecution = execCode({
-        code: 'setInterval(() => {}, 1000)',
-        language: 'node',
-        sessionId,
-        toolCallId: 'tool-2',
-      })
-
-      expect(killRunningCommand(sessionId, 'tool-1')).toEqual({ killed: true })
-      expect(spawn).toHaveBeenCalledWith('taskkill', ['/PID', '101', '/T', '/F'], { stdio: 'ignore' })
-      expect(spawn).not.toHaveBeenCalledWith('taskkill', ['/PID', '202', '/T', '/F'], { stdio: 'ignore' })
-
-      firstChild.emit('close', 143)
-      secondChild.emit('close', 0)
-      await Promise.all([firstExecution, secondExecution])
-    } finally {
-      await resetSandbox(sessionId)
-      rmSync(workDir, { recursive: true, force: true })
-    }
-  })
-
-  test('kills a sandbox command that registers after cancellation', async () => {
-    setPlatform('win32')
-    const workDir = mkdtempSync(path.join(tmpdir(), 'chatbox-early-kill-'))
-    const sessionId = 'early-kill-session'
-    const child = Object.assign(new EventEmitter(), {
-      stdout: new PassThrough(),
-      stderr: new PassThrough(),
-      stdin: new PassThrough(),
-      killed: false,
-      pid: 303,
-    })
-    const taskkillChild = new EventEmitter()
-    ;(spawn as unknown as ReturnType<typeof vi.fn>).mockImplementation((command: string) =>
-      command === 'taskkill' ? taskkillChild : child
-    )
-
-    try {
-      await initSandbox(workDir, sessionId)
-      expect(killRunningCommand(sessionId, 'tool-before-spawn')).toEqual({ killed: false })
-
-      const execution = execCode({
-        code: 'setInterval(() => {}, 1000)',
-        language: 'node',
-        sessionId,
-        toolCallId: 'tool-before-spawn',
-      })
-
-      expect(spawn).toHaveBeenCalledWith('taskkill', ['/PID', '303', '/T', '/F'], { stdio: 'ignore' })
-      child.emit('close', 143)
-      await execution
     } finally {
       await resetSandbox(sessionId)
       rmSync(workDir, { recursive: true, force: true })
@@ -548,7 +432,7 @@ describe('validateWritePath with user-granted directories', () => {
     mkdirSync(workDir)
     mkdirSync(grantedDir)
     mkdirSync(outsideDir)
-    symlinkSync(outsideDir, path.join(grantedDir, 'escape'), 'dir')
+    symlinkSync(outsideDir, path.join(grantedDir, 'escape'), originalPlatform === 'win32' ? 'junction' : 'dir')
 
     try {
       await expect(

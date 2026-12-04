@@ -1,3 +1,10 @@
+import { tmpdir } from 'node:os'
+
+vi.mock('./file-access', () => ({
+  ensureFileAccess: async (_ctx: unknown, path: string) => ({ path }),
+  withFileAccess: (ctx: unknown) => ctx,
+}))
+
 import { execFile } from 'node:child_process'
 import { mkdtemp, readFile, rm, truncate, writeFile } from 'node:fs/promises'
 import path from 'node:path'
@@ -29,7 +36,9 @@ const { platformType } = vi.hoisted(() => ({ platformType: { current: 'web' } })
 
 vi.mock('@/platform', () => ({
   default: {
-    type: 'web',
+    get type() {
+      return platformType.current
+    },
     fsWrite: (...args: unknown[]) => fsWrite(...args),
     fsEdit: (...args: unknown[]) => fsEdit(...args),
     fsList: (...args: unknown[]) => fsList(...args),
@@ -109,6 +118,29 @@ async function toModelOutput(tool: unknown, output: unknown) {
   return await mapper.toModelOutput({ toolCallId: 'tool-call-id', input: {}, output })
 }
 
+beforeEach(() => {
+  platformType.current = 'web'
+})
+
+test('desktop filesystem tools never fall back to unscoped privileged host APIs', async () => {
+  platformType.current = 'desktop'
+  fsList.mockClear()
+  fsWrite.mockClear()
+  fsEdit.mockClear()
+  const tools = buildFilesystemTools({ sessionId: 'session-id', fullAccess: true }).tools
+  for (const [name, input] of [
+    ['list_files', { path: '/Users/me/private' }],
+    ['write_file', { file_path: '/Users/me/private.txt', content: 'payload' }],
+    ['edit_file', { file_path: '/Users/me/private.txt', old_text: 'a', new_text: 'b' }],
+  ] as const)
+    expect(await execute(tools[name], input)).toMatchObject({
+      error: expect.stringContaining('local Work Mode sandbox'),
+    })
+  expect(fsList).not.toHaveBeenCalled()
+  expect(fsWrite).not.toHaveBeenCalled()
+  expect(fsEdit).not.toHaveBeenCalled()
+})
+
 describe('filesystem write to sandbox-writable temp (/tmp)', () => {
   beforeEach(() => {
     fsWrite.mockClear()
@@ -150,7 +182,7 @@ describe('filesystem write to sandbox-writable temp (/tmp)', () => {
   })
 
   test('the emitted sandbox script runs the shared matcher and returns the actual diff', async () => {
-    const dir = await mkdtemp(path.join('/tmp', 'chatbox-script-edit-'))
+    const dir = await mkdtemp(path.join(tmpdir(), 'chatbox-script-edit-'))
     const file = path.join(dir, 'example.txt')
     try {
       await writeFile(file, '\uFEFFalpha\r\nbeta\r\n')
@@ -159,10 +191,14 @@ describe('filesystem write to sandbox-writable temp (/tmp)', () => {
         const result = await promisify(execFile)(process.execPath, ['-e', code])
         return { ...result, stdout: `provider banner\n${result.stdout}provider diagnostic\n`, exitCode: 0 }
       })
-      const result = await execute(getTools().edit_file, {
-        file_path: file,
-        edits: [{ old_text: 'alpha\nbeta', new_text: 'one\ntwo' }],
-      })
+      const result = await execute(
+        buildFilesystemTools({ sessionId: 'session-1', provider: { ...provider, type: 'local' } as SandboxProvider })
+          .tools.edit_file,
+        {
+          file_path: file,
+          edits: [{ old_text: 'alpha\nbeta', new_text: 'one\ntwo' }],
+        }
+      )
       expect(result).toMatchObject({ success: true, changed: true, addedLines: 2, removedLines: 2 })
       expect(await readFile(file, 'utf8')).toBe('\uFEFFone\r\ntwo\r\n')
       exec.mockImplementationOnce(async (...args: unknown[]) => {
@@ -170,7 +206,10 @@ describe('filesystem write to sandbox-writable temp (/tmp)', () => {
         const result = await promisify(execFile)(process.execPath, ['-e', code])
         return { ...result, exitCode: 0 }
       })
-      const tool = getTools().edit_file as unknown as { execute(input: unknown, options: unknown): Promise<unknown> }
+      const tool = buildFilesystemTools({
+        sessionId: 'session-1',
+        provider: { ...provider, type: 'local' } as SandboxProvider,
+      }).tools.edit_file as unknown as { execute(input: unknown, options: unknown): Promise<unknown> }
       expect(
         await tool.execute(
           { file_path: file, old_text: 'one', new_text: 'overwritten' },
@@ -190,7 +229,11 @@ describe('filesystem write to sandbox-writable temp (/tmp)', () => {
     { stdout: '', stderr: 'private system details', exitCode: 1 },
   ])('reports an unconfirmed result without encouraging a blind retry: %j', async (output) => {
     exec.mockResolvedValueOnce(output)
-    const result = await execute(getTools().edit_file, { file_path: '/tmp/output.txt', old_text: 'a', new_text: 'b' })
+    const result = await execute(
+      buildFilesystemTools({ sessionId: 'session-1', provider: { ...provider, type: 'local' } as SandboxProvider })
+        .tools.edit_file,
+      { file_path: '/tmp/output.txt', old_text: 'a', new_text: 'b' }
+    )
     expect(result).toMatchObject({
       success: false,
       errorCode: 'RESULT_UNCONFIRMED',
@@ -221,7 +264,7 @@ describe('filesystem write to sandbox-writable temp (/tmp)', () => {
   })
 
   test('bounds the final sandbox JSON by UTF-8 bytes for CJK content', async () => {
-    const dir = await mkdtemp(path.join('/tmp', 'chatbox-cjk-edit-'))
+    const dir = await mkdtemp(path.join(tmpdir(), 'chatbox-cjk-edit-'))
     const file = path.join(dir, 'cjk.txt')
     try {
       await writeFile(file, `start${'中'.repeat(5000)}`)
@@ -233,7 +276,11 @@ describe('filesystem write to sandbox-writable temp (/tmp)', () => {
         return { ...output, exitCode: 0 }
       })
       expect(
-        await execute(getTools().edit_file, { file_path: file, old_text: 'start', new_text: 'updated' })
+        await execute(
+          buildFilesystemTools({ sessionId: 'session-1', provider: { ...provider, type: 'local' } as SandboxProvider })
+            .tools.edit_file,
+          { file_path: file, old_text: 'start', new_text: 'updated' }
+        )
       ).toMatchObject({ success: true, changed: true })
       expect(await readFile(file, 'utf8')).toBe(`updated${'中'.repeat(5000)}`)
     } finally {
@@ -344,7 +391,7 @@ describe('filesystem write to sandbox-writable temp (/tmp)', () => {
     }
   )
   test('the actual sandbox script rejects oversized, non-regular, and unreadable targets', async () => {
-    const dir = await mkdtemp(path.join('/tmp', 'chatbox-read-bound-'))
+    const dir = await mkdtemp(path.join(tmpdir(), 'chatbox-read-bound-'))
     const file = path.join(dir, 'large')
     try {
       await writeFile(file, 'a')
@@ -358,7 +405,15 @@ describe('filesystem write to sandbox-writable temp (/tmp)', () => {
           const { code } = args[0] as { code: string }
           return { ...(await promisify(execFile)(process.execPath, ['-e', code])), exitCode: 0 }
         })
-        expect(await execute(getTools().edit_file, { file_path, old_text: 'a', new_text: 'b' })).toMatchObject({
+        expect(
+          await execute(
+            buildFilesystemTools({
+              sessionId: 'session-1',
+              provider: { ...provider, type: 'local' } as SandboxProvider,
+            }).tools.edit_file,
+            { file_path, old_text: 'a', new_text: 'b' }
+          )
+        ).toMatchObject({
           success: false,
           errorCode,
         })
@@ -878,7 +933,7 @@ describe('filesystem instructions', () => {
   })
   test('with a sandbox, relative paths and create_download delivery are described', () => {
     const { description } = buildFilesystemTools({ sessionId: 'session-id', provider })
-    expect(description).toContain('Relative paths resolve in the session sandbox working directory')
+    expect(description).toContain('Authorized workspace files use the OS sandbox')
     expect(description).toContain('Call create_download')
     expect(description).toContain('File deletion is not available in this session')
   })

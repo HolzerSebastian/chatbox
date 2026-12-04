@@ -281,7 +281,7 @@ export default class DesktopPlatform implements Platform {
       )
       return { isSupported: false, errorCode: result.errorCode }
     }
-    const key = `parseFile-` + uuidv4()
+    const key = `parseFile-${uuidv4()}`
     await this.setStoreBlob(key, result.text)
     return { key, isSupported: true }
   }
@@ -419,8 +419,34 @@ export default class DesktopPlatform implements Platform {
     timeout?: number
     sessionId?: string
     toolCallId?: string
+    fileAccessToken?: string
+    maxOutputBytes?: number
+    approvalSource?: import('@shared/types/user-exec').UserExecApprovalSource
   }): Promise<SandboxExecResult> {
     return this.ipc.invoke('sandbox:exec-code', params)
+  }
+  public sandboxPlanFileAccess(params: {
+    sessionId: string
+    path: string
+    access: 'read' | 'write'
+  }): Promise<{ authorized: boolean; capability: import('@shared/work-mode-policy').FileAccessCapability }> {
+    return this.ipc.invoke('sandbox:plan-file-access', params)
+  }
+  public sandboxApproveFileAccess(params: {
+    sessionId: string
+    toolCallId: string
+    capability: import('@shared/work-mode-policy').FileAccessCapability
+  }): Promise<string> {
+    return this.ipc.invoke('sandbox:approve-file-access', params)
+  }
+  public sandboxApproveUrl(url: string): Promise<string> {
+    return this.ipc.invoke('sandbox:approve-url', url)
+  }
+  public sandboxFetchUrl(params: {
+    url: string
+    token: string
+  }): Promise<import('@shared/work-mode-policy').WorkUrlResult> {
+    return this.ipc.invoke('sandbox:fetch-url', params)
   }
 
   public async sandboxRunCommand(params: {
@@ -430,8 +456,17 @@ export default class DesktopPlatform implements Platform {
     timeout?: number
     sessionId?: string
     toolCallId: string
+    fileAccessTokens?: string[]
+    approvalSource?: import('@shared/types/user-exec').UserExecApprovalSource
   }): Promise<import('@shared/sandbox-provider').SandboxRunCommandResult> {
     return this.ipc.invoke('sandbox:run-command', params)
+  }
+  public sandboxPlanCommand(params: { command: string; cwd: string }): Promise<{
+    unknown: boolean
+    destructive?: boolean
+    operations: { operation: 'read' | 'write'; path: string }[]
+  }> {
+    return this.ipc.invoke('sandbox:plan-command', params)
   }
 
   public async sandboxRead(params: {

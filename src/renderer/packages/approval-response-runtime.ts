@@ -1,4 +1,8 @@
-import { listPendingPauseInteractions, type PendingPauseInteraction } from '@chatbox/core/message-approval'
+import {
+  listPendingPauseInteractions,
+  type PendingPauseInteraction,
+  requiresManualApproval,
+} from '@chatbox/core/message-approval'
 import { currentGenerationService } from '@/adapters/CurrentGenerationService'
 import { rendererApplication, sessionRepository } from '@/app/renderer-application'
 import i18n from '@/i18n'
@@ -33,7 +37,7 @@ export const approvalResponseTimers = new ApprovalResponseTimers(
       approvalResponseTimers.updateSession(sessionId, latest)
       return
     }
-    if (!policy.approveOnTimeout) {
+    if (!policy.approveOnTimeout || requiresManualApproval(interaction.pauseReason)) {
       await currentGenerationService.stopPausedToolCall(sessionId, interaction.messageId, interaction.toolCallId, {
         denyReason: 'timeout',
       })

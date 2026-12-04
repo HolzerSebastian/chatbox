@@ -1,34 +1,48 @@
+import { createHash, randomUUID } from 'node:crypto'
 import {
   closeSync,
   constants,
   existsSync,
   lstatSync,
+  mkdirSync,
   openSync,
   readFileSync,
+  realpathSync,
+  renameSync,
   rmSync,
   type Stats,
   statSync,
   writeFileSync,
 } from 'node:fs'
 import path from 'node:path'
+import { app } from 'electron'
 import {
-  ATTACHMENT_SEED_MANIFEST_NAME,
   type AttachmentSeedKeySemantics,
   type AttachmentSeedWriteAction,
   classifyAttachmentSeedWrite,
   normalizeAttachmentSeedKey,
   parseAttachmentSeedManifest,
 } from './attachment-seed'
+import { protectApplicationPath } from './path-safety'
 
 /**
- * On-disk store for the attachment seed manifest — the sidecar in each session working
- * directory that records which blob seeded each destination path (see `attachment-seed.ts`
+ * App-owned store outside writable workspaces, recording attachment identities (see `attachment-seed.ts`
  * for the pure decision logic). All manifest reads and writes go through this module;
  * every read-modify-write here is synchronous end to end, which is what makes concurrent
  * copyBlobToSandbox calls safe. Do not add awaits between a load and its save.
  */
 
 const workDirCaseInsensitivityCache = new Map<string, boolean>()
+
+export function attachmentSeedManifestPath(workDir: string): string {
+  const userData = app.getPath('userData')
+  protectApplicationPath(userData)
+  const identity = realpathSync.native(workDir)
+  const key = createHash('sha256')
+    .update(process.platform === 'win32' ? identity.toLowerCase() : identity)
+    .digest('hex')
+  return path.join(userData, 'attachment-seeds', `${key}.json`)
+}
 
 function flipAsciiCase(name: string): string {
   return name.replace(/[a-zA-Z]/g, (ch) => (ch === ch.toLowerCase() ? ch.toUpperCase() : ch.toLowerCase()))
@@ -87,23 +101,24 @@ function attachmentSeedManifestKey(workDir: string, targetPath: string): string 
 function lstatIfExists(targetPath: string): Stats | undefined {
   try {
     return lstatSync(targetPath)
-  } catch {
-    return undefined
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined
+    throw error
   }
 }
 
 function loadAttachmentSeedManifest(workDir: string): Record<string, string> {
-  const manifestPath = path.join(workDir, ATTACHMENT_SEED_MANIFEST_NAME)
+  const manifestPath = attachmentSeedManifestPath(workDir)
   const manifestStat = lstatIfExists(manifestPath)
-  // A sandbox task can replace the sidecar with a symlink or FIFO. Never read through it:
-  // a symlink would pull outside bytes into the parse and a FIFO would block the main
-  // process forever. A planted entry counts as no manifest — reconcile then self-heals.
-  if (!manifestStat?.isFile()) return {}
+  // Legacy workspace sidecars are never read or written. Refuse damaged app records.
+  if (!manifestStat) return {}
+  if (!manifestStat.isFile() || manifestStat.nlink !== 1)
+    throw new Error('Attachment manifest must be an unlinked regular file')
   let parsed: Record<string, string>
   try {
     parsed = parseAttachmentSeedManifest(readFileSync(manifestPath, 'utf-8'))
-  } catch {
-    return {}
+  } catch (error) {
+    throw new Error('Cannot read attachment seed manifest', { cause: error })
   }
   // Older manifests may hold non-canonical keys (e.g. mixed case); normalize on load.
   const semantics = attachmentSeedKeySemantics(workDir)
@@ -114,22 +129,24 @@ function loadAttachmentSeedManifest(workDir: string): Record<string, string> {
   return normalized
 }
 
-// O_NOFOLLOW closes the lstat→write race on POSIX; it is undefined on Windows, where the
-// lstat guard alone has to do (planting a file symlink there needs a privilege anyway).
+// Exclusive temporary files plus atomic replacement avoid following existing links.
 const MANIFEST_WRITE_FLAGS = constants.O_WRONLY | constants.O_CREAT | constants.O_TRUNC | (constants.O_NOFOLLOW ?? 0)
 
 function saveAttachmentSeedManifest(workDir: string, files: Record<string, string>): void {
-  const manifestPath = path.join(workDir, ATTACHMENT_SEED_MANIFEST_NAME)
-  // This write runs in the main process and bypasses the sandbox write allowlist, so it
-  // must never follow a link a sandbox task planted at the manifest path. Remove anything
-  // that is not a regular file (the link itself, not its target) before writing.
-  const manifestStat = lstatIfExists(manifestPath)
-  if (manifestStat && !manifestStat.isFile()) rmSync(manifestPath, { force: true, recursive: true })
-  const fd = openSync(manifestPath, MANIFEST_WRITE_FLAGS, 0o644)
+  const manifestPath = attachmentSeedManifestPath(workDir)
+  // This directory is app-owned and denied to all workloads.
+  mkdirSync(path.dirname(manifestPath), { recursive: true, mode: 0o700 })
+  const temporaryPath = `${manifestPath}.${randomUUID()}.tmp`
+  const fd = openSync(temporaryPath, MANIFEST_WRITE_FLAGS | constants.O_EXCL, 0o600)
   try {
     writeFileSync(fd, `${JSON.stringify(files)}\n`, 'utf-8')
   } finally {
     closeSync(fd)
+  }
+  try {
+    renameSync(temporaryPath, manifestPath)
+  } finally {
+    rmSync(temporaryPath, { force: true })
   }
 }
 
@@ -161,7 +178,7 @@ export function classifyAttachmentSeedCopy(
   )
 }
 
-/** Snapshot the sidecar once so a batch reseed can skip existing files without rereading it. */
+/** Snapshot app records once so a batch reseed can skip existing files without rereading them. */
 export function readAttachmentSeedManifest(workDir: string): Record<string, string> {
   return loadAttachmentSeedManifest(workDir)
 }

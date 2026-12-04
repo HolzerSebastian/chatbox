@@ -23,6 +23,7 @@ import { getLogger } from '@/lib/utils'
 import { requestFileMutationApproval } from '@/packages/user-exec-approval'
 import platform from '@/platform'
 import { buildDeleteFilesTool } from './delete-files'
+import { ensureFileAccess, withFileAccess } from './file-access'
 import { buildEditStats, buildWriteStats } from './file-mutation-stats'
 import { asRecord, contentOrErrorText, numberField, stringField, toTextModelOutput } from './model-output'
 import { remapPhantomHomePathForProvider } from './sandbox-paths'
@@ -426,7 +427,7 @@ export function buildFilesystemTools(context: FilesystemContext): { tools: ToolS
       required: ['path'],
       additionalProperties: false,
     }),
-    execute: async (input) => {
+    execute: async (input, toolOptions) => {
       const listInput = input as { path: string }
       if (isUploadedFilePath(listInput.path))
         return {
@@ -435,11 +436,26 @@ export function buildFilesystemTools(context: FilesystemContext): { tools: ToolS
         }
       listInput.path = await remapPhantomHomePathForProvider(listInput.path, context.provider)
       listInput.path = normalizeToolPathForPlatform(listInput.path)
+      if (context.provider?.type === 'local') {
+        const grant = await ensureFileAccess(context, listInput.path, 'read', toolOptions as never)
+        const provider = withFileAccess(
+          context,
+          grant.token,
+          toolOptions.toolCallId,
+          toolOptions as { approvalSource?: unknown }
+        ).provider!
+        const result = await provider.exec({
+          language: 'node',
+          code: `const fs=require('fs'); const entries=fs.readdirSync(${JSON.stringify(grant.path)},{withFileTypes:true}); console.log(entries.slice(0,500).map(e=>(e.isDirectory()?'dir':'file')+'\\t'+e.name).join('\\n'))`,
+        })
+        return result.exitCode === 0 ? { content: result.stdout } : { error: result.stderr }
+      }
       const useSandbox = await shouldUseSandbox(context, listInput.path)
       // Windows bound/temporary absolute paths are real host paths. Use the native file
       // operation instead of sending a Windows path through Git Bash or WSL path parsing.
       if (useSandbox && isWindowsRenderer() && isWindowsAbsolutePath(listInput.path)) {
-        if (!platform.fsList) return { error: 'Filesystem access is not available on this platform' }
+        if (platform.type === 'desktop' || !platform.fsList)
+          return { error: 'Filesystem access requires the local Work Mode sandbox and scoped authorization' }
         const result = await platform.fsList({ dirPath: listInput.path })
         return result.success ? { content: result.content ?? '' } : { error: result.error }
       }
@@ -454,7 +470,8 @@ export function buildFilesystemTools(context: FilesystemContext): { tools: ToolS
       }
       const pathError = requireAbsoluteRealPath(listInput.path)
       if (pathError) return pathError
-      if (!platform.fsList) return { error: 'Filesystem access is not available on this platform' }
+      if (platform.type === 'desktop' || !platform.fsList)
+        return { error: 'Filesystem access requires the local Work Mode sandbox and scoped authorization' }
       const result = await platform.fsList({ dirPath: listInput.path })
       return result.success ? { content: result.content ?? '' } : { error: result.error }
     },
@@ -489,7 +506,7 @@ export function buildFilesystemTools(context: FilesystemContext): { tools: ToolS
       required: ['path', 'query'],
       additionalProperties: false,
     }),
-    execute: async (input) => {
+    execute: async (input, toolOptions) => {
       const searchInput = input as { path: string; query: string; regex?: boolean; include?: string }
       if (isUploadedFilePath(searchInput.path))
         return {
@@ -498,6 +515,30 @@ export function buildFilesystemTools(context: FilesystemContext): { tools: ToolS
         }
       searchInput.path = await remapPhantomHomePathForProvider(searchInput.path, context.provider)
       searchInput.path = normalizeToolPathForPlatform(searchInput.path)
+      if (context.provider?.type === 'local') {
+        const grant = await ensureFileAccess(context, searchInput.path, 'read', toolOptions as never)
+        const provider = withFileAccess(
+          context,
+          grant.token,
+          toolOptions.toolCallId,
+          toolOptions as { approvalSource?: unknown }
+        ).provider!
+        const result = await provider.exec({
+          language: 'node',
+          code: `
+const fs=require('fs'),path=require('path'); const root=${JSON.stringify(grant.path)}, query=${JSON.stringify(searchInput.query)}, regex=${searchInput.regex === true};
+const pattern=regex?new RegExp(query):null, rows=[]; let scanned=0;
+function scan(dir){ for(const entry of fs.readdirSync(dir,{withFileTypes:true})){
+ if(++scanned>10000||rows.length>=500) return;
+ const file=path.join(dir,entry.name);
+ if(entry.isSymbolicLink()) continue;
+ if(entry.isDirectory()){ if(!['node_modules','.git','dist','out','build','.cache'].includes(entry.name))scan(file); }
+ else if(entry.isFile()){try{ if(fs.statSync(file).size>1048576)continue; const lines=fs.readFileSync(file,'utf8').split('\\n');
+ for(let i=0;i<lines.length&&rows.length<500;i++)if(pattern?pattern.test(lines[i]):lines[i].includes(query))rows.push(file+':'+(i+1)+':'+lines[i].slice(0,500)); }catch{} }
+} } scan(root);console.log(rows.join('\\n'));`,
+        })
+        return result.exitCode === 0 ? { content: result.stdout } : { error: result.stderr }
+      }
       if (await shouldUseSandbox(context, searchInput.path)) {
         const setup = await ensureSandbox(context)
         if (!setup.success) return { error: setup.error }
@@ -514,7 +555,8 @@ export function buildFilesystemTools(context: FilesystemContext): { tools: ToolS
       }
       const pathError = requireAbsoluteRealPath(searchInput.path)
       if (pathError) return pathError
-      if (!platform.fsSearch) return { error: 'Filesystem access is not available on this platform' }
+      if (platform.type === 'desktop' || !platform.fsSearch)
+        return { error: 'Filesystem access requires the local Work Mode sandbox and scoped authorization' }
       const result = await platform.fsSearch({
         dirPath: searchInput.path,
         pattern: searchInput.query,
@@ -552,6 +594,15 @@ export function buildFilesystemTools(context: FilesystemContext): { tools: ToolS
       }
       writeInput.file_path = await remapPhantomHomePathForProvider(writeInput.file_path, context.provider)
       writeInput.file_path = normalizeToolPathForPlatform(writeInput.file_path)
+      if (context.provider?.type === 'local') {
+        const grant = await ensureFileAccess(context, writeInput.file_path, 'write', toolOptions as never)
+        const result = await writeSandboxFile(
+          withFileAccess(context, grant.token, toolOptions.toolCallId, toolOptions as { approvalSource?: unknown }),
+          grant.path,
+          writeInput.content
+        )
+        return result.success ? { success: true, file_path: grant.path } : { error: result.error }
+      }
       const alreadyApproved = (toolOptions as typeof toolOptions & { approved?: boolean }).approved
       const useSandbox = await shouldUseSandbox(context, writeInput.file_path)
       const rejectedUserGrant =
@@ -575,7 +626,8 @@ export function buildFilesystemTools(context: FilesystemContext): { tools: ToolS
       }
       const pathError = requireAbsoluteRealPath(writeInput.file_path)
       if (pathError) return pathError
-      if (!platform.fsWrite) return { error: 'Filesystem access is not available on this platform' }
+      if (platform.type === 'desktop' || !platform.fsWrite)
+        return { error: 'Filesystem access requires the local Work Mode sandbox and scoped authorization' }
       const fullAccessBypassedApproval = !alreadyApproved && context.fullAccess === true
       let approved = Boolean(alreadyApproved || context.fullAccess)
       if (!approved) {
@@ -622,6 +674,18 @@ export function buildFilesystemTools(context: FilesystemContext): { tools: ToolS
       const validatedInput = validateEditInput(editInput)
       if ('error' in validatedInput) return { error: validatedInput.error }
       const { edits } = validatedInput
+      if (context.provider?.type === 'local') {
+        const grant = await ensureFileAccess(context, editInput.file_path, 'write', toolOptions as never)
+        return editToolResult(
+          await editSandboxFile(
+            withFileAccess(context, grant.token, toolOptions.toolCallId, toolOptions as { approvalSource?: unknown }),
+            grant.path,
+            edits,
+            approvalContext.approvalFileVersion
+          ),
+          grant.path
+        )
+      }
       const useSandbox = await shouldUseSandbox(context, editInput.file_path)
       const rejectedUserGrant =
         useSandbox &&
@@ -645,7 +709,8 @@ export function buildFilesystemTools(context: FilesystemContext): { tools: ToolS
       }
       const pathError = requireAbsoluteRealPath(editInput.file_path)
       if (pathError) return pathError
-      if (!platform.fsEdit) return { error: 'Filesystem access is not available on this platform' }
+      if (platform.type === 'desktop' || !platform.fsEdit)
+        return { error: 'Filesystem access requires the local Work Mode sandbox and scoped authorization' }
       const nativeEdits: TextEdit[] = edits.map((edit) => ({ search: edit.old_text, replace: edit.new_text }))
       const fullAccessBypassedApproval = !alreadyApproved && context.fullAccess === true
       let expectedVersion = approvalContext.approvalFileVersion
@@ -695,10 +760,10 @@ export function buildFilesystemTools(context: FilesystemContext): { tools: ToolS
 Use write_file / edit_file / list_files / search_files as the primary way to inspect, create, and modify files.
 ${
   hasSandbox
-    ? '- Relative paths resolve in the session sandbox working directory and can be written or edited without confirmation. Prefer them; phantom home paths such as /home/user or /root do not exist.'
+    ? '- Authorized workspace files use the OS sandbox. Outside resources require explicit scoped read or write access before use.'
     : '- No session sandbox is available, so these file tools reject relative paths. Use absolute paths.'
 }
-- Absolute paths access the user's real filesystem. Read, list, or search them only when the user provided or clearly requested the path, or another tool returned it, such as a file the browser downloaded. Writing or editing them requires user approval unless the path is inside a bound working directory or Full Access is enabled.
+- Mentioning a path is not approval. Outside-workspace access requires scoped approval; read permission does not imply write or delete permission. Full Access never overrides managed policy or grants host execution.
 ${
   deleteFiles
     ? '- Delete files or folders ONLY when the user explicitly requested those specific targets. Use delete_files and quote that request; every deletion requires a fresh Allow Once approval, including in Full Access and bound working directories. Never infer deletion permission from cleanup, repair or other general tasks. Never delete through run_command, user_exec, code_execution, scripts or other tools.'

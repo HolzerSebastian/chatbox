@@ -32,7 +32,19 @@ describe('getAiAutoApprovalEligibility', () => {
   it.each(['touch /tmp/a', 'mkdir /tmp/new-directory', 'cp source.txt destination.txt', 'custom-cli status'])(
     'allows AI assessment for a structurally simple command: %s',
     (command) => {
-      expect(getAiAutoApprovalEligibility(command)).toEqual({ eligible: true })
+      expect(getAiAutoApprovalEligibility(command).eligible).toBe(false)
     }
   )
+})
+
+it('requires deterministically validated, authorized capabilities in an OS sandbox', () => {
+  const context = {
+    executionMode: 'sandbox' as const,
+    shell: 'powershell' as const,
+    workingDirectory: 'C:/workspace',
+    requiredCapabilities: [{ operation: 'write' as const, resource: 'C:/workspace', authorized: true }],
+  }
+  expect(getAiAutoApprovalEligibility("Set-Content test.txt 'test2'", context).eligible).toBe(true)
+  expect(getAiAutoApprovalEligibility('anything', { ...context, executionMode: 'host' }).eligible).toBe(false)
+  expect(getAiAutoApprovalEligibility('anything', { ...context, requiredCapabilities: [] }).eligible).toBe(false)
 })

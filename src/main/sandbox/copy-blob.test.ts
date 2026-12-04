@@ -1,7 +1,9 @@
 import { randomUUID } from 'node:crypto'
 import { existsSync, lstatSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { runInNewContext } from 'node:vm'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 
 const { USER_DATA, blobs, getStoreBlob } = vi.hoisted(() => {
@@ -15,16 +17,52 @@ const { USER_DATA, blobs, getStoreBlob } = vi.hoisted(() => {
   }
 })
 
-vi.mock('electron', () => ({ app: { isPackaged: false, getPath: () => USER_DATA } }))
+vi.mock('electron', () => ({ app: { isPackaged: false, getAppPath: () => process.cwd(), getPath: () => USER_DATA } }))
 vi.mock('../util', () => ({
   getLogger: () => ({ info: vi.fn(), debug: vi.fn(), warn: vi.fn(), error: vi.fn() }),
 }))
 vi.mock('../store-node', () => ({
   getStoreBlob: (key: string) => getStoreBlob(key),
 }))
+// Unit fixture: executes generated Node scripts locally. Native confinement is
+// verified separately by manager.windows.test.ts and mxc.windows.test.ts.
+vi.mock('./mxc', () => ({
+  probeMxc: () => ({ available: true }),
+  isLocalWindowsPath: () => true,
+  classifyPowerShell: () => ({ unknown: true, operations: [] }),
+  mxcRunnerPath: () => 'C:/protected/mxc/runner.exe',
+  readWindowsManagedWorkPolicy: () => ({ runtimeReadPaths: [] }),
+  mxcSystemPaths: () => ({
+    systemRoot: 'C:/Windows',
+    programFiles: 'C:/Program Files',
+    systemDrive: 'C:/',
+    localAppData: USER_DATA,
+  }),
+  runMxc: async ({ script }: { script: string }) => {
+    let stdout = ''
+    runInNewContext(script, {
+      require: createRequire(import.meta.url),
+      Buffer,
+      console: {
+        log: (value: string) => {
+          stdout += `${value}\n`
+        },
+      },
+      process: {
+        stdout: {
+          write: (value: string) => {
+            stdout += value
+          },
+        },
+      },
+    })
+    return { stdout, stderr: '', exitCode: 0 }
+  },
+}))
 
 import { sandboxAttachmentRelPath } from '../../shared/sandbox/attachment-path'
 import { ATTACHMENT_SEED_MANIFEST_NAME } from './attachment-seed'
+import { attachmentSeedManifestPath, readAttachmentSeedManifest } from './attachment-seed-store'
 import { copyBlobToSandbox, initSandbox, resetSandbox, seedBlobsToSandbox } from './manager'
 
 describe('copyBlobToSandbox attachment seeding', () => {
@@ -32,7 +70,7 @@ describe('copyBlobToSandbox attachment seeding', () => {
   let workDir: string
 
   beforeEach(async () => {
-    vi.stubEnv('CHATBOX_BUILD_TARGET', 'harmony_app')
+    vi.stubGlobal('process', Object.defineProperty(Object.create(process), 'platform', { value: 'win32' }))
     blobs.clear()
     getStoreBlob.mockClear()
     sessionId = `copy-blob-${randomUUID()}`
@@ -46,6 +84,7 @@ describe('copyBlobToSandbox attachment seeding', () => {
     rmSync(workDir, { recursive: true, force: true })
     rmSync(USER_DATA, { recursive: true, force: true })
     vi.unstubAllEnvs()
+    vi.unstubAllGlobals()
   })
 
   test('does not replace an identity-path file after that attachment was seeded', async () => {
@@ -68,6 +107,16 @@ describe('copyBlobToSandbox attachment seeding', () => {
     const second = await copyBlobToSandbox('blob-v1', 'report.html', sessionId)
     expect(second.success).toBe(true)
     expect(readFileSync(path.join(workDir, 'report.html'), 'utf-8')).toBe('model edited version')
+  })
+
+  test('copies binary attachments across bounded sandbox requests and stores records outside the workspace', async () => {
+    const bytes = Buffer.alloc(2 * 1024 * 1024 + 512, 0xa3)
+    blobs.set('large-binary', `data:application/octet-stream;base64,${bytes.toString('base64')}`)
+    const result = await copyBlobToSandbox('large-binary', 'large.bin', sessionId)
+    expect(result.success, result.error).toBe(true)
+    expect(readFileSync(path.join(workDir, 'large.bin')).equals(new Uint8Array(bytes))).toBe(true)
+    expect(existsSync(path.join(workDir, ATTACHMENT_SEED_MANIFEST_NAME))).toBe(false)
+    expect(attachmentSeedManifestPath(workDir).startsWith(USER_DATA + path.sep)).toBe(true)
   })
 
   test('writes a colliding same-named upload beside the existing file', async () => {
@@ -130,18 +179,15 @@ describe('copyBlobToSandbox attachment seeding', () => {
     const dest = sandboxAttachmentRelPath('report.html', 'blob-v1')
     await copyBlobToSandbox('blob-v1', dest, sessionId)
     writeFileSync(path.join(workDir, dest), 'model edited version', 'utf-8')
-    // Sidecar deleted by a sandbox task (or lost to a crash between write and record).
-    rmSync(path.join(workDir, ATTACHMENT_SEED_MANIFEST_NAME))
+    // App record lost to a crash; the agent cannot modify this protected store.
+    rmSync(attachmentSeedManifestPath(workDir))
 
     const reseed = await copyBlobToSandbox('blob-v1', dest, sessionId)
     expect(reseed.success).toBe(true)
     expect(readFileSync(path.join(workDir, dest), 'utf-8')).toBe('model edited version')
 
     // The baseline is restored, so the next reseed skips without touching the file.
-    const manifest = JSON.parse(readFileSync(path.join(workDir, ATTACHMENT_SEED_MANIFEST_NAME), 'utf-8')) as Record<
-      string,
-      string
-    >
+    const manifest = JSON.parse(readFileSync(attachmentSeedManifestPath(workDir), 'utf-8')) as Record<string, string>
     expect(Object.values(manifest)).toContain('blob-v1')
     getStoreBlob.mockClear()
     const third = await copyBlobToSandbox('blob-v1', dest, sessionId)
@@ -166,8 +212,8 @@ describe('copyBlobToSandbox attachment seeding', () => {
       expect(result.success).toBe(true)
       // The privileged manifest write must not go through the planted link.
       expect(readFileSync(outsideTarget, 'utf-8')).toBe('user data outside the sandbox')
-      expect(lstatSync(manifestPath).isSymbolicLink()).toBe(false)
-      const manifest = JSON.parse(readFileSync(manifestPath, 'utf-8')) as Record<string, string>
+      expect(lstatSync(manifestPath).isSymbolicLink()).toBe(true)
+      const manifest = readAttachmentSeedManifest(workDir)
       expect(Object.values(manifest)).toContain('blob-v1')
     } finally {
       rmSync(outsideTarget, { force: true })
@@ -182,7 +228,6 @@ describe('copyBlobToSandbox attachment seeding', () => {
     const outsideTarget = path.join(tmpdir(), `chatbox-outside-${randomUUID()}.txt`)
     writeFileSync(outsideTarget, 'user data', 'utf-8')
     const manifestPath = path.join(workDir, ATTACHMENT_SEED_MANIFEST_NAME)
-    rmSync(manifestPath)
     try {
       try {
         symlinkSync(outsideTarget, manifestPath)
@@ -194,7 +239,7 @@ describe('copyBlobToSandbox attachment seeding', () => {
       expect(reseed.success).toBe(true)
       expect(readFileSync(path.join(workDir, dest), 'utf-8')).toBe('model edited version')
       expect(readFileSync(outsideTarget, 'utf-8')).toBe('user data')
-      expect(lstatSync(manifestPath).isSymbolicLink()).toBe(false)
+      expect(lstatSync(manifestPath).isSymbolicLink()).toBe(true)
     } finally {
       rmSync(outsideTarget, { force: true })
     }
@@ -207,10 +252,7 @@ describe('copyBlobToSandbox attachment seeding', () => {
     const results = await Promise.all(names.map((name) => copyBlobToSandbox(`blob-${name}`, name, sessionId)))
     expect(results.every((r) => r.success)).toBe(true)
 
-    const manifest = JSON.parse(readFileSync(path.join(workDir, ATTACHMENT_SEED_MANIFEST_NAME), 'utf-8')) as Record<
-      string,
-      string
-    >
+    const manifest = JSON.parse(readFileSync(attachmentSeedManifestPath(workDir), 'utf-8')) as Record<string, string>
     expect(Object.keys(manifest).sort()).toEqual(names)
   })
 

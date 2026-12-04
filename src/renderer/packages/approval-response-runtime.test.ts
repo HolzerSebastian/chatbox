@@ -83,7 +83,7 @@ const message = (id = 'call-a'): Message =>
         toolCallId: id,
         toolName: 'user_exec',
         args: {},
-        pauseReason: { type: 'user_exec_approval', command: id },
+        pauseReason: { type: 'user_exec_approval', approvalPolicy: 'rememberable', command: id },
       },
     ],
   }) as Message
@@ -165,7 +165,7 @@ describe('approval timer application integration', () => {
     const changed = message()
     const part = changed.contentParts[0]
     if (part.type !== 'tool-call') throw new Error('Missing tool call')
-    part.pauseReason = { type: 'user_exec_approval', command: 'a different command' }
+    part.pauseReason = { type: 'user_exec_approval', approvalPolicy: 'rememberable', command: 'a different command' }
     mocks.messages.set('chat-a', [changed])
     await vi.advanceTimersByTimeAsync(2000)
     expect(mocks.resume).not.toHaveBeenCalled()
@@ -197,7 +197,7 @@ describe('approval timer application integration', () => {
           kind: 'approval',
           messageId: 'message',
           toolCallId: 'call-a',
-          pauseReason: { type: 'user_exec_approval', command: 'call-a' },
+          pauseReason: { type: 'user_exec_approval', approvalPolicy: 'rememberable', command: 'call-a' },
         })
       )
     ).toBe(2000)

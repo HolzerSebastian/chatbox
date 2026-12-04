@@ -144,7 +144,8 @@ vi.mock('@/packages/user-exec-approval', () => ({
       readonly command: string,
       readonly explanation?: string,
       readonly explanationError?: boolean,
-      readonly workdir?: string
+      readonly workdir?: string,
+      readonly approvalPolicy?: 'once' | 'rememberable'
     ) {
       super(`User approval required before executing command: ${command}`)
       this.name = 'UserExecApprovalPausedError'
@@ -225,7 +226,6 @@ vi.mock('@/packages/model-calls/toolsets/session-attachment-rag', () => ({
   getToolSet: getSessionAttachmentRagToolSetMock,
 }))
 
-import { approvalTaskIdentity, rememberApproval } from '@chatbox/core/domain/settings'
 import { buildContext } from '@shared/context'
 import type { ModelInterface } from '@shared/models/types'
 import type { SandboxProvider } from '@shared/sandbox-provider'
@@ -788,38 +788,6 @@ describe('buildToolsForSession', () => {
     expect(buildRunCommandToolMock).not.toHaveBeenCalled()
   })
 
-  test('Windows legacy code_execution pauses before unconstrained execution', async () => {
-    platformName.current = 'win32'
-    const originalExecute = vi.fn().mockResolvedValue({ stdout: 'ok', stderr: '', exitCode: 0 })
-    buildCodeExecutionToolsMock.mockReturnValue({
-      description: 'code execution toolset',
-      tools: { code_execution: { execute: originalExecute } },
-      ensureSandbox: vi.fn().mockResolvedValue({ success: true }),
-    })
-    const result = await buildToolsForSession(createMockModel(), {
-      webBrowsing: false,
-      messages: [],
-      agentMode: 'on',
-      codeExecution: { sessionId: 'session-1', provider: createMockSandboxProvider(), files: [] },
-    })
-    if (!result.tools.code_execution.execute) throw new Error('code_execution execute missing')
-
-    await expect(
-      result.tools.code_execution.execute({ code: 'console.log(1)', language: 'node' }, {
-        toolCallId: 'tool-call-code',
-        messages: [],
-      } as never)
-    ).rejects.toMatchObject({ name: 'UserExecApprovalPausedError', toolCallId: 'tool-call-code' })
-    expect(originalExecute).not.toHaveBeenCalled()
-
-    await result.tools.code_execution.execute({ code: 'console.log(1)', language: 'node' }, {
-      toolCallId: 'tool-call-code',
-      messages: [],
-      approved: true,
-    } as never)
-    expect(originalExecute).toHaveBeenCalledTimes(1)
-  })
-
   test('agentMode="on" keeps Knowledge Base alongside Work Mode tools', async () => {
     const model = createMockModel()
     const result = await buildToolsForSession(model, {
@@ -1140,102 +1108,6 @@ describe('buildToolsForSession', () => {
     expect(discoverSkillsMock).toHaveBeenCalledTimes(2)
   })
 
-  test('agentFullAccess=true skips user_exec approval', async () => {
-    const model = createMockModel()
-    const result = await buildToolsForSession(model, {
-      webBrowsing: false,
-      messages: [],
-      agentMode: 'on',
-      sessionSettings: { agentFullAccess: true },
-    })
-    if (!result.tools.user_exec.execute) throw new Error('user_exec execute missing')
-
-    const executeResult = await result.tools.user_exec.execute({ command: 'touch /tmp/full-access' }, {
-      toolCallId: 'tool-call-1',
-      messages: [],
-    } as never)
-
-    expect(requestUserExecApprovalMock).not.toHaveBeenCalled()
-    expect(userExecMock).toHaveBeenCalledWith('touch /tmp/full-access', {
-      sessionId: undefined,
-      toolCallId: 'tool-call-1',
-      approvalSource: 'full_access',
-    })
-    expect(executeResult).toMatchObject({ success: true, exitCode: 0, stdout: 'ok', stderr: '' })
-    expect(trackAgentModeFullAccessBypassMock).toHaveBeenCalledWith({ tool: 'user_exec' })
-  })
-
-  test('reuses a remembered legacy command only in the approved working directory', async () => {
-    const command = 'Remove-Item file.txt'
-    const pause = { type: 'user_exec_approval' as const, command, workdir: 'C:/project' }
-    const approvalRules = rememberApproval(undefined, approvalTaskIdentity('user_exec', { command }, pause), {
-      type: 'global',
-    })
-    getSettingsMock.mockReturnValue({ approvalRules, skills: { enabledSkillNames: ['test-skill'] } })
-    requestUserExecApprovalMock.mockImplementation((toolCallId, command, _ctx, _signal, workdir) => {
-      const error = Object.assign(new Error('Approval required'), {
-        name: 'UserExecApprovalPausedError',
-        toolCallId,
-        command,
-        workdir,
-      })
-      throw error
-    })
-    const build = (workingDirectory: string) =>
-      buildToolsForSession(createMockModel(), {
-        sessionId: 'session-1',
-        webBrowsing: false,
-        messages: [],
-        agentMode: 'on',
-        sessionSettings: { workingDirectories: [workingDirectory] },
-      })
-    const tools = (await build('C:/project')).tools
-    await expect(
-      tools.user_exec.execute!({ command }, { toolCallId: 'remembered-call', messages: [], context: undefined })
-    ).resolves.toMatchObject({ success: true })
-    expect(userExecMock).toHaveBeenCalledOnce()
-    expect(userExecMock).toHaveBeenCalledWith(
-      command,
-      expect.objectContaining({ cwd: 'C:/project', approvalSource: 'user' })
-    )
-    const other = (await build('C:/other')).tools
-    await expect(
-      other.user_exec.execute!({ command }, { toolCallId: 'other-call', messages: [], context: undefined })
-    ).rejects.toMatchObject({ name: 'UserExecApprovalPausedError' })
-    expect(userExecMock).toHaveBeenCalledOnce()
-  })
-
-  test('agentFullAccess=false requests user_exec approval', async () => {
-    const model = createMockModel()
-    const result = await buildToolsForSession(model, {
-      sessionId: 'session-1',
-      webBrowsing: false,
-      messages: [],
-      agentMode: 'on',
-      sessionSettings: { agentFullAccess: false },
-    })
-    if (!result.tools.user_exec.execute) throw new Error('user_exec execute missing')
-
-    await result.tools.user_exec.execute({ command: 'touch /tmp/needs-approval' }, {
-      toolCallId: 'tool-call-2',
-      messages: [],
-    } as never)
-
-    expect(requestUserExecApprovalMock).toHaveBeenCalledWith(
-      'tool-call-2',
-      'touch /tmp/needs-approval',
-      expect.any(Object),
-      undefined,
-      undefined
-    )
-    expect(userExecMock).toHaveBeenCalledWith('touch /tmp/needs-approval', {
-      sessionId: 'session-1',
-      toolCallId: 'tool-call-2',
-      approvalSource: 'ai',
-    })
-    expect(trackAgentModeFullAccessBypassMock).not.toHaveBeenCalled()
-  })
-
   test('always_ask pauses legacy user_exec without running smart approval', async () => {
     const result = await buildToolsForSession(createMockModel(), {
       webBrowsing: false,
@@ -1254,171 +1126,6 @@ describe('buildToolsForSession', () => {
     })
     expect(requestUserExecApprovalMock).not.toHaveBeenCalled()
     expect(userExecMock).not.toHaveBeenCalled()
-  })
-
-  test('records whitelist auto-approval as the execution source', async () => {
-    requestUserExecApprovalMock.mockResolvedValueOnce('whitelist')
-    const model = createMockModel()
-    const result = await buildToolsForSession(model, {
-      webBrowsing: false,
-      messages: [],
-      agentMode: 'on',
-      sessionSettings: { agentFullAccess: false },
-    })
-    if (!result.tools.user_exec.execute) throw new Error('user_exec execute missing')
-
-    await result.tools.user_exec.execute({ command: 'pwd' }, {
-      toolCallId: 'tool-call-whitelist',
-      messages: [],
-    } as never)
-
-    expect(userExecMock).toHaveBeenCalledWith('pwd', {
-      sessionId: undefined,
-      toolCallId: 'tool-call-whitelist',
-      approvalSource: 'whitelist',
-    })
-  })
-
-  test('records resumed user approval as the execution source', async () => {
-    const model = createMockModel()
-    const result = await buildToolsForSession(model, {
-      webBrowsing: false,
-      messages: [],
-      agentMode: 'on',
-      sessionSettings: { agentFullAccess: false },
-    })
-    if (!result.tools.user_exec.execute) throw new Error('user_exec execute missing')
-
-    await result.tools.user_exec.execute({ command: 'touch /tmp/user-approved' }, {
-      toolCallId: 'tool-call-user-approved',
-      messages: [],
-      approved: true,
-    } as never)
-
-    expect(requestUserExecApprovalMock).not.toHaveBeenCalled()
-    expect(userExecMock).toHaveBeenCalledWith('touch /tmp/user-approved', {
-      sessionId: undefined,
-      toolCallId: 'tool-call-user-approved',
-      approvalSource: 'user',
-    })
-  })
-
-  test('deduplicates repeated user_exec calls with the same toolCallId', async () => {
-    const model = createMockModel()
-    const result = await buildToolsForSession(model, {
-      webBrowsing: false,
-      messages: [],
-      agentMode: 'on',
-      sessionSettings: { agentFullAccess: false },
-    })
-    if (!result.tools.user_exec.execute) throw new Error('user_exec execute missing')
-
-    const context = { toolCallId: 'tool-call-repeated', messages: [] } as never
-    const first = result.tools.user_exec.execute({ command: 'touch /tmp/once' }, context)
-    const second = result.tools.user_exec.execute({ command: 'touch /tmp/once' }, context)
-
-    await expect(Promise.all([first, second])).resolves.toEqual([
-      { success: true, exitCode: 0, stdout: 'ok', stderr: '' },
-      { success: true, exitCode: 0, stdout: 'ok', stderr: '' },
-    ])
-    expect(requestUserExecApprovalMock).toHaveBeenCalledTimes(1)
-    expect(userExecMock).toHaveBeenCalledTimes(1)
-  })
-
-  test('rejects a reused user_exec toolCallId with a different command', async () => {
-    const model = createMockModel()
-    const result = await buildToolsForSession(model, {
-      webBrowsing: false,
-      messages: [],
-      agentMode: 'on',
-      sessionSettings: { agentFullAccess: false },
-    })
-    if (!result.tools.user_exec.execute) throw new Error('user_exec execute missing')
-
-    const context = { toolCallId: 'tool-call-reused', messages: [] } as never
-    await result.tools.user_exec.execute({ command: 'touch /tmp/first' }, context)
-
-    await expect(result.tools.user_exec.execute({ command: 'touch /tmp/second' }, context)).rejects.toThrow(
-      'was reused with a different command'
-    )
-    expect(requestUserExecApprovalMock).toHaveBeenCalledTimes(1)
-    expect(userExecMock).toHaveBeenCalledTimes(1)
-  })
-
-  test('does not execute user_exec when generation is aborted during approval', async () => {
-    let finishApproval: ((approvalSource: 'ai') => void) | undefined
-    requestUserExecApprovalMock.mockImplementationOnce(
-      () =>
-        new Promise<'ai'>((resolve) => {
-          finishApproval = resolve
-        })
-    )
-    const model = createMockModel()
-    const result = await buildToolsForSession(model, {
-      webBrowsing: false,
-      messages: [],
-      agentMode: 'on',
-      sessionSettings: { agentFullAccess: false },
-    })
-    if (!result.tools.user_exec.execute) throw new Error('user_exec execute missing')
-
-    const controller = new AbortController()
-    const execution = result.tools.user_exec.execute({ command: 'touch /tmp/aborted' }, {
-      toolCallId: 'tool-call-aborted',
-      messages: [],
-      abortSignal: controller.signal,
-    } as never)
-    await vi.waitFor(() => expect(requestUserExecApprovalMock).toHaveBeenCalledTimes(1))
-
-    controller.abort()
-    finishApproval?.('ai')
-
-    await expect(execution).rejects.toMatchObject({ name: 'AbortError' })
-    expect(userExecMock).not.toHaveBeenCalled()
-  })
-
-  test('cancels user_exec after host execution has started', async () => {
-    let finishExecution:
-      | ((result: { success: boolean; exitCode: number; stdout: string; stderr: string; cancelled: boolean }) => void)
-      | undefined
-    userExecMock.mockImplementationOnce(
-      () =>
-        new Promise((resolve) => {
-          finishExecution = resolve
-        })
-    )
-    const model = createMockModel()
-    const result = await buildToolsForSession(model, {
-      sessionId: 'session-cancel',
-      webBrowsing: false,
-      messages: [],
-      agentMode: 'on',
-      sessionSettings: { agentFullAccess: true },
-    })
-    if (!result.tools.user_exec.execute) throw new Error('user_exec execute missing')
-
-    const controller = new AbortController()
-    const execution = result.tools.user_exec.execute({ command: 'sleep 30' }, {
-      toolCallId: 'tool-call-running',
-      messages: [],
-      abortSignal: controller.signal,
-    } as never)
-    await vi.waitFor(() => expect(userExecMock).toHaveBeenCalledTimes(1))
-
-    controller.abort()
-    expect(cancelUserExecMock).toHaveBeenCalledWith({
-      sessionId: 'session-cancel',
-      toolCallId: 'tool-call-running',
-    })
-    finishExecution?.({ success: false, exitCode: 130, stdout: 'partial\n', stderr: '', cancelled: true })
-
-    await expect(execution).resolves.toEqual({
-      success: false,
-      exitCode: 130,
-      stdout: 'partial\n',
-      stderr: '',
-      cancelled: true,
-    })
   })
 })
 
@@ -1836,35 +1543,6 @@ describe('user_exec tool', () => {
     expect(result.instructions).toContain('subject to the host approval policy')
   })
 
-  test('uses the first granted directory as cwd and describes the platform shell', async () => {
-    const model = createMockModel()
-    const result = await buildToolsForSession(model, {
-      webBrowsing: false,
-      messages: [],
-      agentMode: 'on',
-      sessionSettings: {
-        agentFullAccess: true,
-        workingDirectories: ['C:\\Users\\themez\\workspace\\chatbox-pro', 'D:\\other'],
-      },
-    })
-    if (!result.tools.user_exec.execute) throw new Error('user_exec execute missing')
-
-    expect(result.instructions).toContain('On Windows, user_exec runs PowerShell commands')
-    expect(result.instructions).toContain('instead of Bash-only operators such as &&')
-    expect(result.instructions).toContain('user_exec already starts in the first user-granted working directory')
-    await result.tools.user_exec.execute({ command: 'git status' }, {
-      toolCallId: 'tool-call-windows-cwd',
-      messages: [],
-    } as never)
-
-    expect(userExecMock).toHaveBeenCalledWith('git status', {
-      cwd: 'C:\\Users\\themez\\workspace\\chatbox-pro',
-      sessionId: undefined,
-      toolCallId: 'tool-call-windows-cwd',
-      approvalSource: 'full_access',
-    })
-  })
-
   test('maps command results to readable model text', async () => {
     const model = createMockModel()
     const result = await buildToolsForSession(model, {
@@ -2100,5 +1778,26 @@ describe('buildToolsForSession script tool and sandbox guidance', () => {
 
     expect(result.instructions.includes('On Windows, prefer PowerShell')).toBe(windows)
     expect(result.instructions.includes('In Bash, `~` and `$HOME` point to the working directory')).toBe(bashHome)
+  })
+})
+
+describe('legacy host execution security boundary', () => {
+  test.each([false, true])('Full Access=%s cannot bypass manual host approval', async (agentFullAccess) => {
+    const result = await buildToolsForSession(createMockModel(), {
+      sessionId: 'chat',
+      webBrowsing: false,
+      messages: [],
+      agentMode: 'on',
+      sessionSettings: { agentFullAccess, workingDirectories: ['/workspace/project'] },
+    })
+    await expect(
+      result.tools.user_exec.execute?.({ command: 'pwd' }, { toolCallId: 'call', messages: [] } as never)
+    ).rejects.toMatchObject({
+      name: 'UserExecApprovalPausedError',
+      approvalPolicy: 'once',
+      workdir: '/workspace/project',
+    })
+    expect(userExecMock).not.toHaveBeenCalled()
+    expect(requestUserExecApprovalMock).not.toHaveBeenCalled()
   })
 })

@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { lstat, readdir, realpath, rm } from 'node:fs/promises'
-import { homedir } from 'node:os'
+import { userInfo } from 'node:os'
 import path from 'node:path'
 import {
   type FileDeletionPreview,
@@ -9,6 +9,7 @@ import {
   type FileDeletionTarget,
   MAX_DELETION_TARGETS,
 } from '../shared/file-deletion'
+import { isUnsafeResolvedPath } from './sandbox/path-safety'
 
 const APPROVAL_TTL_MS = 10 * 60_000
 const MAX_PENDING_APPROVALS = 256
@@ -33,7 +34,9 @@ function inside(parent: string, child: string): boolean {
   return relative === '' || (!relative.startsWith(`..${path.sep}`) && relative !== '..' && !path.isAbsolute(relative))
 }
 function validateTarget(value: string): void {
-  const home = homedir()
+  if (isUnsafeResolvedPath(value))
+    throw new Error('Deletion of protected system or managed application resources is not permitted.')
+  const home = userInfo().homedir
   if (value === path.parse(value).root || inside(value, home)) {
     throw new Error('Deleting filesystem roots, the home directory, or its ancestors is not permitted.')
   }
@@ -72,12 +75,14 @@ function errorMessage(error: unknown): string {
 }
 
 /** Read-only preview; symlinks are inspected as links, never traversed. */
-async function snapshot(paths: string[]): Promise<Snapshot> {
+async function snapshot(paths: string[], validatePath: (value: string) => void): Promise<Snapshot> {
   const roots: { target: string; type: FileDeletionTarget['type'] }[] = []
   for (const input of paths) {
+    validatePath(input)
     // Resolve the parent only: resolving the final symlink would delete its destination instead.
     const parent = await realpath(path.dirname(input))
     let target = path.join(parent, path.basename(input))
+    validatePath(target)
     validateTarget(target)
     const stat = await lstat(target)
     if (!stat.isSymbolicLink()) target = await realpath(target)
@@ -101,6 +106,7 @@ async function snapshot(paths: string[]): Promise<Snapshot> {
     const targetHash = createHash('sha256')
     const summary: FileDeletionTarget = { path: root.target, type: root.type, files: 0, folders: 0, bytes: 0 }
     async function visit(target: string): Promise<void> {
+      validatePath(target)
       if (++entries > MAX_PREVIEW_ENTRIES)
         throw new Error('This deletion is too large to preview in one request. Select smaller folders.')
       const stat = await lstat(target)
@@ -134,8 +140,15 @@ export class FileDeletionService {
     private readonly options: {
       now?: () => number
       remove?: (target: FileDeletionTarget) => Promise<void>
+      /** Main supplies a locality check before metadata access and again before removal. */
+      validatePath?: (value: string) => void
     } = {}
   ) {}
+
+  private validatePath = (value: string): void => {
+    if (/^\\\\/.test(value)) throw new Error('Network filesystem deletion is unavailable.')
+    this.options.validatePath?.(value)
+  }
 
   private now(): number {
     return this.options.now?.() ?? Date.now()
@@ -152,7 +165,7 @@ export class FileDeletionService {
       return { success: false, errorCode: 'INVALID_REQUEST', error: errorMessage(error) }
     }
     try {
-      const prepared = await snapshot(paths)
+      const prepared = await snapshot(paths, this.validatePath)
       const now = this.now()
       for (const [token, pending] of this.pending) if (pending.expiresAt <= now) this.pending.delete(token)
       while (this.pending.size >= MAX_PENDING_APPROVALS) this.pending.delete(this.pending.keys().next().value!)
@@ -193,7 +206,7 @@ export class FileDeletionService {
       }
     }
     try {
-      const current = await snapshot(paths)
+      const current = await snapshot(paths, this.validatePath)
       if (current.version !== pending.snapshot.version) {
         return {
           success: false,
@@ -209,9 +222,10 @@ export class FileDeletionService {
     for (const target of pending.snapshot.targets) {
       try {
         validateTarget(target.path)
+        this.validatePath(target.path)
         // An earlier deletion can take time. Recheck subsequent targets immediately before removing them.
         if (deletedPaths.length || failedPaths.length) {
-          const latest = await snapshot([target.path])
+          const latest = await snapshot([target.path], this.validatePath)
           if (latest.targetVersions[target.path] !== pending.snapshot.targetVersions[target.path]) {
             throw new Error('This target changed after approval and requires a new review.')
           }
