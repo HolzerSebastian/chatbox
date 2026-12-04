@@ -1,4 +1,5 @@
 import { LOCAL_WORK_CAPABILITY_IDS } from '@shared/mobile-work/capabilities'
+import { SandboxPreferencesSchema } from '@shared/work-mode-policy'
 import { z } from 'zod'
 import { DEFAULT_INTERFACE_COLORS, getDefaultInterfaceColors } from '../../theme-colors'
 import { MEMORY_STATE_TOKEN_MAX_CHARS, SessionPromptContextSnapshotSchema } from '../../types/agent-persona'
@@ -471,6 +472,7 @@ const DefaultModelSelectionSchema = z
 
 export const SettingsSchema = GlobalSessionSettingsSchema.extend({
   approvalRules: ApprovalRulesSchema.optional(),
+  sandbox: SandboxPreferencesSchema.optional(),
   smartApprovalPolicy:
     SmartApprovalPolicySchema.catch(DEFAULT_SMART_APPROVAL_POLICY).default(DEFAULT_SMART_APPROVAL_POLICY),
   providers: z.record(z.string(), ProviderSettingsSchema).optional().catch(undefined),

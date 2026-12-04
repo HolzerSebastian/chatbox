@@ -7,6 +7,7 @@ import {
   MAX_EDIT_FILE_BYTES,
   type TextEdit,
 } from '@shared/file-edits'
+import { PROTECTED_RESOURCE_NAME } from '@shared/folder-trust'
 import type { SandboxProvider } from '@shared/sandbox-provider'
 import { TASK_SANDBOX_EXTRA_WRITE_PATHS } from '@shared/task-sandbox'
 import { isUploadedFilePath } from '@shared/uploaded-file-tools'
@@ -531,6 +532,7 @@ const pattern=regex?new RegExp(query):null, rows=[]; let scanned=0;
 function scan(dir){ for(const entry of fs.readdirSync(dir,{withFileTypes:true})){
  if(++scanned>10000||rows.length>=500) return;
  const file=path.join(dir,entry.name);
+ if(new RegExp(${JSON.stringify(PROTECTED_RESOURCE_NAME.source)},'i').test(entry.name)) continue;
  if(entry.isSymbolicLink()) continue;
  if(entry.isDirectory()){ if(!['node_modules','.git','dist','out','build','.cache'].includes(entry.name))scan(file); }
  else if(entry.isFile()){try{ if(fs.statSync(file).size>1048576)continue; const lines=fs.readFileSync(file,'utf8').split('\\n');
@@ -595,7 +597,10 @@ function scan(dir){ for(const entry of fs.readdirSync(dir,{withFileTypes:true}))
       writeInput.file_path = await remapPhantomHomePathForProvider(writeInput.file_path, context.provider)
       writeInput.file_path = normalizeToolPathForPlatform(writeInput.file_path)
       if (context.provider?.type === 'local') {
-        const grant = await ensureFileAccess(context, writeInput.file_path, 'write', toolOptions as never)
+        const grant = await ensureFileAccess(context, writeInput.file_path, 'write', {
+          ...toolOptions,
+          forceApproval: writeInput.content.length > 50_000,
+        } as never)
         const result = await writeSandboxFile(
           withFileAccess(context, grant.token, toolOptions.toolCallId, toolOptions as { approvalSource?: unknown }),
           grant.path,
@@ -675,7 +680,10 @@ function scan(dir){ for(const entry of fs.readdirSync(dir,{withFileTypes:true}))
       if ('error' in validatedInput) return { error: validatedInput.error }
       const { edits } = validatedInput
       if (context.provider?.type === 'local') {
-        const grant = await ensureFileAccess(context, editInput.file_path, 'write', toolOptions as never)
+        const grant = await ensureFileAccess(context, editInput.file_path, 'write', {
+          ...toolOptions,
+          forceApproval: edits.length > 1,
+        } as never)
         return editToolResult(
           await editSandboxFile(
             withFileAccess(context, grant.token, toolOptions.toolCallId, toolOptions as { approvalSource?: unknown }),

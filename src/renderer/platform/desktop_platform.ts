@@ -429,13 +429,14 @@ export default class DesktopPlatform implements Platform {
     sessionId: string
     path: string
     access: 'read' | 'write'
-  }): Promise<{ authorized: boolean; capability: import('@shared/work-mode-policy').FileAccessCapability }> {
+  }): Promise<import('@shared/work-mode-policy').FileAccessPlan> {
     return this.ipc.invoke('sandbox:plan-file-access', params)
   }
   public sandboxApproveFileAccess(params: {
     sessionId: string
     toolCallId: string
     capability: import('@shared/work-mode-policy').FileAccessCapability
+    automatic?: boolean
   }): Promise<string> {
     return this.ipc.invoke('sandbox:approve-file-access', params)
   }
@@ -461,11 +462,23 @@ export default class DesktopPlatform implements Platform {
   }): Promise<import('@shared/sandbox-provider').SandboxRunCommandResult> {
     return this.ipc.invoke('sandbox:run-command', params)
   }
-  public sandboxPlanCommand(params: { command: string; cwd: string }): Promise<{
-    unknown: boolean
-    destructive?: boolean
-    operations: { operation: 'read' | 'write'; path: string }[]
+  public sandboxManagedPolicy(): Promise<{
+    policy: import('@shared/work-mode-policy').ManagedWorkPolicy
+    backend: 'mxc' | 'legacy' | 'srt'
   }> {
+    return this.ipc.invoke('sandbox:managed-policy')
+  }
+  public sandboxValidateTrustedFolder(
+    path: string
+  ): Promise<import('@shared/work-mode-policy').SandboxPreferences['trustedFolders'][number]> {
+    return this.ipc.invoke('sandbox:validate-trusted-folder', path)
+  }
+  public sandboxPlanCommand(params: {
+    command: string
+    cwd: string
+    sessionId?: string
+    shell?: 'bash' | 'powershell'
+  }): Promise<import('@shared/work-mode-policy').WorkCommandPlan> {
     return this.ipc.invoke('sandbox:plan-command', params)
   }
 

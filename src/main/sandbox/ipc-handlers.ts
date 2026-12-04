@@ -1,7 +1,9 @@
 import { randomUUID } from 'node:crypto'
 import path from 'node:path'
 import { ipcMain } from 'electron'
+import { assessFileCommand } from '../../shared/folder-trust'
 import type { SandboxExecLanguage } from '../../shared/sandbox-provider'
+import { getSettings } from '../store-node'
 import { getLogger } from '../util'
 import { fetchApprovedWorkUrl } from '../work-network'
 import { describeFileAccess, fileAccessApprovals } from './file-access'
@@ -31,15 +33,50 @@ import {
 } from './manager'
 import { classifyPowerShell, isLocalWindowsPath } from './mxc'
 import { hasSessionArtifacts, persistSandboxArtifact, removeSessionArtifacts } from './persist-artifact'
+import { configureSandboxPreferences, effectiveSandboxBackend, getManagedWorkPolicy } from './preferences'
 import { createSandboxHtmlPreviewUrl } from './preview-server'
 import { bufferToArrayBuffer, readSandboxFileBase64, readSandboxFileBytes } from './read-file-base64'
+import { trustedFileAccess, validateTrustedFolder } from './trusted-folders'
 
 const log = getLogger('sandbox:ipc-handlers')
 const approvedUrls = new Map<string, { owner: number; url: string; expires: number }>()
 
 export function registerSandboxIPCHandlers() {
-  ipcMain.handle('sandbox:plan-command', (_event, params: { command: string; cwd: string }) =>
-    process.platform === 'win32' ? classifyPowerShell(params.command, params.cwd) : { unknown: true, operations: [] }
+  configureSandboxPreferences(() => getSettings().sandbox)
+  ipcMain.handle('sandbox:managed-policy', () => ({
+    policy: getManagedWorkPolicy(),
+    backend: effectiveSandboxBackend(),
+  }))
+  ipcMain.handle('sandbox:validate-trusted-folder', (_event, folder: string) => validateTrustedFolder(folder))
+  ipcMain.handle(
+    'sandbox:plan-command',
+    async (_event, params: { command: string; cwd: string; sessionId?: string; shell?: 'bash' | 'powershell' }) => {
+      const plan =
+        process.platform === 'win32' && params.shell !== 'bash'
+          ? classifyPowerShell(params.command, params.cwd)
+          : { unknown: true, operations: [] }
+      const operations = await Promise.all(
+        plan.operations.map(async (operation) => {
+          const workspace = params.sessionId
+            ? await isSessionFilePathAuthorized(params.sessionId, operation.path, operation.operation)
+            : false
+          const trusted = workspace
+            ? { trusted: false, automatic: false }
+            : trustedFileAccess(operation.path, operation.operation)
+          return {
+            ...operation,
+            tier: workspace ? ('workspace' as const) : trusted.trusted ? ('trusted' as const) : ('regular' as const),
+            automatic: workspace || trusted.automatic,
+          }
+        })
+      )
+      return {
+        ...plan,
+        operations,
+        assessment: assessFileCommand(operations, plan.unknown, params.command),
+        backend: effectiveSandboxBackend(),
+      }
+    }
   )
   ipcMain.handle('sandbox:approve-url', (event, url: string) => {
     const parsed = new URL(url)
@@ -68,11 +105,23 @@ export function registerSandboxIPCHandlers() {
         throw new Error('Network filesystem access is unavailable through Work Mode')
       const authorized = await isSessionFilePathAuthorized(params.sessionId, file, params.access)
       const capability = describeFileAccess(file, params.access, authorized)
-      return { capability, authorized }
+      const trusted = authorized ? { trusted: false, automatic: false } : trustedFileAccess(file, params.access)
+      return {
+        capability,
+        authorized,
+        autoAuthorized: trusted.automatic,
+        tier: authorized ? 'workspace' : trusted.trusted ? 'trusted' : 'regular',
+      }
     }
   )
   ipcMain.handle('sandbox:approve-file-access', (event, params) =>
-    fileAccessApprovals.issue(event.sender.id, params.sessionId, params.toolCallId, params.capability)
+    fileAccessApprovals.issue(
+      event.sender.id,
+      params.sessionId,
+      params.toolCallId,
+      params.capability,
+      params.automatic === true
+    )
   )
   // Single code-execution entry point for all platforms. The renderer sends raw {code, language};
   // execCode feeds it to the sandboxed process via stdin (macOS/Linux under SRT confinement,

@@ -82,6 +82,7 @@ import {
   protectedApplicationPaths,
   safeRealpathSync,
 } from './path-safety'
+import { effectiveSandboxBackend } from './preferences'
 import { headTruncate, tailTruncate } from './truncate'
 
 export { resetWindowsPowerShellResolutionCache, resolveWindowsPowerShell } from '../windows-powershell'
@@ -643,8 +644,11 @@ export async function initSandbox(
         error:
           'Work Mode requires an enforceable filesystem and network sandbox; this platform backend is unavailable.',
       }
-    const health = probeMxc()
-    if (!health.available) return { success: false, error: health.reason }
+    const selectedBackend = effectiveSandboxBackend()
+    if (selectedBackend === 'mxc') {
+      const health = probeMxc()
+      if (!health.available) return { success: false, error: health.reason }
+    }
     try {
       readWindowsManagedWorkPolicy()
     } catch (error) {
@@ -655,7 +659,10 @@ export async function initSandbox(
     session.userWriteGrants = safeUserWriteGrants
     session.initConfigKey = initConfigKey
     session.state = 'initialized'
-    const backend = 'Windows MXC ProcessContainer'
+    const backend =
+      selectedBackend === 'legacy'
+        ? 'Windows legacy execution (application path checks; no OS containment)'
+        : 'Windows MXC ProcessContainer'
     log.info(`Sandbox session ${sessionId || DEFAULT_SESSION} initialized (${backend})`)
     return { success: true, acceptedWorkingDirectories: safeUserWriteGrants.map((grant) => grant.root) }
   }
@@ -1047,6 +1054,7 @@ export async function execCode(params: {
     throw new Error('Sandbox not initialized. Call initSandbox first.')
   }
   const isWindows = process.platform === 'win32'
+  const legacyWindows = isWindows && effectiveSandboxBackend() === 'legacy'
   if (!isWindows && session.workingDirectory)
     session.sandboxConfig = buildConfig(
       session.workingDirectory,
@@ -1055,7 +1063,7 @@ export async function execCode(params: {
         (grant): grant is FileAccessCapability => grant !== undefined
       )
     )
-  if (isWindows && params.language === 'bash')
+  if (isWindows && !legacyWindows && params.language === 'bash')
     return {
       stdout: '',
       stderr:
@@ -1194,7 +1202,7 @@ export async function execCode(params: {
     args = []
   }
 
-  if (isWindows) {
+  if (isWindows && !legacyWindows) {
     if (!cwd) throw new Error('MXC requires an authorized working directory')
     const validation = await validateSessionWritePath(session, cwd)
     if (!validation.valid)
@@ -1270,7 +1278,7 @@ export async function execCode(params: {
   if (isWindows) {
     spawnCmd = cmd
     spawnArgs = args
-    spawnEnv = { ...process.env, ...envOverrides }
+    spawnEnv = { ...sanitizedWorkEnvironment(process.env), ...envOverrides }
   } else {
     const mgr = globalSandboxManager
     if (!mgr) {
@@ -1313,6 +1321,7 @@ export async function execCode(params: {
       env: spawnEnv,
       stdio: ['pipe', 'pipe', 'pipe'],
       shell: false,
+      windowsHide: true,
       // POSIX needs its own process group so we can signal the whole tree via -pid.
       // On Windows the tree is killed via taskkill /T, so detaching is unnecessary.
       detached: !isWindows,
@@ -1418,7 +1427,13 @@ export async function execCode(params: {
         })
         if (exitCode === 0) log.info(finishLog)
         else log.warn(finishLog)
-        resolve({ stdout, stderr, exitCode, ...(outputFile ? { outputFile } : {}) })
+        resolve({
+          stdout,
+          stderr,
+          exitCode,
+          ...(legacyWindows ? { sandboxed: false } : {}),
+          ...(outputFile ? { outputFile } : {}),
+        })
       })()
     })
 
@@ -1472,6 +1487,7 @@ export async function runSandboxCommand(params: {
       stderr: cwdValidation.error ?? 'Working directory does not exist or is not an authorized directory',
       exitCode: 1,
       cwd,
+      sandboxed: !(process.platform === 'win32' && effectiveSandboxBackend() === 'legacy'),
     }
   }
 
@@ -1486,7 +1502,10 @@ export async function runSandboxCommand(params: {
     fileAccesses: params.fileAccesses,
     approvalSource: params.approvalSource,
   })
-  const denied = result.exitCode !== 0 && SANDBOX_DENIAL_PATTERNS.some((pattern) => pattern.test(result.stderr))
+  const denied =
+    result.sandboxed !== false &&
+    result.exitCode !== 0 &&
+    SANDBOX_DENIAL_PATTERNS.some((pattern) => pattern.test(result.stderr))
   const retryOf =
     result.launchFailed === true
       ? recordFailedSandboxCommand({
@@ -1501,6 +1520,7 @@ export async function runSandboxCommand(params: {
   return {
     ...result,
     cwd,
+    sandboxed: result.sandboxed ?? true,
     ...(retryOf ? { retryOf } : {}),
     sandbox: { denied, ...(denied ? { confidence: 'heuristic' as const } : {}) },
   }
@@ -1887,6 +1907,7 @@ export async function checkAvailability(): Promise<{ available: boolean; reason?
 
   if (process.platform === 'win32') {
     // Probe actual MXC support; never substitute unconfined execution.
+    if (effectiveSandboxBackend() === 'legacy') return { available: true }
     return probeMxc()
   }
 

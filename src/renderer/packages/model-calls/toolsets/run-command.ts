@@ -19,6 +19,7 @@ const MAX_INLINE_OUTPUT_LENGTH = 12_000
 const MAX_JUSTIFICATION_LENGTH = 1_000
 
 interface RunCommandContext {
+  backend?: 'mxc' | 'legacy' | 'srt'
   sessionId: string
   platform: string
   provider?: SandboxProvider
@@ -78,7 +79,7 @@ function formatRunCommandOutput(output: unknown): string {
   }
   if (escalationIgnoredReason === 'full_access') {
     sections.push(
-      'Host retry fields were ignored: this session has Full Access, so the command ran directly on the host and no sandbox failure was available to escalate.'
+      'Host retry fields were ignored because no matching sandbox failure was available. Full Access does not bypass the configured sandbox backend.'
     )
   } else if (escalationIgnoredReason === 'no_matching_failure') {
     sections.push(
@@ -139,18 +140,19 @@ export function buildRunCommandTool(context: RunCommandContext): { tool: ToolSet
   const ensureSandbox = context.ensureSandbox
   const sandboxAvailable = sandboxRunCommand !== undefined && ensureSandbox !== undefined
   const fullAccess = context.approvalMode === 'full_access'
+  const legacy = context.backend === 'legacy'
   const hostRetryAvailable = sandboxAvailable
   const executionCache = new Map<string, { signature: string; promise: Promise<RunCommandResult> }>()
 
   const executionGuidance = !sandboxAvailable
     ? '- An OS sandbox is unavailable. Host execution requires a separate Allow Once decision and administrator policy permission.'
-    : `- Commands run in the OS sandbox; authorized workspace operations do not require repeated Smart Approval.
+    : `- ${legacy ? 'Legacy Windows commands use application path checks without OS filesystem or network containment' : 'Commands run in the OS sandbox'}; authorized workspace operations do not require repeated Smart Approval.
 - Request full host access only after a confirmed sandbox launch failure, by repeating the exact command/workdir/shell with \`sandbox_permissions\` and \`justification\`. Ordinary failures and uncertain partial execution do not authorize retries.
 - Sandboxed scripts can modify or delete writable workspace files. Prefer structured file tools and use delete_files for explicitly requested deletions.`
 
   const description = `
 ## Command Execution
-Use \`run_command\` for project commands, shell commands, commands required by loaded skills, and Node.js scripts. The default shell is ${shell}${isWindows ? '; prefer PowerShell. Choose shell="bash" only when requested or needed; Windows Bash/WSL requires a separate manual Allow Once host approval and administrator permission. Windows paths with forward slashes are valid in PowerShell' : ''}.
+Use \`run_command\` for project commands, shell commands, commands required by loaded skills, and Node.js scripts. The default shell is ${shell}${isWindows ? `; prefer PowerShell. ${legacy ? 'Bash/WSL is available in the administrator-enabled legacy backend; scripts still require Allow Once.' : 'Choose shell="bash" only when requested or needed; Windows Bash/WSL requires a separate manual Allow Once host approval and administrator permission.'} Windows paths with forward slashes are valid in PowerShell` : ''}.
 - TEMP/TMP refer to isolated session storage, not the host temporary folder. For files from an older chat or the host temp folder, use their explicit absolute path with structured file tools so scoped access can be reviewed. Do not assume changing workdir changes TEMP.
 - Commands start in the selected workdir; do not prepend ${isWindows ? 'cd or Set-Location' : 'cd'}.
 ${executionGuidance}
@@ -286,7 +288,40 @@ ${executionGuidance}
 
         if (sandboxRunCommand && sandboxReady && !groundedEscalation) {
           if (!cwd) throw new Error('No sandbox working directory is available')
-          if (context.approvalMode === 'always_ask' && !(isWindows && shell === 'bash')) {
+          const plan =
+            sandboxProvider?.type === 'local'
+              ? ((await platform.sandboxPlanCommand?.({
+                  command: input.command,
+                  cwd,
+                  sessionId: context.sessionId,
+                  shell,
+                })) ?? { unknown: true, operations: [], backend: context.backend })
+              : undefined
+          if (plan?.destructive)
+            throw new Error(
+              'Use delete_files for explicitly requested deletions; deletion commands cannot inherit sandbox command approval.'
+            )
+          const mxcBash = isWindows && shell === 'bash' && plan?.backend !== 'legacy'
+          if (
+            plan?.unknown &&
+            !mxcBash &&
+            !(
+              alreadyApproved &&
+              approvalContext.approvalWorkdir === cwd &&
+              (toolOptions as { approvalSource?: string }).approvalSource !== 'persistent'
+            )
+          )
+            throw new UserExecApprovalPausedError(
+              toolOptions.toolCallId,
+              input.command,
+              plan.backend === 'legacy'
+                ? 'Script or unknown command execution requires Allow Once. Legacy Windows execution uses application path checks and does not provide OS filesystem or network containment.'
+                : 'Script or unknown command execution requires Allow Once. Folder trust does not approve unknown effects or script execution.',
+              false,
+              cwd,
+              'once'
+            )
+          if (context.approvalMode === 'always_ask' && !plan?.unknown && !(isWindows && shell === 'bash')) {
             if (!(alreadyApproved && approvalContext.approvalWorkdir === cwd))
               throw new UserExecApprovalPausedError(
                 toolOptions.toolCallId,
@@ -298,17 +333,12 @@ ${executionGuidance}
               )
           }
           let fileAccessTokens: string[] = []
-          if (shell === 'powershell' && sandboxProvider?.type === 'local' && platform.sandboxPlanCommand) {
-            const plan = await platform.sandboxPlanCommand({ command: input.command, cwd })
-            if (plan.destructive)
-              throw new Error(
-                'Use delete_files for explicitly requested deletions; deletion commands cannot inherit sandbox command approval.'
-              )
+          if (plan) {
             try {
               fileAccessTokens = await ensureFileAccesses(
                 { provider: sandboxProvider, sessionId: context.sessionId },
                 plan.operations,
-                toolOptions as never
+                { ...toolOptions, forceApproval: plan.assessment?.risk === 'medium' } as never
               )
             } catch (error) {
               if (context.approvalMode === 'always_ask' && error instanceof FileMutationApprovalPausedError)
@@ -352,7 +382,7 @@ ${executionGuidance}
               stdout: output.stdout,
               stderr: output.stderr,
               cwd: executedCwd,
-              sandboxed: true,
+              sandboxed: result.sandboxed ?? true,
               ...(output.outputFile ? { outputFile: output.outputFile } : {}),
               ...(result.sandbox?.denied ? { sandboxDenied: true } : {}),
               ...(result.retryOf ? { retryAvailable: true } : {}),

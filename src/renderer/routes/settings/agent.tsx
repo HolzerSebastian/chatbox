@@ -2,6 +2,7 @@ import { createFileRoute } from '@tanstack/react-router'
 import { useTranslation } from 'react-i18next'
 import { ApprovalPolicySection } from '@/components/settings/ApprovalPolicySection'
 import { CopilotMemoriesSection, MemoriesSection, SoulEditor } from '@/components/settings/agent-persona'
+import { SandboxSection } from '@/components/settings/SandboxSection'
 import { SettingSwitchRow, SettingsListItem, SettingsPage, SettingsSection } from '@/components/settings/SettingsLayout'
 import { useSettingsStore } from '@/stores/settingsStore'
 import { useUIStore } from '@/stores/uiStore'
@@ -66,6 +67,7 @@ export function RouteComponent() {
 
       <CopilotMemoriesSection />
       {showAgentSettings && <ApprovalPolicySection />}
+      {showAgentSettings && <SandboxSection />}
     </SettingsPage>
   )
 }

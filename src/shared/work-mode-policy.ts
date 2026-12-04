@@ -1,6 +1,12 @@
 import { z } from 'zod'
+import type { FolderTrustTier } from './folder-trust'
 
-export const WORK_NETWORK_MODES = ['internet_only', 'whitelisted_internal', 'unrestricted'] as const
+export const WORK_NETWORK_MODES = [
+  'internet_only',
+  'internet_and_localhost',
+  'whitelisted_internal',
+  'unrestricted',
+] as const
 const endpoint = z
   .object({
     host: z
@@ -27,6 +33,7 @@ export const ManagedWorkPolicySchema = z
     allowUnrestrictedHostExecution: z.boolean().default(false),
     runtimeReadPaths: z.array(z.string().min(1)).max(128).default([]),
     allowLocalMcp: z.boolean().default(false),
+    allowSandboxSwitching: z.boolean().default(false),
   })
   .strict()
 export type ManagedWorkPolicy = z.infer<typeof ManagedWorkPolicySchema>
@@ -41,7 +48,7 @@ export const FileAccessCapabilitySchema = z
     resourceType: z.enum(['file', 'directory']),
     platform: z.enum(['win32', 'darwin', 'linux']),
     policyKey: z.string().regex(/^[a-f0-9]{64}$/),
-    executionMode: z.literal('sandbox'),
+    executionMode: z.enum(['sandbox', 'legacy']),
   })
   .strict()
 export type FileAccessCapability = z.infer<typeof FileAccessCapabilitySchema>
@@ -61,7 +68,40 @@ export interface WorkUrlResult {
 }
 
 export function hostExecutionPermitted(policy: ManagedWorkPolicy): boolean {
-  return policy.allowHostExecution && policy.allowUnrestrictedHostExecution && policy.networkMode === 'unrestricted'
+  return policy.allowHostExecution && policy.allowUnrestrictedHostExecution
+}
+
+export const SandboxPreferencesSchema = z
+  .object({
+    backend: z.enum(['mxc', 'legacy']).default('mxc'),
+    trustedFolders: z
+      .array(
+        z
+          .object({
+            path: z.string().min(1),
+            canonicalPath: z.string().min(1),
+            allowWrites: z.boolean().default(false),
+          })
+          .strict()
+      )
+      .max(128)
+      .default([]),
+  })
+  .strict()
+export type SandboxPreferences = z.infer<typeof SandboxPreferencesSchema>
+export const DEFAULT_SANDBOX_PREFERENCES = SandboxPreferencesSchema.parse({})
+export interface FileAccessPlan {
+  authorized: boolean
+  autoAuthorized?: boolean
+  tier?: FolderTrustTier
+  capability: FileAccessCapability
+}
+export interface WorkCommandPlan {
+  unknown: boolean
+  destructive?: boolean
+  operations: { operation: 'read' | 'write'; path: string }[]
+  assessment?: { automatic: boolean; risk: 'low' | 'medium' | 'unknown' }
+  backend?: 'mxc' | 'legacy' | 'srt'
 }
 
 /** Never forward arbitrary parent environment variables or application credentials. */

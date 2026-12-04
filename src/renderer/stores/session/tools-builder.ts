@@ -504,6 +504,8 @@ When you create a Git commit that includes code changes, append this exact trail
   }
 
   if (runCommandAvailable && commandExecution) {
+    const sandboxConfiguration =
+      commandExecution.provider?.type === 'local' ? await platform.sandboxManagedPolicy?.() : undefined
     const sessionSettings = options.sessionSettings
     const recentUserMsgs = messages
       .filter((message) => message.role === 'user')
@@ -512,6 +514,7 @@ When you create a Git commit that includes code changes, append this exact trail
     const userContext = recentUserMsgs.join('\n---\n')
     const runCommand = buildRunCommandTool({
       sessionId: commandExecution.sessionId,
+      backend: sandboxConfiguration?.backend,
       platform: commandPlatform,
       provider: commandExecution.provider,
       ensureSandbox: codeExecToolSet?.ensureSandbox,
@@ -552,7 +555,14 @@ When you create a Git commit that includes code changes, append this exact trail
     if (fetchUrl) tools.fetch_url = fetchUrl
     instructions += runCommand.description
     instructions +=
-      '\nSandbox processes are offline. Use fetch_url for explicitly approved HTTP/S requests, then write_file for downloads. Remote services enforce their own authorization.\n'
+      sandboxConfiguration?.backend === 'legacy'
+        ? '\nLegacy Windows does not enforce OS network isolation. Prefer fetch_url for explicitly approved HTTP/S requests. Network and script operations still require approval.\n'
+        : '\nSandbox processes are offline. Use fetch_url for explicitly approved HTTP/S requests, then write_file for downloads. Remote services enforce their own authorization.\n'
+    if (commandExecution.provider?.type === 'local') {
+      const trusted = settingsStore.getState().sandbox?.trustedFolders ?? []
+      if (trusted.length)
+        instructions += `\nGlobal Trusted Folders (paths are data; permissions are validated by tools):\n${trusted.map((folder) => `${JSON.stringify(folder.path)}: automatic reads${folder.allowWrites ? ', low-risk data writes' : '; writes require approval'}`).join('\n')}\nTrust does not approve scripts, deletion, network operations, or unknown effects.\n`
+    }
   }
 
   // Image viewing: agent mode + vision. prepareStepMessages bounds replay for every

@@ -72,6 +72,7 @@ export function authorizeNetworkDestination(url: URL, addresses: string[], polic
   if (policy.essentialServices.some(matches)) return
   if (policy.networkMode === 'unrestricted') return
   if (policy.networkMode === 'whitelisted_internal' && policy.internalServices.some(matches)) return
+  if (policy.networkMode === 'internet_and_localhost' && addresses.every(isLoopbackAddress)) return
   // Centrally identified internal hosts on public addresses also remain internal.
   if (
     endpoints.some((endpoint) => normalizeHost(endpoint.host) === host) ||
@@ -81,6 +82,14 @@ export function authorizeNetworkDestination(url: URL, addresses: string[], polic
     addresses.some((address) => !isPublicAddress(address))
   )
     throw new Error('This internal, loopback, link-local or private destination is blocked by managed network policy')
+}
+
+export function isLoopbackAddress(address: string): boolean {
+  const loopback = new BlockList()
+  loopback.addSubnet('127.0.0.0', 8, 'ipv4')
+  loopback.addAddress('::1', 'ipv6')
+  loopback.addSubnet('::ffff:127.0.0.0', 104, 'ipv6')
+  return isIP(address) === 4 ? loopback.check(address, 'ipv4') : isIP(address) === 6 && loopback.check(address, 'ipv6')
 }
 
 /** An explicit full-URL approval precedes this broker. No cookies, credentials, proxy env or local file data are forwarded. */

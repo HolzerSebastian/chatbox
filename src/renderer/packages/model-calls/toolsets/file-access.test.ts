@@ -27,6 +27,31 @@ beforeEach(() => {
   vi.clearAllMocks()
 })
 describe('scoped file approval gate', () => {
+  test('automatic trusted access uses one scoped token; higher risk still pauses', async () => {
+    plan.mockResolvedValue({ authorized: false, autoAuthorized: true, tier: 'trusted', capability })
+    await expect(ensureFileAccess(context, capability.path, 'read', { toolCallId: 'trusted' })).resolves.toMatchObject({
+      token: 'one-use-token',
+    })
+    expect(approve).toHaveBeenCalledWith(expect.objectContaining({ automatic: true }))
+    await expect(
+      ensureFileAccess(context, capability.path, 'read', { toolCallId: 'risky', forceApproval: true })
+    ).rejects.toMatchObject({ name: 'FileMutationApprovalPausedError' })
+  })
+  test('bundles trusted and regular resources without approving the regular resource automatically', async () => {
+    plan.mockImplementation(async ({ path }) => ({
+      authorized: false,
+      autoAuthorized: path === capability.path,
+      capability: { ...capability, path, canonicalPath: path },
+    }))
+    const operations = [
+      { operation: 'read' as const, path: capability.path },
+      { operation: 'read' as const, path: 'D:/regular.txt' },
+    ]
+    await expect(ensureFileAccesses(context, operations, { toolCallId: 'mixed' })).rejects.toMatchObject({
+      capabilities: [{ path: 'D:/regular.txt' }],
+    })
+    expect(approve).not.toHaveBeenCalled()
+  })
   test('resumes a schema-parsed approval despite IPC property order changes', async () => {
     const wireCapability = { ...capability }
     delete (wireCapability as Partial<typeof capability>).policyKey

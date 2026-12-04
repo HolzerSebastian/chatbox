@@ -13,6 +13,7 @@ export async function ensureFileAccess(
     approved?: boolean
     approvalCapability?: FileAccessCapability
     abortSignal?: AbortSignal
+    forceApproval?: boolean
   }
 ): Promise<{ path: string; token?: string }> {
   options.abortSignal?.throwIfAborted()
@@ -24,11 +25,20 @@ export async function ensureFileAccess(
   const plan = await platform.sandboxPlanFileAccess({ sessionId: context.sessionId, path, access })
   options.abortSignal?.throwIfAborted()
   if (plan.authorized) return { path: plan.capability.canonicalPath }
+  if (plan.autoAuthorized && !options.forceApproval) {
+    const token = await platform.sandboxApproveFileAccess({
+      sessionId: context.sessionId,
+      toolCallId: options.toolCallId,
+      capability: plan.capability,
+      automatic: true,
+    })
+    return { path: plan.capability.canonicalPath, token }
+  }
   if (!options.approved || !sameFileAccessCapability(options.approvalCapability, plan.capability)) {
     throw new FileMutationApprovalPausedError(
       options.toolCallId,
       `${access === 'read' ? 'Read' : 'Write'} access: ${plan.capability.path}`,
-      `Capability: filesystem ${access}\nResource: ${plan.capability.canonicalPath}\nExecution: OS sandbox\nAllow Once applies to this operation. Persistent approval applies only to this resource and access type.`,
+      `Capability: filesystem ${access}\nResource: ${plan.capability.canonicalPath}\nExecution: ${plan.capability.executionMode === 'legacy' ? 'Legacy Windows application path checks (no OS containment)' : 'OS sandbox'}\nAllow Once applies to this operation. Persistent approval applies only to this resource and access type.`,
       undefined,
       undefined,
       'rememberable',
@@ -80,6 +90,7 @@ export async function ensureFileAccesses(
     approvalCapability?: FileAccessCapability
     approvalCapabilities?: FileAccessCapability[]
     abortSignal?: AbortSignal
+    forceApproval?: boolean
   }
 ): Promise<string[]> {
   if (!operations.length) return []
@@ -98,6 +109,7 @@ export async function ensureFileAccesses(
   const setup = await context.provider.init(context.sessionId)
   if (!setup.success) throw new Error(setup.error ?? 'Sandbox is unavailable')
   const missing: FileAccessCapability[] = []
+  const automatic: FileAccessCapability[] = []
   for (const operation of operations) {
     options.abortSignal?.throwIfAborted()
     const plan = await platform.sandboxPlanFileAccess({
@@ -105,14 +117,20 @@ export async function ensureFileAccesses(
       path: operation.path,
       access: operation.operation,
     })
-    if (!plan.authorized && !missing.some((capability) => sameFileAccessCapability(capability, plan.capability)))
-      missing.push(plan.capability)
+    if (
+      !plan.authorized &&
+      ![...missing, ...automatic].some((capability) => sameFileAccessCapability(capability, plan.capability))
+    )
+      (plan.autoAuthorized && !options.forceApproval ? automatic : missing).push(plan.capability)
   }
-  if (!missing.length) return []
+  if (!missing.length && !automatic.length) return []
   if (
-    !options.approved ||
-    options.approvalCapabilities?.length !== missing.length ||
-    !missing.every((capability, index) => sameFileAccessCapability(options.approvalCapabilities?.[index], capability))
+    missing.length > 0 &&
+    (!options.approved ||
+      options.approvalCapabilities?.length !== missing.length ||
+      !missing.every((capability, index) =>
+        sameFileAccessCapability(options.approvalCapabilities?.[index], capability)
+      ))
   )
     throw new FileMutationApprovalPausedError(
       options.toolCallId,
@@ -126,13 +144,14 @@ export async function ensureFileAccesses(
       missing
     )
   const tokens: string[] = []
-  for (const capability of missing) {
+  for (const capability of [...missing, ...automatic]) {
     options.abortSignal?.throwIfAborted()
     tokens.push(
       await platform.sandboxApproveFileAccess({
         sessionId: context.sessionId,
         toolCallId: options.toolCallId,
         capability,
+        ...(automatic.includes(capability) ? { automatic: true } : {}),
       })
     )
   }

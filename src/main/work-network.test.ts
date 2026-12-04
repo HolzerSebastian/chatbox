@@ -9,6 +9,17 @@ import { DEFAULT_MANAGED_WORK_POLICY } from '../shared/work-mode-policy'
 import { authorizeNetworkDestination, fetchApprovedWorkUrl, isPublicAddress } from './work-network'
 
 describe('managed Work Mode network destinations', () => {
+  test('Internet and Localhost allows only loopback exceptions and checks every DNS answer', () => {
+    const policy = { ...DEFAULT_MANAGED_WORK_POLICY, networkMode: 'internet_and_localhost' as const }
+    for (const address of ['127.0.0.1', '127.0.0.2', '::1', '::ffff:127.0.0.1', '::ffff:7f00:1'])
+      expect(() => authorizeNetworkDestination(new URL('http://localhost:8080'), [address], policy)).not.toThrow()
+    expect(() => authorizeNetworkDestination(new URL('https://public.test'), ['8.8.8.8'], policy)).not.toThrow()
+    for (const addresses of [['192.168.1.1'], ['169.254.1.1'], ['::ffff:192.168.1.1'], ['127.0.0.1', '192.168.1.1']])
+      expect(() => authorizeNetworkDestination(new URL('http://localhost'), addresses, policy)).toThrow('blocked')
+    expect(() =>
+      authorizeNetworkDestination(new URL('http://localhost'), ['127.0.0.1'], DEFAULT_MANAGED_WORK_POLICY)
+    ).toThrow('blocked')
+  })
   test('broker pins an essential local endpoint, preserves binary bytes, and does not follow redirects', async () => {
     let redirectedCalls = 0
     const redirected = createServer((_request, response) => {
@@ -43,6 +54,8 @@ describe('managed Work Mode network destinations', () => {
       })
       expect(redirectedCalls).toBe(0)
       await expect(fetchApprovedWorkUrl(`http://127.0.0.1:${redirectedAddress.port}`)).rejects.toThrow('blocked')
+      readPolicy.mockReturnValue({ ...DEFAULT_MANAGED_WORK_POLICY, networkMode: 'internet_and_localhost' })
+      await expect(fetchApprovedWorkUrl(root)).resolves.toMatchObject({ status: 200, base64: '/wCA' })
     } finally {
       server.closeAllConnections()
       redirected.closeAllConnections()

@@ -43,6 +43,8 @@ import {
   writeFile,
 } from './manager'
 import { persistSandboxArtifact, removeSessionArtifacts } from './persist-artifact'
+import { configureSandboxPreferences } from './preferences'
+import { validateTrustedFolder } from './trusted-folders'
 
 describe.skipIf(process.platform !== 'win32')('native Windows sandbox tools', () => {
   let sessionId: string
@@ -58,6 +60,7 @@ describe.skipIf(process.platform !== 'win32')('native Windows sandbox tools', ()
   })
 
   afterEach(async () => {
+    configureSandboxPreferences(() => undefined)
     removeSessionArtifacts(sessionId)
     await resetSandbox(sessionId)
     rmSync(workDir, { recursive: true, force: true })
@@ -80,6 +83,36 @@ describe.skipIf(process.platform !== 'win32')('native Windows sandbox tools', ()
     expect(approvals.consume(1, sessionId, 'read-call', token)).toEqual(capability)
     expect(() => approvals.consume(1, sessionId, 'read-call', token)).toThrow('fresh scoped resource approval')
   })
+  test('trusted reads use exact scoped permissions, do not mount other files, and revoked automatic tokens fail', async () => {
+    const trusted = mkdtempSync(path.join(tmpdir(), 'kid-chat-native-trusted-'))
+    try {
+      const file = path.join(trusted, 'data.txt')
+      const sibling = path.join(trusted, 'sibling.txt')
+      writeFileSync(file, 'trusted fixture')
+      writeFileSync(sibling, 'ungranted fixture')
+      const preferences = { backend: 'mxc' as const, trustedFolders: [validateTrustedFolder(trusted)] }
+      configureSandboxPreferences(() => preferences)
+      const approvals = new FileAccessApprovals()
+      const token = approvals.issue(1, sessionId, 'read-trusted', describeFileAccess(file, 'read'), true)
+      const capability = approvals.consume(1, sessionId, 'read-trusted', token)
+      const result = await execCode({
+        sessionId,
+        language: 'node',
+        fileAccess: capability,
+        code: `const fs=require('fs');console.log(fs.readFileSync(${JSON.stringify(file)},'utf8'));let write=false,other=false;try{fs.writeFileSync(${JSON.stringify(file)},'bad')}catch{write=true}try{fs.readFileSync(${JSON.stringify(sibling)})}catch{other=true}console.log(JSON.stringify({write,other}))`,
+      })
+      expect(result, result.stderr).toMatchObject({ exitCode: 0 })
+      expect(result.stdout).toContain('trusted fixture')
+      expect(result.stdout).toContain('"write":true,"other":true')
+      preferences.trustedFolders[0].allowWrites = true
+      const pending = approvals.issue(1, sessionId, 'write-trusted', describeFileAccess(file, 'write'), true)
+      preferences.trustedFolders = []
+      expect(() => approvals.consume(1, sessionId, 'write-trusted', pending)).toThrow('removed')
+    } finally {
+      configureSandboxPreferences(() => undefined)
+      rmSync(trusted, { recursive: true, force: true })
+    }
+  }, 30_000)
 
   test('PowerShell TEMP remains stable across launches and files are readable from Node', async () => {
     const first = await execCode({

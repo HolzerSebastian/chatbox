@@ -24,6 +24,22 @@ afterEach(() => {
   rmSync(cwd, { recursive: true, force: true })
 })
 describe('main-process host authorization', () => {
+  test.each(['internet_only', 'internet_and_localhost', 'whitelisted_internal'] as const)(
+    'permits a manual host token without broadening %s broker policy',
+    (networkMode) => {
+      readPolicy.mockReturnValue({
+        ...DEFAULT_MANAGED_WORK_POLICY,
+        networkMode,
+        allowHostExecution: true,
+        allowUnrestrictedHostExecution: true,
+      })
+      const approvals = new HostExecutionApprovals()
+      const params = { command: 'echo fixture', cwd, sessionId: 'chat', toolCallId: 'call' }
+      const token = approvals.issue(1, params)
+      approvals.consume(1, { ...params, hostApprovalToken: token })
+      expect(() => approvals.consume(1, { ...params, hostApprovalToken: token })).toThrow('fresh Allow Once')
+    }
+  )
   test('rejects interpreter mismatches and invalid timeouts before issuing a host token', () => {
     const approvals = new HostExecutionApprovals()
     const params = { command: 'echo ok', cwd, sessionId: 'chat', toolCallId: 'call' }

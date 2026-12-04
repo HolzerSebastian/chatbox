@@ -82,6 +82,54 @@ beforeEach(() => {
 })
 
 describe('run_command', () => {
+  test.each(['smart', 'always_ask', 'full_access'] as const)(
+    'scripts keep once-only approval in %s, including legacy and persistent grants',
+    async (approvalMode) => {
+      sandboxPlanCommandMock.mockResolvedValue({
+        unknown: true,
+        operations: [],
+        backend: 'legacy',
+        assessment: { automatic: false, risk: 'unknown' },
+      })
+      const runCommand = vi.fn().mockResolvedValue({ exitCode: 0, stdout: 'script', stderr: '', sandboxed: false })
+      const provider = Object.assign(createProvider(runCommand), {
+        type: 'local' as const,
+        init: vi.fn().mockResolvedValue({ success: true }),
+      })
+      const { tool } = buildRunCommandTool({
+        sessionId: 'session-1',
+        platform: 'win32',
+        backend: 'legacy',
+        provider,
+        ensureSandbox: vi.fn().mockResolvedValue({ success: true }),
+        workingDirectories: ['/workspace/project'],
+        approvalMode,
+        requestSmartApproval: vi.fn(),
+      })
+      const input = { command: 'node script.mjs' }
+      await expect(tool.execute!(input, { toolCallId: 'script', messages: [] } as never)).rejects.toMatchObject({
+        approvalPolicy: 'once',
+      })
+      await expect(
+        tool.execute!(input, {
+          toolCallId: 'script',
+          messages: [],
+          approved: true,
+          approvalWorkdir: '/workspace/project',
+          approvalSource: 'persistent',
+        } as never)
+      ).rejects.toMatchObject({ approvalPolicy: 'once' })
+      await expect(
+        tool.execute!(input, {
+          toolCallId: 'script',
+          messages: [],
+          approved: true,
+          approvalWorkdir: '/workspace/project',
+        } as never)
+      ).resolves.toMatchObject({ sandboxed: false })
+      expect(runCommand).toHaveBeenCalledTimes(1)
+    }
+  )
   test('Always Ask retains command consent while a separate scoped file approval pauses the same invocation', async () => {
     const capability = {
       kind: 'filesystem',

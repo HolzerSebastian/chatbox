@@ -231,11 +231,16 @@ describe('V3 row archive', () => {
     let approvalRules = rememberApproval(undefined, task, { type: 'global' })
     approvalRules = rememberApproval(approvalRules, 'chat-only-task', { type: 'chat', id: 'chat-a' })
     approvalRules = rememberApproval(approvalRules, 'project-only-task', { type: 'project', id: 'project-a' })
-    const exported = projectSettingsForExport({ ...createDefaultSettings(), approvalRules }, false)
+    const sandbox = {
+      backend: 'legacy' as const,
+      trustedFolders: [{ path: 'C:/Trusted', canonicalPath: 'C:/Trusted', allowWrites: true }],
+    }
+    const exported = projectSettingsForExport({ ...createDefaultSettings(), approvalRules, sandbox }, false)
     const { bytes } = await archive([{ type: 'global', category: 'settings', id: 'settings', value: exported }], {
       selection: { sessions: false, settings: true, copilots: false, credentials: false },
     })
     expect(JSON.parse(decoder.decode(unzipSync(bytes)['settings.json'])).approvalRules).toEqual(approvalRules)
+    expect(JSON.parse(decoder.decode(unzipSync(bytes)['settings.json'])).sandbox).toEqual(sandbox)
     const target = new Target()
     await importBackupV3({ source: source(bytes), workspace: new Workspace(), target })
     const record = target.records.find((row) => row.type === 'global' && row.category === 'settings')
@@ -265,6 +270,7 @@ describe('V3 row archive', () => {
       { isDesktopLike: true }
     )
     const restored = (await fresh.hydrate()).approvalRules
+    expect(fresh.getSettings().sandbox).toEqual(sandbox)
     expect(restored).toEqual(approvalRules)
     expect(hasRememberedApproval(restored, task, { sessionId: 'new-chat' })).toBe(true)
     expect(hasRememberedApproval(restored, 'chat-only-task', { sessionId: 'chat-a' })).toBe(true)

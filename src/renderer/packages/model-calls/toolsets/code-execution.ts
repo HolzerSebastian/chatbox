@@ -18,6 +18,7 @@ import { isUploadedFilePath, READ_FILE_DEFAULT_LINES, readFileSchema } from '@sh
 import { validatedToolSchema } from '@shared/validated-tool-schema'
 import type { ToolSet } from 'ai'
 import { getLogger } from '@/lib/utils'
+import { UserExecApprovalPausedError } from '@/packages/user-exec-approval'
 import platform from '@/platform'
 import { ensureFileAccess, withFileAccess } from './file-access'
 import { asRecord, contentOrErrorText, numberField, stringField, toTextModelOutput } from './model-output'
@@ -297,11 +298,31 @@ export function buildCodeExecutionTools(context: CodeExecutionContext): {
       required: ['code'],
       additionalProperties: false,
     }),
-    execute: async (input, { abortSignal, toolCallId }) => {
+    execute: async (input, options) => {
+      const { abortSignal, toolCallId } = options
       const codeInput = input as { code: string; language?: SandboxExecLanguage; timeout?: number }
       const setupResult = await ensureSandbox()
       if (!setupResult.success) {
         return { stdout: '', stderr: setupResult.error || 'Sandbox setup failed', exitCode: 1 }
+      }
+      if (abortSignal?.aborted) return { stdout: '', stderr: '', exitCode: 130, cancelled: true }
+      if (provider.type === 'local') {
+        const status = await provider.getStatus()
+        const approval = options as typeof options & {
+          approved?: boolean
+          approvalWorkdir?: string
+          approvalSource?: string
+        }
+        const cwd = status.workingDirectory ?? undefined
+        if (!approval.approved || approval.approvalWorkdir !== cwd || approval.approvalSource === 'persistent')
+          throw new UserExecApprovalPausedError(
+            toolCallId,
+            codeInput.code,
+            'Script execution requires Allow Once regardless of folder trust.',
+            false,
+            cwd,
+            'once'
+          )
       }
 
       if (abortSignal?.aborted) {
@@ -334,6 +355,7 @@ export function buildCodeExecutionTools(context: CodeExecutionContext): {
         stderr: truncateOutput(result.stderr),
         exitCode: cancelled ? 130 : result.exitCode,
         errorCode: result.errorCode,
+        ...(result.sandboxed === false ? { sandboxed: false } : {}),
         ...(cancelled ? { cancelled: true } : {}),
       }
     },

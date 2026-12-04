@@ -219,13 +219,21 @@ export interface Platform extends Storage {
     sessionId: string
     path: string
     access: 'read' | 'write'
-  }): Promise<{ authorized: boolean; capability: import('@shared/work-mode-policy').FileAccessCapability }>
+  }): Promise<import('@shared/work-mode-policy').FileAccessPlan>
+  sandboxManagedPolicy?(): Promise<{
+    policy: import('@shared/work-mode-policy').ManagedWorkPolicy
+    backend: 'mxc' | 'legacy' | 'srt'
+  }>
+  sandboxValidateTrustedFolder?(
+    path: string
+  ): Promise<import('@shared/work-mode-policy').SandboxPreferences['trustedFolders'][number]>
   sandboxApproveUrl?(url: string): Promise<string>
   sandboxFetchUrl?(params: { url: string; token: string }): Promise<import('@shared/work-mode-policy').WorkUrlResult>
   sandboxApproveFileAccess?(params: {
     sessionId: string
     toolCallId: string
     capability: import('@shared/work-mode-policy').FileAccessCapability
+    automatic?: boolean
   }): Promise<string>
   sandboxRunCommand?(params: {
     command: string
@@ -240,7 +248,9 @@ export interface Platform extends Storage {
   sandboxPlanCommand?(params: {
     command: string
     cwd: string
-  }): Promise<{ unknown: boolean; destructive?: boolean; operations: { operation: 'read' | 'write'; path: string }[] }>
+    sessionId?: string
+    shell?: 'bash' | 'powershell'
+  }): Promise<import('@shared/work-mode-policy').WorkCommandPlan>
   sandboxRead?(params: {
     filePath: string
     offset?: number

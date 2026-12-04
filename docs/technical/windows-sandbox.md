@@ -1,6 +1,6 @@
 # Windows 原生代码执行
 
-> Superseded by [Desktop Work Mode security and deployment](./work-mode-security.md). The native unconfined Windows approach below is historical; current Work Mode selects MXC and fails closed when unavailable.
+> Superseded by [Desktop Work Mode security and deployment](./work-mode-security.md). Current Work Mode defaults to MXC and fails closed when unavailable. Administrators may explicitly enable user selection of Legacy Windows, which reuses the native approach below with the current approval system and has no OS containment.
 
 > Last updated: 2026-07
 >

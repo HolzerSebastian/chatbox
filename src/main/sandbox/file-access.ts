@@ -10,6 +10,8 @@ import {
 import { readUnixManagedWorkPolicy } from '../work-mode-policy'
 import { isLocalWindowsPath, readWindowsManagedWorkPolicy } from './mxc'
 import { isUnsafeResolvedPath } from './path-safety'
+import { effectiveSandboxBackend } from './preferences'
+import { trustedFileAccess } from './trusted-folders'
 
 function canonicalTarget(file: string): string {
   let ancestor = file
@@ -45,9 +47,14 @@ export function describeFileAccess(
   const sensitive = /(?:^|[\\/])(?:\.ssh|\.aws|\.gnupg|\.kube|\.docker|\.npmrc|\.netrc|\.env(?:\.[^\\/]*)?)(?:[\\/]|$)/i
   if (sensitive.test(resolved) || sensitive.test(canonicalPath))
     throw new Error('Access to credentials or protected files is denied')
+  if (access === 'write' && /(?:^|[\\/])\.git[\\/](?:config|hooks)(?:[\\/]|$)/i.test(canonicalPath))
+    throw new Error('Git startup configuration and hooks cannot be modified through scoped permissions')
   if (existsSync(canonicalPath) && statSync(canonicalPath).isFile() && statSync(canonicalPath).nlink > 1)
     throw new Error('Scoped access to hard-linked files cannot be safely enforced')
   const policy = process.platform === 'win32' ? readWindowsManagedWorkPolicy() : readUnixManagedWorkPolicy()
+  // A newly introduced disabled option does not invalidate existing MXC grants.
+  const { allowSandboxSwitching, ...previousPolicyFields } = policy
+  const policyIdentity = allowSandboxSwitching ? policy : previousPolicyFields
   return {
     kind: 'filesystem',
     access,
@@ -55,9 +62,9 @@ export function describeFileAccess(
     canonicalPath,
     resourceType: existsSync(canonicalPath) && statSync(canonicalPath).isDirectory() ? 'directory' : 'file',
     platform: process.platform as FileAccessCapability['platform'],
-    executionMode: 'sandbox',
+    executionMode: effectiveSandboxBackend(undefined, policy) === 'legacy' ? 'legacy' : 'sandbox',
     policyKey: createHash('sha256')
-      .update(JSON.stringify([1, policy]))
+      .update(JSON.stringify([1, policyIdentity, effectiveSandboxBackend(undefined, policy)]))
       .digest('hex'),
   }
 }
@@ -66,17 +73,26 @@ export function describeFileAccess(
 export class FileAccessApprovals {
   private grants = new Map<
     string,
-    { owner: number; sessionId: string; toolCallId: string; capability: FileAccessCapability; expires: number }
+    {
+      owner: number
+      sessionId: string
+      toolCallId: string
+      capability: FileAccessCapability
+      automatic: boolean
+      expires: number
+    }
   >()
-  issue(owner: number, sessionId: string, toolCallId: string, value: FileAccessCapability): string {
+  issue(owner: number, sessionId: string, toolCallId: string, value: FileAccessCapability, automatic = false): string {
     if (!sessionId || !toolCallId) throw new Error('Resource approval requires a chat and invocation')
     const capability = FileAccessCapabilitySchema.parse(value)
     if (!sameFileAccessCapability(describeFileAccess(capability.path, capability.access), capability))
       throw new Error('The resource or policy changed; review it again')
+    if (automatic && !trustedFileAccess(capability.path, capability.access).automatic)
+      throw new Error('Automatic trusted-folder access is no longer available')
     for (const [key, grant] of this.grants) if (grant.expires < Date.now()) this.grants.delete(key)
     if (this.grants.size >= 256) throw new Error('Too many pending resource approvals')
     const token = randomUUID()
-    this.grants.set(token, { owner, sessionId, toolCallId, capability, expires: Date.now() + 60_000 })
+    this.grants.set(token, { owner, sessionId, toolCallId, capability, automatic, expires: Date.now() + 60_000 })
     return token
   }
   consume(owner: number, sessionId: string, toolCallId: string, token: string): FileAccessCapability {
@@ -92,6 +108,8 @@ export class FileAccessApprovals {
       throw new Error('A fresh scoped resource approval is required')
     if (!sameFileAccessCapability(describeFileAccess(grant.capability.path, grant.capability.access), grant.capability))
       throw new Error('Resource or policy changed after approval')
+    if (grant.automatic && !trustedFileAccess(grant.capability.path, grant.capability.access).automatic)
+      throw new Error('Trusted-folder automatic access was removed before execution')
     return grant.capability
   }
 }

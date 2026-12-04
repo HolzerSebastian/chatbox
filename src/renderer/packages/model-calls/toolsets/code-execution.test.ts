@@ -55,6 +55,21 @@ describe('buildCodeExecutionTools', () => {
     expect(typeof result.description).toBe('string')
     expect(result.description.length).toBeGreaterThan(0)
   })
+  test('local scripts require fresh Allow Once and do not inherit folder trust', async () => {
+    const { tools } = buildCodeExecutionTools({ sessionId: 'test-session', files: [], provider: mockProvider })
+    const input = { code: 'console.log(1)', language: 'node' }
+    await expect(tools.code_execution.execute(input, { toolCallId: 'script' })).rejects.toMatchObject({
+      name: 'UserExecApprovalPausedError',
+      approvalPolicy: 'once',
+    })
+    expect(mockProvider.exec).not.toHaveBeenCalled()
+    await expect(tools.code_execution.execute(input, { toolCallId: 'script', approved: true })).resolves.toMatchObject({
+      exitCode: 0,
+    })
+    await expect(tools.code_execution.execute(input, { toolCallId: 'next-script' })).rejects.toMatchObject({
+      approvalPolicy: 'once',
+    })
+  })
 
   test('description explains Node/PowerShell/Bash runtime and discourages installs', () => {
     const result = buildCodeExecutionTools({ sessionId: 'test-session', files: [], provider: mockProvider })
@@ -109,7 +124,7 @@ describe('buildCodeExecutionTools', () => {
     const tool = tools.code_execution as {
       execute: (input: Record<string, unknown>, opts: Record<string, unknown>) => Promise<unknown>
     }
-    await tool.execute({ code: 'console.log("hello")', language: 'node' }, {})
+    await tool.execute({ code: 'console.log("hello")', language: 'node' }, { approved: true })
 
     expect(mockProvider.init).toHaveBeenCalledWith('test-session')
   })
@@ -120,7 +135,7 @@ describe('buildCodeExecutionTools', () => {
       execute: (input: Record<string, unknown>, opts: Record<string, unknown>) => Promise<unknown>
     }
 
-    await tool.execute({ code: 'console.log("hello world")', language: 'node' }, {})
+    await tool.execute({ code: 'console.log("hello world")', language: 'node' }, { approved: true })
 
     expect(mockProvider.exec).toHaveBeenCalledWith({
       code: 'console.log("hello world")',
@@ -135,7 +150,10 @@ describe('buildCodeExecutionTools', () => {
       execute: (input: Record<string, unknown>, opts: Record<string, unknown>) => Promise<unknown>
     }
 
-    await tool.execute({ code: 'console.log("hello world")', language: 'node' }, { toolCallId: 'tool-call-1' })
+    await tool.execute(
+      { code: 'console.log("hello world")', language: 'node' },
+      { toolCallId: 'tool-call-1', approved: true }
+    )
 
     expect(mockProvider.exec).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -150,7 +168,7 @@ describe('buildCodeExecutionTools', () => {
       execute: (input: Record<string, unknown>, opts: Record<string, unknown>) => Promise<unknown>
     }
 
-    await tool.execute({ code: "Write-Output 'hello'", language: 'powershell' }, {})
+    await tool.execute({ code: "Write-Output 'hello'", language: 'powershell' }, { approved: true })
 
     expect(mockProvider.exec).toHaveBeenCalledWith({
       code: "Write-Output 'hello'",
@@ -169,7 +187,7 @@ describe('buildCodeExecutionTools', () => {
       ) => Promise<{ stdout: string; stderr: string; exitCode: number }>
     }
 
-    const result = await tool.execute({ code: 'console.log("hello world")', language: 'node' }, {})
+    const result = await tool.execute({ code: 'console.log("hello world")', language: 'node' }, { approved: true })
 
     expect(result.stdout).toBe('hello world\n')
     expect(result.stderr).toBe('')
@@ -194,7 +212,7 @@ describe('buildCodeExecutionTools', () => {
     const controller = new AbortController()
     const execution = tool.execute(
       { code: 'while true; do echo tick; done', language: 'bash' },
-      { abortSignal: controller.signal, toolCallId: 'tool-call-running' }
+      { abortSignal: controller.signal, toolCallId: 'tool-call-running', approved: true }
     )
     await vi.waitFor(() => expect(mockProvider.exec).toHaveBeenCalledTimes(1))
 
@@ -514,7 +532,7 @@ describe('buildCodeExecutionTools', () => {
       ) => Promise<{ stdout: string; stderr: string; exitCode: number }>
     }
 
-    const result = await tool.execute({ code: 'console.log(x)', language: 'node' }, {})
+    const result = await tool.execute({ code: 'console.log(x)', language: 'node' }, { approved: true })
 
     expect(result.exitCode).toBe(1)
     expect(result.stderr).toContain('ReferenceError')
@@ -532,7 +550,7 @@ describe('buildCodeExecutionTools', () => {
       execute: (input: Record<string, unknown>, opts: Record<string, unknown>) => Promise<Record<string, unknown>>
     }
 
-    const result = await tool.execute({ code: 'echo hello', language: 'bash' }, {})
+    const result = await tool.execute({ code: 'echo hello', language: 'bash' }, { approved: true })
 
     expect(result.errorCode).toBe(SANDBOX_EXEC_ERROR_CODES.BASH_NOT_AVAILABLE)
     await expect(toModelOutput(tools.code_execution, result)).resolves.toEqual({
@@ -561,7 +579,7 @@ describe('buildCodeExecutionTools', () => {
       execute: (input: Record<string, unknown>, opts: Record<string, unknown>) => Promise<unknown>
     }
 
-    await tool.execute({ code: 'console.log(1)', language: 'node' }, {})
+    await tool.execute({ code: 'console.log(1)', language: 'node' }, { approved: true })
 
     expect(seedBlobsIn).toHaveBeenCalledTimes(1)
     expect(seedBlobsIn).toHaveBeenCalledWith([
@@ -585,7 +603,7 @@ describe('buildCodeExecutionTools', () => {
       execute: (input: Record<string, unknown>, opts: Record<string, unknown>) => Promise<unknown>
     }
 
-    await tool.execute({ code: 'console.log(1)', language: 'node' }, {})
+    await tool.execute({ code: 'console.log(1)', language: 'node' }, { approved: true })
 
     const destA = sandboxAttachmentRelPath('report.html', 'raw-1')
     const destB = sandboxAttachmentRelPath('report.html', 'raw-2')
@@ -604,8 +622,8 @@ describe('buildCodeExecutionTools', () => {
       execute: (input: Record<string, unknown>, opts: Record<string, unknown>) => Promise<unknown>
     }
 
-    await tool.execute({ code: 'console.log(1)', language: 'node' }, {})
-    await tool.execute({ code: 'console.log(2)', language: 'node' }, {})
+    await tool.execute({ code: 'console.log(1)', language: 'node' }, { approved: true })
+    await tool.execute({ code: 'console.log(2)', language: 'node' }, { approved: true })
 
     expect(mockProvider.init).toHaveBeenCalledTimes(1)
   })
@@ -620,7 +638,7 @@ describe('buildCodeExecutionTools', () => {
       ) => Promise<{ stdout: string; stderr: string; exitCode: number }>
     }
 
-    const result = await tool.execute({ code: 'console.log(1)', language: 'node' }, {})
+    const result = await tool.execute({ code: 'console.log(1)', language: 'node' }, { approved: true })
 
     expect(result.exitCode).toBe(1)
     expect(result.stderr).toContain('Sandbox')
