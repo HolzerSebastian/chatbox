@@ -119,7 +119,9 @@ export const uiStore = createStore(
         showCopilotsInNewSession: false,
         sidebarWidth: null as number | null, // Custom sidebar width, null means use default
         collapsedSessionFolderIds: [] as string[],
-        collapsedSidebarSections: { projects: false, chats: false },
+        collapsedSidebarSections: { pinned: false, projects: false, chats: false },
+        // Kept in memory so a fresh application session starts with Model Provider.
+        lastSettingsPath: '/settings/provider',
         agentModeSmartSwitchingDefault: true,
         // Last mode the user explicitly picked in the mode panel; new chats start in this
         // mode so users don't have to re-select Work Mode for every conversation.
@@ -395,8 +397,12 @@ export const uiStore = createStore(
           })
         },
 
-        setSidebarSectionCollapsed: (section: 'projects' | 'chats', collapsed: boolean) => {
+        setSidebarSectionCollapsed: (section: 'pinned' | 'projects' | 'chats', collapsed: boolean) => {
           set((state) => ({ collapsedSidebarSections: { ...state.collapsedSidebarSections, [section]: collapsed } }))
+        },
+
+        setLastSettingsPath: (lastSettingsPath: string) => {
+          set({ lastSettingsPath })
         },
 
         setModelSelectorTab: (tab: string | null) => {

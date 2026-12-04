@@ -248,7 +248,10 @@ describe('SessionList mobile reorder mode', () => {
     sessionListState.isLoading = false
     sessionListState.folders = []
     sessionListState.hasNextPage = false
-    uiStore.setState({ collapsedSessionFolderIds: [], collapsedSidebarSections: { projects: false, chats: false } })
+    uiStore.setState({
+      collapsedSessionFolderIds: [],
+      collapsedSidebarSections: { pinned: false, projects: false, chats: false },
+    })
     reorderSessionsMock.mockResolvedValue(undefined)
     useSortableMock.mockImplementation(({ disabled, id }: { disabled?: boolean; id: string }) => ({
       attributes: {
@@ -333,7 +336,28 @@ describe('SessionList section headers', () => {
       transform: null,
       transition: undefined,
     }))
-    uiStore.setState({ showSidebar: true })
+    uiStore.setState({ showSidebar: true, collapsedSidebarSections: { pinned: false, projects: false, chats: false } })
+  })
+
+  test('collapses pinned chats independently and saves the state', () => {
+    renderList()
+    fireEvent.click(screen.getByRole('button', { name: 'Pinned' }))
+    expect(screen.queryByTestId('session-content-session-1')).toBeNull()
+    expect(screen.getByTestId('session-content-session-2')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Pinned' }).getAttribute('aria-expanded')).toBe('false')
+    const saved = JSON.parse(localStorage.getItem('ui-store') ?? '{}')
+    expect(saved.state.collapsedSidebarSections.pinned).toBe(true)
+    fireEvent.click(screen.getByRole('button', { name: 'Pinned' }))
+    expect(screen.getByTestId('session-content-session-1')).toBeTruthy()
+  })
+
+  test('loads through collapsed pinned chats to reach the other sections', () => {
+    sessionListState.sessions = [sessions[0]]
+    sessionListState.hasNextPage = true
+    uiStore.setState({ collapsedSidebarSections: { pinned: true, projects: false, chats: false } })
+    renderList()
+    expect(screen.getByRole('button', { name: 'Pinned' })).toBeTruthy()
+    expect(sessionListState.fetchNextPage).toHaveBeenCalled()
   })
 
   test('shows a loading indicator until the first page arrives', () => {
@@ -404,7 +428,7 @@ describe('SessionList folders', () => {
     virtuosoState.atBottomStateChange = null
     uiStore.setState({
       collapsedSessionFolderIds: [],
-      collapsedSidebarSections: { projects: false, chats: false },
+      collapsedSidebarSections: { pinned: false, projects: false, chats: false },
       newSessionState: {},
       sessionAgentModeMap: {},
     })
@@ -432,8 +456,8 @@ describe('SessionList folders', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Projects' }))
     const saved = localStorage.getItem('ui-store')
     if (!saved) throw new Error('UI preferences were not persisted')
-    expect(JSON.parse(saved).state.collapsedSidebarSections).toEqual({ projects: true, chats: false })
-    act(() => uiStore.setState({ collapsedSidebarSections: { projects: false, chats: false } }))
+    expect(JSON.parse(saved).state.collapsedSidebarSections).toEqual({ pinned: false, projects: true, chats: false })
+    act(() => uiStore.setState({ collapsedSidebarSections: { pinned: false, projects: false, chats: false } }))
     localStorage.setItem('ui-store', saved)
     await act(async () => {
       await uiStore.persist.rehydrate()
@@ -445,7 +469,7 @@ describe('SessionList folders', () => {
   test('loads through a collapsed Projects section to reach unfiled chats', () => {
     sessionListState.sessions = [filed[0]]
     sessionListState.hasNextPage = true
-    uiStore.setState({ collapsedSidebarSections: { projects: true, chats: false } })
+    uiStore.setState({ collapsedSidebarSections: { pinned: false, projects: true, chats: false } })
     renderList()
     expect(sessionListState.fetchNextPage).toHaveBeenCalled()
   })

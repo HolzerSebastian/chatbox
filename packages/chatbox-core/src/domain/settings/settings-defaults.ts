@@ -1,4 +1,4 @@
-import { getDefaultInterfaceColors } from '../../theme-colors'
+import { CLAUDE_CLASSIC_INTERFACE_COLORS } from '../../theme-colors'
 import { DEFAULT_ENABLED_BUILTIN_SKILL_NAMES } from '../../types/skills'
 import { type DocumentParserConfig, type Settings, Theme } from './settings-schema'
 
@@ -13,33 +13,36 @@ export function getDefaultDocumentParser(host: SettingsHostDefaults): DocumentPa
 }
 
 /**
- * Returns the exact historical initial snapshot without importing the broader
+ * Returns the initial settings for new installations without importing the broader
  * defaults module (which also initializes UUID/provider dependencies).
  */
 export function createDefaultSettings(): Settings {
   return {
     showWordCount: false,
     showTokenCount: false,
-    showTokenUsed: true,
-    showModelName: true,
-    showMessageTimestamp: false,
+    showTokenUsed: false,
+    showModelName: false,
+    showMessageTimestamp: true,
     showFirstTokenLatency: false,
     showAvatar: true,
-    hideSystemPromptMessage: false,
-    messageLayout: 'classic',
+    hideSystemPromptMessage: true,
+    messageLayout: 'bubble',
     autoScrollNewMessagesToTop: false,
     userAvatarKey: '',
     defaultAssistantAvatarKey: '',
     backgroundImageKey: '',
     backgroundImageOpacity: 0.16,
     theme: Theme.System,
-    interfaceColors: getDefaultInterfaceColors(),
+    interfaceColors: {
+      light: { ...CLAUDE_CLASSIC_INTERFACE_COLORS.light },
+      dark: { ...CLAUDE_CLASSIC_INTERFACE_COLORS.dark },
+    },
     interfaceColorPresets: [],
     language: 'en',
     fontSize: 14,
     spellCheck: true,
     defaultPrompt: DEFAULT_SYSTEM_PROMPT,
-    allowReportingAndTracking: true,
+    allowReportingAndTracking: false,
     hasExpiredLicense: false,
     chatboxAIDesktopPromptDismissed: false,
     enableMarkdownRendering: true,
@@ -54,7 +57,7 @@ export function createDefaultSettings(): Settings {
     compactionThreshold: 0.75,
     pauseOnToolCallLimit: true,
     autoLaunch: false,
-    autoUpdate: true,
+    autoUpdate: false,
     betaUpdate: false,
     defaultEmbeddingModel: undefined,
     defaultRerankModel: undefined,
@@ -77,7 +80,7 @@ export function createDefaultSettings(): Settings {
     },
     extension: {
       webSearch: {
-        provider: 'build-in',
+        provider: 'bing',
         tavilyApiKey: '',
         bochaApiKey: '',
         queritApiKey: '',

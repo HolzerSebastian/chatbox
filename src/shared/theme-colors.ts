@@ -30,6 +30,21 @@ export const DEFAULT_INTERFACE_COLORS: InterfaceColors = {
   },
 }
 
+export const CLAUDE_CLASSIC_INTERFACE_COLORS: InterfaceColors = {
+  light: {
+    backgroundPrimary: '#f7f6f2',
+    backgroundSecondary: '#eeede7',
+    backgroundTertiary: '#e2e1db',
+    brand: '#d97757',
+  },
+  dark: {
+    backgroundPrimary: '#262624',
+    backgroundSecondary: '#333330',
+    backgroundTertiary: '#41413d',
+    brand: '#e89173',
+  },
+}
+
 export const INTERFACE_COLOR_PRESETS = [
   {
     id: 'default',
@@ -39,20 +54,7 @@ export const INTERFACE_COLOR_PRESETS = [
   {
     id: 'claude-classic',
     label: 'Claude Classic',
-    colors: {
-      light: {
-        backgroundPrimary: '#f7f6f2',
-        backgroundSecondary: '#eeede7',
-        backgroundTertiary: '#e2e1db',
-        brand: '#d97757',
-      },
-      dark: {
-        backgroundPrimary: '#262624',
-        backgroundSecondary: '#333330',
-        backgroundTertiary: '#41413d',
-        brand: '#e89173',
-      },
-    },
+    colors: CLAUDE_CLASSIC_INTERFACE_COLORS,
   },
   {
     id: 'mist-blue',

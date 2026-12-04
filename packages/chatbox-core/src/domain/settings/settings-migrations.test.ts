@@ -87,7 +87,7 @@ describe('settings migrations', () => {
 
   test('maps the legacy left layout to classic and keeps bubble users on bubbles', () => {
     const defaults = createDefaultSettings()
-    expect(defaults.messageLayout).toBe('classic')
+    expect(defaults.messageLayout).toBe('bubble')
     expect(migrateSettings({ ...defaults, messageLayout: 'left' }, 8, { isDesktopLike: true }).messageLayout).toBe(
       'classic'
     )
@@ -105,7 +105,7 @@ describe('settings migrations', () => {
     expect(migrateSettings({ ...withoutLayout, messageLayout: null }, 8, { isDesktopLike: true }).messageLayout).toBe(
       'bubble'
     )
-    expect(mergeSettingsWithDefaults(withoutLayout).messageLayout).toBe('classic')
+    expect(mergeSettingsWithDefaults(withoutLayout).messageLayout).toBe('bubble')
   })
 
   test('drops unknown layout values so they render as the classic default', () => {
@@ -123,16 +123,16 @@ describe('settings migrations', () => {
   ])('loads stored showModelName=%s as %s', (showModelName, expected) => {
     const defaults = createDefaultSettings()
     const merged = mergeSettingsWithDefaults({ ...defaults, showTokenUsed: false, showModelName })
-    expect(merged).toMatchObject({ showTokenUsed: false, messageLayout: 'classic', showModelName: expected })
+    expect(merged).toMatchObject({ showTokenUsed: false, messageLayout: 'bubble', showModelName: expected })
 
     const migrated = migrateSettings({ ...defaults, showTokenUsed: false, showModelName }, 8, { isDesktopLike: true })
     expect(migrated).toMatchObject({ showTokenUsed: false, showModelName: expected })
   })
 
-  test('shows model names for stored settings without the field', () => {
+  test('uses the new default for stored settings without the model-name field', () => {
     const { showModelName: _omitted, ...withoutField } = createDefaultSettings()
-    expect(mergeSettingsWithDefaults(withoutField).showModelName).toBe(true)
-    expect(migrateSettings(withoutField, 9, { isDesktopLike: true }).showModelName).toBe(true)
+    expect(mergeSettingsWithDefaults(withoutField).showModelName).toBe(false)
+    expect(migrateSettings(withoutField, 9, { isDesktopLike: true }).showModelName).toBe(false)
   })
 
   test('uses the desktop parser default when an older snapshot has no parser', () => {

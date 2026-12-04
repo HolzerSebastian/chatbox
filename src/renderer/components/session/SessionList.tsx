@@ -86,6 +86,7 @@ export interface Props {
 }
 
 const PROJECTS_SECTION_ID = 'section:projects'
+const PINNED_SECTION_ID = 'section:pinned'
 
 type SessionListItem =
   | { type: 'section'; id: string; label: string; droppable?: boolean }
@@ -104,7 +105,7 @@ function buildDisplayItems(
   collapsedFolderIds: readonly string[],
   hasNextPage: boolean,
   labels: { pinned: string; projects: string; chats: string },
-  collapsedSections: { projects: boolean; chats: boolean }
+  collapsedSections: { pinned?: boolean; projects: boolean; chats: boolean }
 ): SessionListItem[] {
   const folderIds = folders.map((folder) => folder.id)
   const lastSession = sessions.at(-1)
@@ -136,7 +137,8 @@ function buildDisplayItems(
 
   const items: SessionListItem[] = []
   if (pinned.length > 0) {
-    items.push({ type: 'section', id: 'section:pinned', label: labels.pinned }, ...pinned)
+    items.push({ type: 'section', id: PINNED_SECTION_ID, label: labels.pinned })
+    if (!collapsedSections.pinned) items.push(...pinned)
   }
   if (loadedRank >= 1) {
     items.push(projectsHeader)
@@ -401,7 +403,8 @@ export default function SessionList(props: Props) {
     )
     return (
       (group.kind === 'folder' && (collapsedSections.projects || collapsedFolderIds.includes(group.folderId))) ||
-      (group.kind === 'unfiled' && collapsedSections.chats)
+      (group.kind === 'unfiled' && collapsedSections.chats) ||
+      (group.kind === 'pinned' && Boolean(collapsedSections.pinned))
     )
   }, [lastLoadedSession, folders, collapsedFolderIds, collapsedSections])
   useEffect(() => {
@@ -424,7 +427,14 @@ export default function SessionList(props: Props) {
   }, [isEmpty, props.atTopStateChange])
 
   const renderSectionHeader = (item: Extract<SessionListItem, { type: 'section' }>) => {
-    const section = item.id === PROJECTS_SECTION_ID ? 'projects' : item.id === UNFILED_DROP_ID ? 'chats' : undefined
+    const section =
+      item.id === PROJECTS_SECTION_ID
+        ? 'projects'
+        : item.id === UNFILED_DROP_ID
+          ? 'chats'
+          : item.id === PINNED_SECTION_ID
+            ? 'pinned'
+            : undefined
     const header = (
       <SessionListSectionHeader
         label={item.label}
@@ -435,7 +445,7 @@ export default function SessionList(props: Props) {
               ? TestId.sidebar.chatsSection
               : TestId.sidebar.pinnedSection
         }
-        collapsed={section ? collapsedSections[section] : undefined}
+        collapsed={section ? Boolean(collapsedSections[section]) : undefined}
         onToggle={section ? () => setSectionCollapsed(section, !collapsedSections[section]) : undefined}
       >
         {section === 'projects' ? <CreateProjectButton /> : section === 'chats' ? <ChatsSectionMenu /> : null}

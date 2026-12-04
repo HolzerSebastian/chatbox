@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { chatSessionSettings, getDefaultPrompt, newConfigs, pictureSessionSettings, settings } from './defaults'
-import { DEFAULT_INTERFACE_COLORS } from './theme-colors'
+import { CLAUDE_CLASSIC_INTERFACE_COLORS, DEFAULT_INTERFACE_COLORS } from './theme-colors'
 import { ModelProviderEnum, type SessionSettings, type Settings, SettingsSchema, Theme } from './types'
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
@@ -13,16 +13,22 @@ describe('defaults', () => {
     expect(result.language).toBe('en')
     expect(result.fontSize).toBe(14)
     expect(result.spellCheck).toBe(true)
-    expect(result.interfaceColors).toEqual(DEFAULT_INTERFACE_COLORS)
+    expect(result.interfaceColors).toEqual(CLAUDE_CLASSIC_INTERFACE_COLORS)
     expect(result.interfaceColorPresets).toEqual([])
     expect(result.showWordCount).toBe(false)
     expect(result.showTokenCount).toBe(false)
-    expect(result.showTokenUsed).toBe(true)
-    expect(result.messageLayout).toBe('classic')
+    expect(result.showTokenUsed).toBe(false)
+    expect(result.showModelName).toBe(false)
+    expect(result.showMessageTimestamp).toBe(true)
+    expect(result.showFirstTokenLatency).toBe(false)
+    expect(result.hideSystemPromptMessage).toBe(true)
+    expect(result.messageLayout).toBe('bubble')
+    expect(result.extension.webSearch.provider).toBe('bing')
+    expect(result.autoUpdate).toBe(false)
   })
 
-  it('settings() returns allowReportingAndTracking as true', () => {
-    expect(settings().allowReportingAndTracking).toBe(true)
+  it('settings() requires users to opt into error reporting', () => {
+    expect(settings().allowReportingAndTracking).toBe(false)
   })
 
   it('uses default interface colors for legacy settings', () => {
