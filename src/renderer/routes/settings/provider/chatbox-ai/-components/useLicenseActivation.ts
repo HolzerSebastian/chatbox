@@ -1,9 +1,9 @@
 import { useQuery } from '@tanstack/react-query'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { useRefreshChatboxAIModelsOnLicenseChange } from '@/hooks/useChatboxAIModels'
 import { getLicenseDetailRealtime, type LicenseDetailError } from '@/packages/remote'
 import * as premiumActions from '@/stores/premiumActions'
-import { settingsStore } from '@/stores/settingsStore'
+import { settingsStore, useSettingsStore } from '@/stores/settingsStore'
 
 interface Settings {
   licenseKey?: string
@@ -20,8 +20,7 @@ interface UseLicenseActivationParams {
 export function useLicenseActivation({ settings, onActivationSuccess }: UseLicenseActivationParams) {
   const [memorizedManualLicenseKey, setMemorizedManualLicenseKey] = useState(settings.memorizedManualLicenseKey || '')
 
-  // Track previous key value to detect user input
-  const prevKeyRef = useRef(memorizedManualLicenseKey)
+  const savedLicenseDetail = useSettingsStore((state) => state.licenseDetail)
 
   // Sync memorizedManualLicenseKey to settings
   useEffect(() => {
@@ -41,16 +40,25 @@ export function useLicenseActivation({ settings, onActivationSuccess }: UseLicen
     ((settings as any).licenseActivationMethod === 'manual' ||
       (!(settings as any).licenseActivationMethod && !!(settings as any).licenseKey))
 
-  const { data: licenseDetailResponse, error: queryError } = useQuery({
+  const {
+    data: licenseDetailResponse,
+    error: queryError,
+    refetch: refreshLicense,
+  } = useQuery({
     queryKey: ['license-detail', memorizedManualLicenseKey],
     queryFn: async () => {
       const res = await getLicenseDetailRealtime({ licenseKey: memorizedManualLicenseKey })
       return res
     },
-    enabled: !!memorizedManualLicenseKey && activated,
+    enabled: false,
+    retry: false,
+    refetchOnMount: false,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
   })
 
-  const licenseDetail = licenseDetailResponse?.data
+  const licenseDetail =
+    licenseDetailResponse?.data ?? (settings.licenseKey === memorizedManualLicenseKey ? savedLicenseDetail : undefined)
   // 合并两种错误来源：1) API 返回 200 但带有 error 字段  2) API 返回 4xx/5xx 被 ofetch 抛出
   const licenseDetailError: LicenseDetailError | undefined =
     licenseDetailResponse?.error || (queryError as any)?.data?.error || (queryError as any)?.error
@@ -86,19 +94,6 @@ export function useLicenseActivation({ settings, onActivationSuccess }: UseLicen
     }
   }, [])
 
-  // Auto-activate when license key is entered by user
-  useEffect(() => {
-    // Only trigger auto-activation when key actually changes (user input)
-    const isUserInput = memorizedManualLicenseKey !== prevKeyRef.current && memorizedManualLicenseKey.length >= 36
-
-    if (!isDeactivating && isUserInput && !settings.licenseInstances?.[memorizedManualLicenseKey] && !activated) {
-      activate()
-    }
-
-    // Update ref to track the current value
-    prevKeyRef.current = memorizedManualLicenseKey
-  }, [memorizedManualLicenseKey, activate, settings.licenseInstances, isDeactivating, activated])
-
   return {
     memorizedManualLicenseKey,
     setMemorizedManualLicenseKey,
@@ -111,5 +106,6 @@ export function useLicenseActivation({ settings, onActivationSuccess }: UseLicen
     deactivate,
     isDeactivating,
     setIsDeactivating,
+    refreshLicense,
   }
 }

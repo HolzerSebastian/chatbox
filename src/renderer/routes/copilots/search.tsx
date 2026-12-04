@@ -1,7 +1,7 @@
 import { Button, Flex, Grid, Stack, Text } from '@mantine/core'
 import { createFileRoute } from '@tanstack/react-router'
 import { zodValidator } from '@tanstack/zod-adapter'
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { z } from 'zod'
 import { useMyCopilots, useRemoteCopilotsByCursor } from '@/hooks/useCopilots'
@@ -25,6 +25,7 @@ function CopilotSearch() {
 
   const term = (searchParams.q ?? '').trim()
   const normalizedTerm = term.toLowerCase()
+  const [onlineSearchRequested, setOnlineSearchRequested] = useState(false)
 
   const filteredMyCopilots = useMemo(() => {
     return myCopilots.filter(
@@ -41,13 +42,21 @@ function CopilotSearch() {
     hasNextPage,
     isFetchingNextPage,
     isLoading,
-  } = useRemoteCopilotsByCursor({
-    search: normalizedTerm || undefined,
-    limit: PAGE_SIZE,
-  })
+  } = useRemoteCopilotsByCursor(
+    {
+      search: normalizedTerm || undefined,
+      limit: PAGE_SIZE,
+    },
+    onlineSearchRequested && !!normalizedTerm
+  )
 
   return (
     <Stack px="sm" py="xl" gap="lg" className="max-w-7xl">
+      {!onlineSearchRequested && normalizedTerm && (
+        <Button variant="subtle" onClick={() => setOnlineSearchRequested(true)}>
+          Search online copilots
+        </Button>
+      )}
       {filteredMyCopilots.length > 0 && (
         <Stack gap="md">
           <Text>{t('My Created & Added AI-Assistants')}</Text>

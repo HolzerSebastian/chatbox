@@ -25,6 +25,7 @@ import { useCopied } from '@/hooks/useCopied'
 import { navigateToSettings } from '@/modals/settings-navigation'
 import { buildChatboxUrl } from '@/packages/remote'
 import { translateTexts } from '@/packages/translation'
+import { toastError } from '@/packages/toast'
 import platform from '@/platform'
 import { useAuthInfoStore } from '@/stores/authInfoStore'
 import * as settingActions from '@/stores/settingActions'
@@ -77,7 +78,11 @@ function ErrorActionButtons(props: {
   return (
     <Flex gap={4} className={classes.actions}>
       {showTranslateButton && (
-        <Tooltip label={translatedText ? t('Show original') : t('Translate')} withArrow openDelay={1000}>
+        <Tooltip
+          label={translatedText ? t('Show original') : 'Translate online (Microsoft)'}
+          withArrow
+          openDelay={1000}
+        >
           <ActionIcon
             className={classes.action}
             variant="subtle"
@@ -85,7 +90,7 @@ function ErrorActionButtons(props: {
             color="gray"
             disabled={isTranslating}
             onClick={onTranslate}
-            aria-label={translatedText ? t('Show original') : t('Translate')}
+            aria-label={translatedText ? t('Show original') : 'Translate online (Microsoft)'}
           >
             {isTranslating ? <Loader size={14} color="gray" /> : <IconLanguage size={14} />}
           </ActionIcon>
@@ -306,7 +311,7 @@ export function GenericMessageError(props: {
       const [result] = await translateTexts([presentation.errorMessage], language, { sourceLang: 'en' })
       if (result) setTranslation({ source: presentation.errorMessage, text: result })
     } catch {
-      // Translation is optional; keep the original provider error visible.
+      toastError('Online translation failed. Please try again.')
     } finally {
       setIsTranslating(false)
     }

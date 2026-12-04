@@ -73,6 +73,11 @@ Var /GLOBAL pid
   ; Check for x64 VC++ Redistributable (skip ARM64 check for now)
   ReadRegDWORD $0 HKLM "SOFTWARE\Microsoft\VisualStudio\14.0\VC\Runtimes\x64" "Installed"
   ${If} $0 != "1"
+    ${If} ${Silent}
+      DetailPrint "Visual C++ Redistributable is missing. Install it separately; silent installation does not download prerequisites."
+      SetErrorLevel 2
+      Quit
+    ${EndIf}
     ${IfNot} ${Silent}
       MessageBox MB_YESNO|MB_ICONQUESTION "\
         ${PRODUCT_NAME} requires Microsoft Visual C++ Redistributable 2015-2022 (x64).$\r$\n$\r$\n\
@@ -80,12 +85,7 @@ Var /GLOBAL pid
     ${EndIf}
     
     InstallVCRedist:
-      ${If} ${Silent}
-        ; INetC otherwise opens its own progress window even when NSIS uses /S.
-        inetc::get /SILENT "https://aka.ms/vs/17/release/vc_redist.x64.exe" "$TEMP\vc_redist.x64.exe" /END
-      ${Else}
-        inetc::get /CAPTION " " /BANNER "Downloading Microsoft Visual C++ Redistributable..." "https://aka.ms/vs/17/release/vc_redist.x64.exe" "$TEMP\vc_redist.x64.exe" /END
-      ${EndIf}
+      inetc::get /CAPTION " " /BANNER "Downloading Microsoft Visual C++ Redistributable..." "https://aka.ms/vs/17/release/vc_redist.x64.exe" "$TEMP\vc_redist.x64.exe" /END
       Pop $1
       ${If} $1 != "OK"
         ${If} ${Silent}

@@ -1,5 +1,5 @@
 import NiceModal from '@ebay/nice-modal-react'
-import { Combobox, Flex, SegmentedControl, Stack, Text, TextInput, useCombobox } from '@mantine/core'
+import { Button, Combobox, Flex, SegmentedControl, Stack, Text, TextInput, useCombobox } from '@mantine/core'
 import { TestId } from '@shared/automation/testids'
 import { ModelProviderEnum } from '@shared/types'
 import { IconSearch } from '@tabler/icons-react'
@@ -97,8 +97,7 @@ export const ModelSelectorV2 = forwardRef<HTMLDivElement, ModelSelectorV2Props>(
 
     const handleDropdownOpen = useCallback(() => {
       onDropdownOpen?.()
-      if (showChatboxAI && selectedProviderId === ModelProviderEnum.ChatboxAI) void refetchChatboxAIModels()
-    }, [onDropdownOpen, showChatboxAI, selectedProviderId, refetchChatboxAIModels])
+    }, [onDropdownOpen])
 
     const combobox = useCombobox({
       onDropdownOpen: handleDropdownOpen,
@@ -278,14 +277,10 @@ export const ModelSelectorV2 = forwardRef<HTMLDivElement, ModelSelectorV2Props>(
 
     const handleMobileOpenChange = (open: boolean) => {
       setMobileOpen(open)
-      if (open && showChatboxAI && selectedProviderId === ModelProviderEnum.ChatboxAI) void refetchChatboxAIModels()
-      if (open && pageName) {
-      }
       blurActiveElement()
     }
 
     const toggleProvider = (providerId: string) => {
-      if (providerId === ModelProviderEnum.ChatboxAI && collapsedProviders[providerId]) void refetchChatboxAIModels()
       setCollapsedProviders((prev) => ({ ...prev, [providerId]: !prev[providerId] }))
     }
 
@@ -322,6 +317,11 @@ export const ModelSelectorV2 = forwardRef<HTMLDivElement, ModelSelectorV2Props>(
         className="border-0 border-t border-solid border-chatbox-border-primary"
       >
         <ScalableIcon icon={IconSearch} size={16} className="text-chatbox-tint-tertiary" />
+        {showChatboxAI && (
+          <Button size="compact-xs" variant="subtle" onClick={() => void refetchChatboxAIModels()}>
+            Refresh Chatbox models
+          </Button>
+        )}
         <TextInput
           data-testid={TestId.model.searchInput}
           value={search}

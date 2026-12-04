@@ -27,13 +27,7 @@ function getAfetch() {
 
 // Get Chatbox API headers
 function getChatboxHeaders() {
-  const info = getPlatformInfo()
-  return {
-    'CHATBOX-PLATFORM': info.platform,
-    'CHATBOX-PLATFORM-TYPE': info.type,
-    'CHATBOX-OS': info.os,
-    'CHATBOX-VERSION': info.version,
-  }
+  return {}
 }
 
 /**

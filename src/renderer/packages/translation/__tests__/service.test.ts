@@ -164,36 +164,31 @@ describe('translation service', () => {
       expect(init?.body).toBe(JSON.stringify([{ Text: 'hello' }, { Text: 'world' }]))
     })
 
-    it('should fall back to Google when Microsoft auth fails', async () => {
+    it('does not send text to Google when Microsoft auth fails', async () => {
       mockFetch.mockResolvedValueOnce(makeFailedResponse()) // MS auth fails
       mockFetch.mockResolvedValueOnce(makeGoogleResponse('Hallo Welt'))
 
-      const result = await translateTexts(['Fallback to google'], 'de')
-
-      expect(result).toEqual(['Hallo Welt'])
-      expect(mockFetch).toHaveBeenCalledTimes(2)
-      expect(mockFetch).toHaveBeenNthCalledWith(
-        2,
-        expect.stringContaining('translate.googleapis.com'),
-        expect.any(Object)
+      await expect(translateTexts(['Fallback to google'], 'de')).rejects.toThrow(
+        'Online translation failed (microsoft)'
       )
+      expect(mockFetch).toHaveBeenCalledTimes(1)
     })
 
-    it('should fall back to Google when Microsoft translate fails', async () => {
+    it('does not send text to Google when Microsoft translation fails', async () => {
       mockFetch.mockResolvedValueOnce(makeMsAuthResponse())
       mockFetch.mockResolvedValueOnce(makeFailedResponse()) // MS translate fails
       mockFetch.mockResolvedValueOnce(makeGoogleResponse('Bonjour le monde'))
 
-      const result = await translateTexts(['Hello world secondary'], 'fr')
-
-      expect(result).toEqual(['Bonjour le monde'])
+      await expect(translateTexts(['Hello world secondary'], 'fr')).rejects.toThrow(
+        'Online translation failed (microsoft)'
+      )
       const googleCall = mockFetch.mock.calls.find(
         ([url]) => typeof url === 'string' && url.includes('translate.googleapis.com')
       )
-      expect(googleCall).toBeDefined()
+      expect(googleCall).toBeUndefined()
     })
 
-    it('should only fall back to Google for texts Microsoft could not translate', async () => {
+    it('does not send failed entries from a Microsoft batch to Google', async () => {
       // MS batch returns null for text 1 (empty translations array). Google
       // should be invoked only for that one entry. Index alignment regression.
       mockFetch.mockResolvedValueOnce(makeMsAuthResponse())
@@ -209,17 +204,15 @@ describe('translation service', () => {
       })
       mockFetch.mockResolvedValueOnce(makeGoogleResponse('fallback 1'))
 
-      const result = await translateTexts(['text zero', 'text one', 'text two'], 'de')
-
-      expect(result).toEqual(['primary 0', 'fallback 1', 'primary 2'])
+      await expect(translateTexts(['text zero', 'text one', 'text two'], 'de')).rejects.toThrow(
+        'Online translation failed (microsoft)'
+      )
 
       // Google should have been invoked exactly once, for text one.
       const googleCalls = mockFetch.mock.calls.filter(
         ([url]) => typeof url === 'string' && url.includes('translate.googleapis.com')
       )
-      expect(googleCalls).toHaveLength(1)
-      const googleUrl = googleCalls[0][0] as string
-      expect(googleUrl).toContain('q=text+one')
+      expect(googleCalls).toHaveLength(0)
     })
 
     it('should reuse a cached Microsoft auth token across calls', async () => {
@@ -236,13 +229,14 @@ describe('translation service', () => {
       expect(authCalls).toHaveLength(1)
     })
 
-    it('should return original text when both services fail', async () => {
+    it('surfaces the selected provider failure', async () => {
       mockFetch.mockResolvedValueOnce(makeFailedResponse()) // ms auth
       mockFetch.mockResolvedValueOnce(makeFailedResponse()) // google
 
-      const result = await translateTexts(['Both fail unique text'], 'ja')
-
-      expect(result).toEqual(['Both fail unique text'])
+      await expect(translateTexts(['Both fail unique text'], 'ja')).rejects.toThrow(
+        'Online translation failed (microsoft)'
+      )
+      expect(mockFetch).toHaveBeenCalledOnce()
     })
 
     it('should honor explicit google-first opt-in via options.provider', async () => {
@@ -265,9 +259,9 @@ describe('translation service', () => {
       mockFetch.mockResolvedValueOnce(makeMsTranslateResponse(['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j']))
 
       const inputs = ['t0', 't1', 't2', 't3', 't4', 't5', 't6', 't7', 't8', 't9']
-      const result = await translateTexts(inputs, 'zh-Hans', { provider: 'google' })
-
-      expect(result).toEqual(['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j'])
+      await expect(translateTexts(inputs, 'zh-Hans', { provider: 'google' })).rejects.toThrow(
+        'Online translation failed (google)'
+      )
 
       const googleCalls = mockFetch.mock.calls.filter(
         ([url]) => typeof url === 'string' && url.includes('translate.googleapis.com')
@@ -277,8 +271,7 @@ describe('translation service', () => {
       const msCall = mockFetch.mock.calls.find(
         ([url]) => typeof url === 'string' && url.includes('microsofttranslator.com')
       )
-      const init = msCall?.[1] as RequestInit | undefined
-      expect(init?.body).toBe(JSON.stringify(inputs.map((t) => ({ Text: t }))))
+      expect(msCall).toBeUndefined()
     })
 
     it('should use cache and skip fetch on second call with same text', async () => {

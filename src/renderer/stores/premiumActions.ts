@@ -10,7 +10,6 @@ import { getLogger } from '@/lib/utils'
 import { mcpController } from '@/packages/mcp/controller'
 
 import * as remote from '../packages/remote'
-import platform from '../platform'
 import { authInfoStore } from './authInfoStore'
 import { settingsStore, useSettingsStore } from './settingsStore'
 
@@ -118,8 +117,7 @@ export async function activate(
   const pageName = options?.pageName ?? JK_PAGE_NAMES.SETTING_PAGE
   const shouldTrackKeyVerifyEvent = method !== 'login'
   const result = await prepareLicenseActivation(licenseKey, {
-    activate: async (key) =>
-      remote.activateLicense({ licenseKey: key, instanceName: await platform.getInstanceName() }),
+    activate: async (key) => remote.activateLicense({ licenseKey: key, instanceName: 'KID-Chat' }),
     getDetail: async (key) => {
       const response = await remote.getLicenseDetailRealtime({ licenseKey: key })
       return { detail: response.data ?? null, error: response.error }

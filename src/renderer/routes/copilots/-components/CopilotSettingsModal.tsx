@@ -11,6 +11,7 @@ import { ScalableIcon } from '@/components/common/ScalableIcon'
 import { handleImageInputAndSave, ImageInStorage } from '@/components/Image'
 import { useCopilotMemory } from '@/hooks/useCopilots'
 import { useIsSmallScreen } from '@/hooks/useScreenChange'
+import { localResource } from '@/utils/remote-resource'
 
 import { StorageKeyGenerator } from '@/storage/StoreStorage'
 import { CopilotMemoriesList } from './CopilotMemoriesList'
@@ -191,7 +192,7 @@ const CopilotSettingsModal = NiceModal.create(
               <Flex align="center" gap="sm">
                 {formData.avatar?.type === 'storage-key' || formData.avatar?.type === 'url' || formData.picUrl ? (
                   <Avatar
-                    src={formData.avatar?.type === 'url' ? formData.avatar.url : formData.picUrl || ''}
+                    src={localResource(formData.avatar?.type === 'url' ? formData.avatar.url : formData.picUrl)}
                     alt={formData.name}
                     size={48}
                     radius="lg"
@@ -245,7 +246,9 @@ const CopilotSettingsModal = NiceModal.create(
               <Flex align="center" gap="sm">
                 {formData.backgroundImage ? (
                   <Avatar
-                    src={formData.backgroundImage?.type === 'url' ? formData.backgroundImage.url : ''}
+                    src={localResource(
+                      formData.backgroundImage?.type === 'url' ? formData.backgroundImage.url : undefined
+                    )}
                     size={48}
                     radius="lg"
                     className="flex-shrink-0 border border-solid border-chatbox-border-primary"

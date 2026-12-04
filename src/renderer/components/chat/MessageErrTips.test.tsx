@@ -416,10 +416,12 @@ test('shows translation progress and lets the user return to the original error'
       <MessageErrTips msg={msg} />
     </MantineProvider>
   )
-  const translate = screen.getByRole('button', { name: 'Translate' }) as HTMLButtonElement
+  const translate = screen.getByRole('button', { name: 'Translate online (Microsoft)' }) as HTMLButtonElement
   fireEvent.click(translate)
   await waitFor(() =>
-    expect((screen.getByRole('button', { name: 'Translate' }) as HTMLButtonElement).disabled).toBe(true)
+    expect((screen.getByRole('button', { name: 'Translate online (Microsoft)' }) as HTMLButtonElement).disabled).toBe(
+      true
+    )
   )
   finishTranslation?.(['服务商身份验证失败。'])
   await waitFor(() => expect(screen.getByText('服务商身份验证失败。')).not.toBeNull())

@@ -11,7 +11,7 @@ import { type ClaimedAgentModeReward, ClaimFreeAgentModeRewardResponseSchema } f
 import { VibedropEmailRequiredError } from '@/packages/vibedrop-errors'
 import platform from '@/platform'
 import { authInfoStore } from '@/stores/authInfoStore'
-import { CHATBOX_BUILD_CHANNEL, USE_BETA_CHATBOX, USE_LOCAL_CHATBOX } from '@/variables'
+import { USE_BETA_CHATBOX, USE_LOCAL_CHATBOX } from '@/variables'
 import { ApiError } from '../../shared/models/errors'
 import * as chatboxaiAPI from '../../shared/request/chatboxai_pool'
 import { createAfetch, createAuthenticatedAfetch, uploadFile } from '../../shared/request/request'
@@ -33,6 +33,7 @@ import {
   type Settings,
 } from '../../shared/types'
 import { getOS } from './navigator'
+import { parsePageDirect } from './direct-page-parser'
 
 const log = getLogger('remote-api')
 
@@ -128,13 +129,7 @@ export function buildChatboxUrl(path: string) {
 }
 
 const getChatboxHeaders = async () => {
-  return {
-    'CHATBOX-PLATFORM': await platform.getPlatform(),
-    'CHATBOX-PLATFORM-TYPE': platform.type,
-    'CHATBOX-CHANNEL': CHATBOX_BUILD_CHANNEL,
-    'CHATBOX-VERSION': await platform.getVersion(),
-    'CHATBOX-OS': getOS(),
-  }
+  return {}
 }
 
 // ========== 各个接口方法 ==========
@@ -204,21 +199,8 @@ export async function recordCopilotUsage(params: {
 
 export async function recordCopilotShare(detail: CopilotDetail) {}
 
-export async function getPremiumPrice() {
-  type Response = {
-    data: {
-      price: number
-      discount: number
-      discountLabel: string
-    }
-  }
-  const res = await ofetch<Response>(`${getAPIOrigin()}/api/premium/price`, {
-    retry: 3,
-  })
-  return res.data
-}
-
 export async function getRemoteConfig(config: keyof RemoteConfig) {
+  if (config !== 'knowledge_base_models') throw new Error('Remote application configuration is disabled')
   type Response = {
     data: Pick<RemoteConfig, typeof config>
   }
@@ -546,22 +528,8 @@ export async function parseUserLinkPro(params: { licenseKey: string; url: string
   }
 }
 
-export async function parseUserLinkFree(params: { url: string }) {
-  type Response = {
-    title: string
-    text: string
-  }
-  const afetch = await getAfetch()
-  const res = await afetch(`https://cors-proxy.chatboxai.app/api/fetch-webpage`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      ...(await getChatboxHeaders()),
-    },
-    body: JSON.stringify(params),
-  })
-  const json: Response = await res.json()
-  return json
+export async function parseUserLinkFree(params: { url: string; signal?: AbortSignal }) {
+  return parsePageDirect(params.url, params.signal)
 }
 
 /**
@@ -800,47 +768,7 @@ export async function getProviderModelsInfo(params: { modelIds: string[] }) {
 }
 
 export async function requestLoginTicketId() {
-  type Response = {
-    data: {
-      ticket_id: string
-    }
-  }
-  const afetch = await getAfetch()
-
-  let deviceType: string
-  if (platform.type === 'mobile') {
-    deviceType = await platform.getPlatform()
-  } else if (platform.type === 'desktop') {
-    const os = getOS()
-    deviceType = os
-  } else {
-    // web 或其他
-    deviceType = platform.type
-  }
-  const appVersion = await platform.getVersion()
-  const deviceName = await platform.getDeviceName()
-
-  const res = await afetch(
-    `${getAPIOrigin()}/api/auth/request_login_ticket`,
-    {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        ...(await getChatboxHeaders()),
-      },
-      body: JSON.stringify({
-        device_type: deviceType,
-        app_version: appVersion,
-        device_name: deviceName,
-      }),
-    },
-    {
-      parseChatboxRemoteError: true,
-      retry: 3,
-    }
-  )
-  const json: Response = await res.json()
-  return json.data.ticket_id
+  throw new Error('Legacy device login is disabled. Use email-code login.')
 }
 
 export async function sendEmailLoginCode(params: { email: string; lang?: string; signal?: AbortSignal }) {

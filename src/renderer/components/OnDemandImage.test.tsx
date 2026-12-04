@@ -4,6 +4,17 @@ import { afterEach, expect, it } from 'vitest'
 import { OnDemandImage } from './OnDemandImage'
 
 afterEach(cleanup)
+it.each([
+  'https:tracking.example/pixel',
+  'https:/tracking.example/pixel',
+  '//tracking.example/pixel',
+  '\\\\tracking.example\\pixel',
+  'ht\ttps://tracking.example/pixel',
+])('requires a click for browser-normalized external source %s', (src) => {
+  const { container } = render(<OnDemandImage src={src} />)
+  expect(container.querySelector('img')).toBeNull()
+  expect(screen.getByRole('button', { name: 'Load external image' })).toBeTruthy()
+})
 it('does not expose a remote image source until the user requests it, including after the source changes', () => {
   const { container, rerender } = render(<OnDemandImage src="https://remote.example/image.png" alt="Remote" />)
   expect(container.querySelector('img')).toBeNull()

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, renderHook } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { JK_EVENTS, JK_PAGE_NAMES } from '@/analytics/jk-events'
+import { JK_EVENTS } from '@/analytics/jk-events'
 import { useGuideSession } from './useGuideSession'
 
 const fixture = vi.hoisted(() => ({
@@ -93,12 +93,7 @@ describe('guide import choice', () => {
     expect(fixture.onboarding.completed).toBe(true)
     expect(
       fixture.trackClick.mock.calls.filter(([event]) => event === JK_EVENTS.ONBOARDING_IMPORT_CHOICE_CLICK)
-    ).toEqual([
-      [
-        JK_EVENTS.ONBOARDING_IMPORT_CHOICE_CLICK,
-        { pageName: JK_PAGE_NAMES.HELP_PAGE, content: 'skip', contentType: 'novice' },
-      ],
-    ])
+    ).toEqual([])
   })
 
   it('keeps the free-plan flow before offering import', async () => {
@@ -140,12 +135,7 @@ describe('guide import choice', () => {
       expect(fixture.navigate).toHaveBeenCalledTimes(1)
       expect(
         fixture.trackClick.mock.calls.filter(([event]) => event === JK_EVENTS.ONBOARDING_IMPORT_CHOICE_CLICK)
-      ).toEqual([
-        [
-          JK_EVENTS.ONBOARDING_IMPORT_CHOICE_CLICK,
-          { pageName: JK_PAGE_NAMES.HELP_PAGE, content: 'import', contentType: type },
-        ],
-      ])
+      ).toEqual([])
       expect(toolNames(hook.result)).not.toContain('show_import_conversations')
       expect(toolNames(hook.result)).not.toContain('show_auto_new_chat_loading')
       expect(toolNames(hook.result)).toContain('show_suggested_questions')

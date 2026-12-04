@@ -96,7 +96,7 @@ export const parseLinkTool: ToolSet[string] = {
         })
       }
 
-      const freeParsed = await remote.parseUserLinkFree({ url: parseInput.url })
+      const freeParsed = await remote.parseUserLinkFree({ url: parseInput.url, signal: abortSignal })
       return buildParseLinkResult({
         url: parseInput.url,
         title: freeParsed.title,

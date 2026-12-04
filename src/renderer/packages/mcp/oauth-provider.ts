@@ -38,15 +38,9 @@ export class MCPOAuthProvider implements OAuthClientProvider {
     return REDIRECT_URL
   }
 
-  // Client ID Metadata Document (SEP-991): the SDK uses this URL as client_id when the
-  // authorization server advertises client_id_metadata_document_supported, and falls back
-  // to dynamic client registration otherwise. The hosted document must mirror clientMetadata.
-  readonly clientMetadataUrl = 'https://chatboxai.app/.well-known/oauth-client'
-
   get clientMetadata(): OAuthClientMetadata {
     return {
-      client_name: 'Chatbox',
-      client_uri: 'https://chatboxai.app',
+      client_name: 'KID-Chat',
       redirect_uris: [REDIRECT_URL],
       grant_types: ['authorization_code', 'refresh_token'],
       response_types: ['code'],
@@ -58,6 +52,17 @@ export class MCPOAuthProvider implements OAuthClientProvider {
     return settingsStore.getState().mcp.oauth?.[this.serverId]
   }
 
+  private get usesLegacyHostedClient(): boolean {
+    const clientId = this.stored?.clientInformation?.client_id
+    if (typeof clientId !== 'string') return false
+    try {
+      const url = new URL(clientId)
+      return url.hostname === 'chatboxai.app' && url.pathname === '/.well-known/oauth-client'
+    } catch {
+      return false
+    }
+  }
+
   private update(patch: Partial<MCPOAuthState>) {
     settingsStore.getState().setSettings((draft) => {
       draft.mcp.oauth ??= {}
@@ -66,14 +71,16 @@ export class MCPOAuthProvider implements OAuthClientProvider {
   }
 
   clientInformation() {
+    if (this.usesLegacyHostedClient) return undefined
     return this.stored?.clientInformation as StoredOAuthClientInformation | undefined
   }
 
   saveClientInformation(clientInformation: StoredOAuthClientInformation) {
-    this.update({ clientInformation })
+    this.update(this.usesLegacyHostedClient ? { clientInformation, tokens: undefined } : { clientInformation })
   }
 
   tokens() {
+    if (this.usesLegacyHostedClient) return undefined
     return this.stored?.tokens as StoredOAuthTokens | undefined
   }
 

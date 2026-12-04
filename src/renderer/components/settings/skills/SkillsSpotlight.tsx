@@ -269,7 +269,9 @@ const SkillsSpotlight: FC<{
       setTranslatedPopular(map)
     }
 
-    void doTranslate()
+    void doTranslate().catch(() => {
+      if (!cancelled) toastError('Online skill translation failed. Please try again.')
+    })
     return () => {
       cancelled = true
     }
@@ -314,7 +316,9 @@ const SkillsSpotlight: FC<{
       }
     }
 
-    void doTranslate()
+    void doTranslate().catch(() => {
+      if (!cancelled) toastError('Online skill translation failed. Please try again.')
+    })
     return () => {
       cancelled = true
     }
