@@ -17,13 +17,16 @@ export function SandboxSection() {
   const [policy, setPolicy] = useState<Awaited<ReturnType<NonNullable<typeof platform.sandboxManagedPolicy>>>>()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string>()
+  const [availability, setAvailability] = useState<{ available: boolean; reason?: string }>()
   useEffect(() => {
     let active = true
     const refresh = async () => {
       try {
         const value = await platform.sandboxManagedPolicy?.()
+        const health = await platform.sandboxCheckAvailability?.()
         if (active) {
           setPolicy(value)
+          setAvailability(health)
           setError(undefined)
         }
       } catch (error) {
@@ -37,7 +40,7 @@ export function SandboxSection() {
       active = false
       window.removeEventListener('focus', refresh)
     }
-  }, [t])
+  }, [t, preferences.backend])
   async function persist(next: SandboxPreferences) {
     const previous = settingsService.getSettings().sandbox
     setSettings({ sandbox: next })
@@ -130,6 +133,23 @@ export function SandboxSection() {
           }
         />
       )}
+      {availability && !availability.available && (
+        <SettingsListItem className="!block">
+          <Text c="chatbox-error" size="sm">
+            {t('Sandbox unavailable')}
+          </Text>
+          <Text size="xs" mt={4}>
+            {availability.reason}
+          </Text>
+        </SettingsListItem>
+      )}
+      <SettingsListItem className="!block">
+        <Text size="xs" c="chatbox-tertiary">
+          {t(
+            'Host execution requires both administrator policy flags: allowHostExecution and allowUnrestrictedHostExecution. Approved host commands run outside sandbox filesystem and network protections. Network requests and deletion always require Allow Once.'
+          )}
+        </Text>
+      </SettingsListItem>
       <SettingsListItem className="!block">
         <Group justify="space-between">
           <Text fw={500}>{t('Trusted Folders')}</Text>

@@ -9,9 +9,10 @@ import { getSandboxPreferences } from './preferences'
 const log = getLogger('sandbox:trusted-folders')
 
 export function validateTrustedFolder(folder: string): SandboxPreferences['trustedFolders'][number] {
-  if (!path.isAbsolute(folder)) throw new Error('Trusted folders must be absolute local directory paths')
+  if (!path.isAbsolute(folder)) throw new Error(`Trusted folders must be absolute local directory paths: ${folder}`)
   const capability = describeFileAccess(folder, 'read')
-  if (capability.resourceType !== 'directory') throw new Error('Choose an existing directory')
+  if (capability.resourceType !== 'directory')
+    throw new Error(`Choose an existing directory. The selected path is missing or is a file: ${capability.path}`)
   return { path: capability.path, canonicalPath: capability.canonicalPath, allowWrites: false }
 }
 

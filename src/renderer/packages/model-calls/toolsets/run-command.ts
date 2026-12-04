@@ -24,6 +24,7 @@ interface RunCommandContext {
   platform: string
   provider?: SandboxProvider
   ensureSandbox?: () => Promise<{ success: boolean; error?: string }>
+  sandboxUnavailableReason?: string
   workingDirectories: string[]
   approvalMode: CommandApprovalMode
   requestSmartApproval: (
@@ -69,6 +70,7 @@ function formatRunCommandOutput(output: unknown): string {
   const sandboxDenied = record?.sandboxDenied === true
   const escalationIgnoredReason = stringField(record, 'escalationIgnored')
   const sections = [`Exit code: ${exitCode ?? 'unknown'}`]
+  if (typeof record?.sandboxed === 'boolean') sections.push(`OS sandbox: ${record.sandboxed ? 'enabled' : 'not used'}`)
   if (cwd) sections.push(`Working directory: ${cwd}`)
   if (stdout) sections.push(`Stdout:\n${stdout}`)
   if (stderr) sections.push(`Stderr:\n${stderr}`)
@@ -145,7 +147,7 @@ export function buildRunCommandTool(context: RunCommandContext): { tool: ToolSet
   const executionCache = new Map<string, { signature: string; promise: Promise<RunCommandResult> }>()
 
   const executionGuidance = !sandboxAvailable
-    ? '- An OS sandbox is unavailable. Host execution requires a separate Allow Once decision and administrator policy permission.'
+    ? `- An OS sandbox is unavailable.${context.sandboxUnavailableReason ? ` Reason: ${JSON.stringify(context.sandboxUnavailableReason)}` : ''} Host execution requires a separate Allow Once decision and administrator policy permission (both allowHostExecution and allowUnrestrictedHostExecution). Do not describe host commands as sandbox tests.`
     : `- ${legacy ? 'Legacy Windows commands use application path checks without OS filesystem or network containment' : 'Commands run in the OS sandbox'}; authorized workspace operations do not require repeated Smart Approval.
 - Request full host access only after a confirmed sandbox launch failure, by repeating the exact command/workdir/shell with \`sandbox_permissions\` and \`justification\`. Ordinary failures and uncertain partial execution do not authorize retries.
 - Sandboxed scripts can modify or delete writable workspace files. Prefer structured file tools and use delete_files for explicitly requested deletions.`
@@ -153,7 +155,7 @@ export function buildRunCommandTool(context: RunCommandContext): { tool: ToolSet
   const description = `
 ## Command Execution
 Use \`run_command\` for project commands, shell commands, commands required by loaded skills, and Node.js scripts. The default shell is ${shell}${isWindows ? `; prefer PowerShell. ${legacy ? 'Bash/WSL is available in the administrator-enabled legacy backend; scripts still require Allow Once.' : 'Choose shell="bash" only when requested or needed; Windows Bash/WSL requires a separate manual Allow Once host approval and administrator permission.'} Windows paths with forward slashes are valid in PowerShell` : ''}.
-- TEMP/TMP refer to isolated session storage, not the host temporary folder. For files from an older chat or the host temp folder, use their explicit absolute path with structured file tools so scoped access can be reviewed. Do not assume changing workdir changes TEMP.
+${sandboxAvailable ? '- TEMP/TMP refer to isolated session storage, not the host temporary folder. For files from an older chat or the host temp folder, use their explicit absolute path with structured file tools so scoped access can be reviewed. Do not assume changing workdir changes TEMP.' : '- Host commands use host TEMP/TMP. There is no isolated session TEMP available for these commands.'}
 - Commands start in the selected workdir; do not prepend ${isWindows ? 'cd or Set-Location' : 'cd'}.
 ${executionGuidance}
 - Do not append \`| head\` or \`| tail\` merely to limit output; output is already bounded.
@@ -247,7 +249,7 @@ ${executionGuidance}
         const alreadyApproved = approvalContext.approved === true
 
         let sandboxReady = false
-        let sandboxError = 'No enforceable command sandbox is available'
+        let sandboxError = context.sandboxUnavailableReason ?? 'No enforceable command sandbox is available'
         let sandboxWorkingDirectory: string | undefined
         if (sandboxRunCommand && ensureSandbox) {
           try {

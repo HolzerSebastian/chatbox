@@ -16,6 +16,11 @@ interface DeletionInput {
   user_request: string
 }
 
+// Preserve the user's words while tolerating line wrapping and platform newlines.
+function normalizeQuotation(value: string): string {
+  return value.replace(/\s+/g, ' ').trim()
+}
+
 export function buildDeleteFilesTool(context: DeletionContext): ToolSet[string] | undefined {
   const prepare = platform.fsPrepareDeletion?.bind(platform)
   const remove = platform.fsDelete?.bind(platform)
@@ -51,12 +56,12 @@ export function buildDeleteFilesTool(context: DeletionContext): ToolSet[string] 
         !input ||
         typeof input.user_request !== 'string' ||
         input.user_request.trim().length < 3 ||
-        !context.userRequest?.includes(input.user_request)
+        !normalizeQuotation(context.userRequest ?? '').includes(normalizeQuotation(input.user_request))
       ) {
         return {
           success: false,
           error:
-            'Deletion requires an explicit request quoted from the latest user message. Ask the user to specify what should be deleted.',
+            'Deletion requires an explicit request quoted exactly from the latest user message. If that message already explicitly requests these deletions, retry with its original words in user_request; do not paraphrase. Otherwise ask the user to specify what should be deleted.',
         }
       }
       const request = { paths: input.paths, sessionId, toolCallId: options.toolCallId }

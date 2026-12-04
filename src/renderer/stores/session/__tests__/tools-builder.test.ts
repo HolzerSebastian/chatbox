@@ -1767,6 +1767,24 @@ describe('buildToolsForSession script tool and sandbox guidance', () => {
     expect(result.tools.view_image.description).not.toContain('Relative paths resolve')
   })
 
+  test('passes the actual unavailable reason into command instructions', async () => {
+    const reason = 'Windows build 26100.8246 requires a supported Windows update'
+    await buildAgentTools({
+      agentToolContractVersion: 2,
+      commandExecution: { sessionId: 'session-1', sandboxUnavailableReason: reason },
+    })
+    expect(buildRunCommandToolMock).toHaveBeenCalledWith(expect.objectContaining({ sandboxUnavailableReason: reason }))
+  })
+
+  test('uses original user consent rather than rewritten prompt text for deletion', async () => {
+    const userRequest = 'I explicitly request deletion of sandbox_test_004-delete-a.txt.'
+    await buildAgentTools({
+      userRequest,
+      messages: [{ id: 'rewritten', role: 'user', contentParts: [{ type: 'text', text: 'Continue the test.' }] }],
+    })
+    expect(buildFilesystemTools).toHaveBeenCalledWith(expect.objectContaining({ userRequest }))
+  })
+
   test.each([
     { platform: 'darwin', windows: false, bashHome: true },
     { platform: 'win32', windows: true, bashHome: true },

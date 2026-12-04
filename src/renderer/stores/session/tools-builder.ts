@@ -85,6 +85,8 @@ export interface BuildToolsOptions {
   messages: Message[]
   /** Known file messages before model-context trimming. */
   fileMessages?: Message[]
+  /** Latest actual user text before prompt rewriting/trimming, for deletion consent. */
+  userRequest?: string
   fileResourceKeys?: readonly string[]
   agentMode: 'on' | 'off'
   sessionSettings?: SessionSettings
@@ -96,6 +98,7 @@ export interface BuildToolsOptions {
   commandExecution?: {
     sessionId: string
     provider?: SandboxProvider
+    sandboxUnavailableReason?: string
   }
   agentToolContractVersion?: 1 | 2
   onAgentModeActivated?: () => void
@@ -525,6 +528,7 @@ When you create a Git commit that includes code changes, append this exact trail
       platform: commandPlatform,
       provider: commandExecution.provider,
       ensureSandbox: codeExecToolSet?.ensureSandbox,
+      sandboxUnavailableReason: commandExecution.sandboxUnavailableReason,
       workingDirectories: userWorkingDirectories ?? [],
       approvalMode: commandApprovalMode,
       requestSmartApproval: (toolCallId, command, signal, workdir) => {
@@ -613,10 +617,12 @@ When you create a Git commit that includes code changes, append this exact trail
   if (includeAgentTools) {
     const filesystemToolSet = buildFilesystemTools({
       sessionId: options.sessionId ?? commandExecution?.sessionId ?? codeExecution?.sessionId,
-      userRequest: options.messages
-        .filter((message) => message.role === 'user')
-        .map((message) => getMessageText(message, true, false))
-        .at(-1),
+      userRequest:
+        options.userRequest ??
+        options.messages
+          .filter((message) => message.role === 'user')
+          .map((message) => getMessageText(message, true, false))
+          .at(-1),
       provider: codeExecution?.provider,
       userWorkingDirectories: options.sessionSettings?.workingDirectories?.filter((dir) => dir.trim().length > 0),
       fullAccess: commandApprovalMode === 'full_access',

@@ -42,6 +42,19 @@ beforeEach(() => {
 })
 
 describe('delete_files tool', () => {
+  it('accepts an original multi-step deletion quotation despite Windows line wrapping', async () => {
+    const value = buildDeleteFilesTool({
+      sessionId: 'chat-a',
+      userRequest:
+        'Create a.txt and b.txt.\r\nI explicitly request deletion of these two disposable files, together,\r\nwith delete_files. Wait for its dedicated approval.',
+    })!
+    const paused = await pause(value, {
+      paths: input.paths,
+      user_request: 'I explicitly request deletion of these two disposable files, together, with delete_files.',
+    })
+    expect(paused.pauseReason).toMatchObject({ approvalPolicy: 'once' })
+    expect(mocks.remove).not.toHaveBeenCalled()
+  })
   it('requires a fresh approval for each call and persists the exact multi-target preview', async () => {
     const value = tool()
     const first = await pause(value)

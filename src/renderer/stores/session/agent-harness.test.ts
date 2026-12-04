@@ -266,6 +266,39 @@ describe('refreshSessionAttachmentStatuses', () => {
 })
 
 describe('prepareAgentGenerationHarness', () => {
+  test('preserves unavailable MXC diagnostics and original multi-step user consent', async () => {
+    const reason = 'Windows build 26100.8246 requires a supported Windows update'
+    sandboxProviderMock.checkAvailability.mockResolvedValue({ available: false, reason })
+    const userRequest = 'Run the test.\r\nI explicitly request deletion of a.txt and b.txt with delete_files.'
+    const buildTools = vi.spyOn(toolsBuilder, 'buildToolsForSession')
+    try {
+      const prepared = await prepareAgentGenerationHarness({
+        session: createSession(),
+        settings: {} as SessionSettings,
+        globalSettings: {} as Settings,
+        configs: { uuid: 'config-1' } as Config,
+        messages: [{ id: 'request', role: 'user', contentParts: [{ type: 'text', text: userRequest }] }],
+        targetMsgIx: 1,
+        model: createMockModel(),
+        dependencies: createModelDependencies(),
+        webBrowsing: false,
+        agentModeValue: 'on',
+        agentModeLocked: true,
+        agentModeSupported: true,
+        signal: new AbortController().signal,
+        sandboxProviderFactory: () => sandboxProviderMock as unknown as SandboxProvider,
+        isPro: () => true,
+      })
+      expect(prepared.debug.canExecuteCode).toBe(false)
+      expect(buildTools.mock.calls.at(-1)?.[1]).toMatchObject({
+        userRequest,
+        commandExecution: { sandboxUnavailableReason: reason },
+      })
+      expect(sandboxProviderMock.exec).not.toHaveBeenCalled()
+    } finally {
+      buildTools.mockRestore()
+    }
+  })
   test('builds compacted prompts while retaining sandbox seeds from the original path', async () => {
     const buildTools = vi.spyOn(toolsBuilder, 'buildToolsForSession')
     const seed = { id: 'old-file', name: 'history.csv', storageKey: 'parsed-history', rawStorageKey: 'raw-history' }

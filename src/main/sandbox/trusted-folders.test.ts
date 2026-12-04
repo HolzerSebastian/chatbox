@@ -92,10 +92,12 @@ describe('main-owned trusted folders and backend selection', () => {
   test('protected, nonexistent, relative and credential paths never gain trust', () => {
     expect(() => validateTrustedFolder('relative/path')).toThrow('absolute')
     expect(() => validateTrustedFolder(path.parse(root).root)).toThrow('protected')
+    expect(() => validateTrustedFolder(path.parse(root).root)).toThrow('root is too broad')
     expect(() => validateTrustedFolder(path.join(root, 'missing'))).toThrow('directory')
     const credential = path.join(root, '.ssh')
     mkdirSync(credential)
     expect(() => validateTrustedFolder(credential)).toThrow('credentials')
+    expect(() => validateTrustedFolder(credential)).toThrow(credential)
     preferences.trustedFolders = [validateTrustedFolder(root)]
     expect(() => trustedFileAccess(path.join(root, '.env'), 'read')).toThrow('credentials')
     expect(() => trustedFileAccess(path.join(root, '.git', 'config'), 'write')).toThrow('Git startup')

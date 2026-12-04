@@ -82,6 +82,21 @@ beforeEach(() => {
 })
 
 describe('run_command', () => {
+  test('explains the unavailable backend reason without claiming sandbox execution', async () => {
+    const reason = 'Windows build 26100.8246 requires a supported Windows update'
+    const { tool, description } = buildRunCommandTool({
+      sessionId: 'session-1',
+      platform: 'win32',
+      sandboxUnavailableReason: reason,
+      workingDirectories: [],
+      approvalMode: 'smart',
+      requestSmartApproval: vi.fn(),
+    })
+    expect(description).toContain(reason)
+    const formatted = await toModelOutput(tool, { exitCode: 0, stdout: 'ok', sandboxed: false })
+    expect(JSON.stringify(formatted)).toContain('OS sandbox: not used')
+    expect(userExecMock).not.toHaveBeenCalled()
+  })
   test.each([
     { accepted: ['/workspace/accepted'], expected: '/workspace/accepted' },
     { accepted: [], expected: '/sandbox/session-1' },

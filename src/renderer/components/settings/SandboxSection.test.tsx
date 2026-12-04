@@ -6,6 +6,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vi
 
 const mocks = vi.hoisted(() => ({
   policy: vi.fn(),
+  availability: vi.fn(),
   validate: vi.fn(),
   choose: vi.fn(),
   flush: vi.fn(),
@@ -22,6 +23,7 @@ vi.mock('@/settings-runtime', () => ({ settingsService: { getSettings: () => sta
 vi.mock('@/platform', () => ({
   default: {
     sandboxManagedPolicy: mocks.policy,
+    sandboxCheckAvailability: mocks.availability,
     sandboxValidateTrustedFolder: mocks.validate,
     openDirectoryDialog: mocks.choose,
   },
@@ -62,6 +64,7 @@ beforeEach(() => {
   state.setSettings.mockImplementation((update) => Object.assign(state, update))
   mocks.flush.mockResolvedValue(undefined)
   mocks.policy.mockResolvedValue({ backend: 'mxc', policy: { allowSandboxSwitching: false } })
+  mocks.availability.mockResolvedValue({ available: true })
   mocks.choose.mockResolvedValue({ canceled: false, path: 'C:/Trusted' })
   mocks.validate.mockResolvedValue({ path: 'C:/Trusted', canonicalPath: 'C:/Trusted', allowWrites: false })
 })
@@ -74,6 +77,15 @@ function show() {
   )
 }
 describe('sandbox settings', () => {
+  test('shows the actual unavailable backend reason alongside the configured selector', async () => {
+    mocks.availability.mockResolvedValue({
+      available: false,
+      reason: 'Windows build 26100.8246 requires a supported update',
+    })
+    show()
+    expect(await screen.findByText('Sandbox unavailable')).toBeTruthy()
+    expect(screen.getByText('Windows build 26100.8246 requires a supported update')).toBeTruthy()
+  })
   test('administrator-enabled selection persists the chosen legacy backend', async () => {
     mocks.policy.mockResolvedValue({ backend: 'mxc', policy: { allowSandboxSwitching: true } })
     show()

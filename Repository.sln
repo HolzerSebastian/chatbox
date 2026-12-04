@@ -1,0 +1,42 @@
+﻿
+Microsoft Visual Studio Solution File, Format Version 12.00
+# Visual Studio Version 17
+VisualStudioVersion = 17.5.002.0
+MinimumVisualStudioVersion = 10.0.40219.1
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "native", "native", "{249352F5-0D20-40D4-8DB8-A5C20E7D5188}"
+EndProject
+Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "KidChat.MxcRunner", "native\mxc-runner\KidChat.MxcRunner.csproj", "{FEEF5A4F-624A-4056-BC05-C7775C476A87}"
+EndProject
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "test", "test", "{7878D5AA-3B90-4BCC-AA30-C3312CFF4629}"
+EndProject
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "native", "native", "{4622CF2F-CACB-4337-B09E-EB4CA706B30E}"
+EndProject
+Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "KidChat.ManagedPolicyValidation.Tests", "test\native\mxc-policy\KidChat.ManagedPolicyValidation.Tests.csproj", "{78712990-2A58-42F2-9EBC-D261C5F6F26F}"
+EndProject
+Global
+	GlobalSection(SolutionConfigurationPlatforms) = preSolution
+		Debug|Any CPU = Debug|Any CPU
+		Release|Any CPU = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{FEEF5A4F-624A-4056-BC05-C7775C476A87}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{FEEF5A4F-624A-4056-BC05-C7775C476A87}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{FEEF5A4F-624A-4056-BC05-C7775C476A87}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{FEEF5A4F-624A-4056-BC05-C7775C476A87}.Release|Any CPU.Build.0 = Release|Any CPU
+		{78712990-2A58-42F2-9EBC-D261C5F6F26F}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{78712990-2A58-42F2-9EBC-D261C5F6F26F}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{78712990-2A58-42F2-9EBC-D261C5F6F26F}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{78712990-2A58-42F2-9EBC-D261C5F6F26F}.Release|Any CPU.Build.0 = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(SolutionProperties) = preSolution
+		HideSolutionNode = FALSE
+	EndGlobalSection
+	GlobalSection(NestedProjects) = preSolution
+		{FEEF5A4F-624A-4056-BC05-C7775C476A87} = {249352F5-0D20-40D4-8DB8-A5C20E7D5188}
+		{4622CF2F-CACB-4337-B09E-EB4CA706B30E} = {7878D5AA-3B90-4BCC-AA30-C3312CFF4629}
+		{78712990-2A58-42F2-9EBC-D261C5F6F26F} = {4622CF2F-CACB-4337-B09E-EB4CA706B30E}
+	EndGlobalSection
+	GlobalSection(ExtensibilityGlobals) = postSolution
+		SolutionGuid = {B31FF8A3-8B68-49A1-AD65-B3F6A89A47B1}
+	EndGlobalSection
+EndGlobal

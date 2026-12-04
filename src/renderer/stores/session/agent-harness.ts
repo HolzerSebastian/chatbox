@@ -25,7 +25,7 @@ import type {
 } from '@shared/types'
 import type { ModelDependencies } from '@shared/types/adapters'
 import { combineMemoryStateTokens } from '@shared/types/agent-persona'
-import { sequenceMessages } from '@shared/utils/message'
+import { getMessageText, sequenceMessages } from '@shared/utils/message'
 import {
   resolveReasoningReplayPolicy,
   shouldDisableClaudeThinkingForUnsignedResume,
@@ -256,7 +256,7 @@ export async function prepareAgentGenerationHarness(
     copilotId: session.copilotId,
   })
 
-  const { sandboxProvider, canExecuteCode } = await resolveContextSandbox({
+  const { sandboxProvider, canExecuteCode, sandboxUnavailableReason } = await resolveContextSandbox({
     enabled: effectiveAgentMode !== 'off',
     model,
     settings,
@@ -330,6 +330,8 @@ export async function prepareAgentGenerationHarness(
         }
       : undefined
 
+  const latestUserMessage = messagesForPrompt.filter((message) => message.role === 'user').at(-1)
+
   const {
     tools,
     instructions: toolInstructions,
@@ -340,13 +342,14 @@ export async function prepareAgentGenerationHarness(
     knowledgeBase,
     messages: promptMsgs,
     fileMessages: messagesForPrompt,
+    userRequest: latestUserMessage ? getMessageText(latestUserMessage, false, false) : '',
     fileResourceKeys: options.fileResourceKeys,
     agentMode: effectiveAgentMode,
     sessionSettings: settings,
     codeExecution: codeExecutionOption,
     commandExecution:
       effectiveAgentMode === 'on' && sandboxProvider
-        ? { sessionId: session.id, provider: canExecuteCode ? sandboxProvider : undefined }
+        ? { sessionId: session.id, provider: canExecuteCode ? sandboxProvider : undefined, sandboxUnavailableReason }
         : undefined,
     agentToolContractVersion: promptContextSnapshot?.agentToolContractVersion ?? 1,
     onAgentModeActivated: () => {

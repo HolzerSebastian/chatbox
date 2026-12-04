@@ -115,7 +115,12 @@ try
     if (args is ["--probe"])
     {
         var backend = MxcPlatform.GetAvailableBackends().FirstOrDefault(b => b.Backend == ContainmentBackend.ProcessContainer);
-        await Emit(new { available = backend is not null, reason = backend is null ? "Windows MXC ProcessContainer is unavailable; install a supported Windows update" : null });
+        var version = Environment.OSVersion.Version;
+        using var versionKey = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion");
+        var revision = versionKey?.GetValue("UBR") as int? ?? version.Revision;
+        await Emit(new { available = backend is not null, reason = backend is null
+            ? $"Windows MXC ProcessContainer is unavailable on Windows build {version.Build}.{revision}. Supported minimum builds: 24H2 26100.9278, 25H2 26200.9278, 26H2 26300.9550, 26H1 28000.2804. Install a supported Windows update; selecting MXC or enabling host execution does not enable OS support."
+            : null });
         return 0;
     }
     if (args.Length != 0) throw new ArgumentException("Unknown helper operation");

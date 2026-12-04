@@ -9,7 +9,7 @@ import {
 } from '../../shared/work-mode-policy'
 import { readUnixManagedWorkPolicy } from '../work-mode-policy'
 import { isLocalWindowsPath, readWindowsManagedWorkPolicy } from './mxc'
-import { isUnsafeResolvedPath } from './path-safety'
+import { unsafeResolvedPathReason } from './path-safety'
 import { effectiveSandboxBackend } from './preferences'
 import { trustedFileAccess } from './trusted-folders'
 
@@ -42,11 +42,15 @@ export function describeFileAccess(
     throw new Error('Automatic host startup files cannot be modified through scoped agent permissions')
   if (process.platform === 'win32' && !isLocalWindowsPath(canonicalPath))
     throw new Error('Network filesystem aliases are not authorized')
-  if (!authorizedWorkspace && (isUnsafeResolvedPath(resolved) || isUnsafeResolvedPath(canonicalPath)))
-    throw new Error('This protected or broad resource cannot be granted through an agent approval')
+  if (!authorizedWorkspace) {
+    const reason = unsafeResolvedPathReason(resolved) ?? unsafeResolvedPathReason(canonicalPath)
+    if (reason) throw new Error(`This protected or broad resource cannot be granted: ${resolved}. ${reason}`)
+  }
   const sensitive = /(?:^|[\\/])(?:\.ssh|\.aws|\.gnupg|\.kube|\.docker|\.npmrc|\.netrc|\.env(?:\.[^\\/]*)?)(?:[\\/]|$)/i
   if (sensitive.test(resolved) || sensitive.test(canonicalPath))
-    throw new Error('Access to credentials or protected files is denied')
+    throw new Error(
+      `Access to credentials or protected files is denied: ${resolved}. Choose a folder without credential or protected configuration components.`
+    )
   if (access === 'write' && /(?:^|[\\/])\.git[\\/](?:config|hooks)(?:[\\/]|$)/i.test(canonicalPath))
     throw new Error('Git startup configuration and hooks cannot be modified through scoped permissions')
   if (existsSync(canonicalPath) && statSync(canonicalPath).isFile() && statSync(canonicalPath).nlink > 1)

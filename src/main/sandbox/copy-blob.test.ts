@@ -49,6 +49,7 @@ vi.mock('./mxc', () => ({
         },
       },
       process: {
+        env: {},
         stdout: {
           write: (value: string) => {
             stdout += value
