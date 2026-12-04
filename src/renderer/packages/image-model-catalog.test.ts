@@ -77,11 +77,18 @@ describe('image model catalog', () => {
     expect(getModelManifestMock).not.toHaveBeenCalled()
   })
 
-  it('loads the Chatbox manifest, applies exclusions, and preserves server order', async () => {
+  it('lists saved Chatbox models locally even when a license is present', async () => {
     const settings = createSettings()
     settings.licenseKey = 'license'
     settings.providers = {
-      [ModelProviderEnum.ChatboxAI]: { excludedModels: ['disabled-image'] },
+      [ModelProviderEnum.ChatboxAI]: {
+        excludedModels: ['disabled-image'],
+        models: [
+          { modelId: 'other-image', nickname: 'Other Image', type: 'image' },
+          { modelId: 'gpt-image-1.5', nickname: 'GPT Image 1.5', type: 'image' },
+          { modelId: 'disabled-image', nickname: 'Disabled Image', type: 'image' },
+        ],
+      },
     }
     getModelManifestMock.mockResolvedValue(
       manifest([
@@ -95,11 +102,7 @@ describe('image model catalog', () => {
       { provider: ModelProviderEnum.ChatboxAI, modelId: 'other-image', nickname: 'Other Image' },
       { provider: ModelProviderEnum.ChatboxAI, modelId: 'gpt-image-1.5', nickname: 'GPT Image 1.5' },
     ])
-    expect(getModelManifestMock).toHaveBeenCalledWith({
-      aiProvider: ModelProviderEnum.ChatboxAI,
-      language: settings.language,
-      licenseKey: 'license',
-    })
+    expect(getModelManifestMock).not.toHaveBeenCalled()
   })
 
   it('merges bundled and manual image models without contacting Chatbox', async () => {
@@ -148,7 +151,7 @@ describe('image model catalog', () => {
     expect(getModelManifestMock).not.toHaveBeenCalled()
   })
 
-  it('includes OpenRouter remote and manual image models when the provider is configured', async () => {
+  it('lists saved OpenRouter models without fetching remote catalogs', async () => {
     const settings = createSettings()
     settings.providers = {
       [ModelProviderEnum.OpenRouter]: {
@@ -168,18 +171,9 @@ describe('image model catalog', () => {
     ])
 
     await expect(getAvailableImageModels(settings)).resolves.toEqual([
-      {
-        provider: ModelProviderEnum.OpenRouter,
-        modelId: 'openai/gpt-image-1',
-        nickname: 'GPT Image 1',
-        capabilities: {
-          aspectRatio: { values: ['1:1'] },
-          inputReferences: { min: 0, max: 4 },
-        },
-      },
       { provider: ModelProviderEnum.OpenRouter, modelId: 'google/gemini-3-pro-image', nickname: 'Gemini Image' },
     ])
-    expect(fetchOpenRouterImageModelsMock).toHaveBeenCalledWith('openrouter-key', { request: {} })
+    expect(fetchOpenRouterImageModelsMock).not.toHaveBeenCalled()
     expect(getModelManifestMock).not.toHaveBeenCalled()
   })
 

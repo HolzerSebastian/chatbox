@@ -103,7 +103,13 @@ describe('getChatboxQaRuntime', () => {
     expect(getChatboxQaPaths({ CHATBOX_QA: '1', CHATBOX_QA_TASK_ID: 'task-01' })).toEqual({
       logsDir: path.join(tmpdir(), 'KID-Chat-Desktop-QA', 'task-01', 'logs'),
       mainLogFile: path.join(tmpdir(), 'KID-Chat-Desktop-QA', 'task-01', 'logs', 'main.log'),
-      sandboxArtifactsRoot: path.join(tmpdir(), 'KID-Chat-Desktop-QA', 'task-01', 'KID-Chat-Desktop-sandbox', 'artifacts'),
+      sandboxArtifactsRoot: path.join(
+        tmpdir(),
+        'KID-Chat-Desktop-QA',
+        'task-01',
+        'KID-Chat-Desktop-sandbox',
+        'artifacts'
+      ),
       sandboxTmpRoot: path.join(tmpdir(), 'KID-Chat-Desktop-QA', 'task-01', 'KID-Chat-Desktop-sandbox', 'tmp'),
       taskRoot: path.join(tmpdir(), 'KID-Chat-Desktop-QA', 'task-01'),
       tempDir: path.join(tmpdir(), 'KID-Chat-Desktop-QA', 'task-01', 'tmp'),
@@ -146,7 +152,7 @@ describe('getMainRuntimePolicy', () => {
       registerGlobalShortcuts: true,
       registerProtocolClient: true,
       requestSingleInstanceLock: true,
-      startAppUpdater: true,
+      startAppUpdater: false,
     })
   })
 

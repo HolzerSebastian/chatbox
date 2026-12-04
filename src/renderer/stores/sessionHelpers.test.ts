@@ -12,6 +12,8 @@ const {
   mockParseFileWithMineru,
   mockGetSessionRagConfig,
   mockUploadAndCreateUserFile,
+  mockParseUrl,
+  mockParseUserLinkPro,
   mockSetBlob,
   mockGetBlob,
   mockDelBlob,
@@ -54,6 +56,8 @@ const {
       },
     })),
     mockUploadAndCreateUserFile: vi.fn(),
+    mockParseUrl: vi.fn(),
+    mockParseUserLinkPro: vi.fn(),
     mockSetBlob: vi.fn(async (key: string, value: string) => {
       blobs.set(key, value)
     }),
@@ -97,7 +101,10 @@ vi.mock('@/storage', () => ({
 vi.mock('@/packages/remote', () => ({
   getSessionRagConfig: mockGetSessionRagConfig,
   uploadAndCreateUserFile: mockUploadAndCreateUserFile,
+  parseUserLinkPro: mockParseUserLinkPro,
 }))
+
+vi.mock('@/packages/local-parser', () => ({ parseUrl: mockParseUrl }))
 
 vi.mock('./settingActions', () => ({
   getLicenseKey: () => licenseState.key,
@@ -200,6 +207,34 @@ function createFile(name: string, content = 'binary-content'): File {
   })
   return file
 }
+
+describe('URL attachment privacy', () => {
+  beforeEach(() => {
+    blobStore.clear()
+    mockParseUrl.mockReset()
+    mockParseUserLinkPro.mockReset()
+  })
+
+  it.each(['licensed-key', undefined])('fetches only the attached page with license %s', async (key) => {
+    licenseState.key = key
+    blobStore.set('direct-page', 'Page content')
+    mockParseUrl.mockResolvedValue({ key: 'direct-page', title: 'Page title' })
+    const { preprocessLink } = await import('./sessionHelpers')
+    const result = await preprocessLink('https://private.example/document', { provider: 'openai', modelId: 'model' })
+    expect(result.content).toBe('Page content')
+    expect(mockParseUrl).toHaveBeenCalledWith('https://private.example/document')
+    expect(mockParseUserLinkPro).not.toHaveBeenCalled()
+  })
+
+  it('surfaces a direct page failure without forwarding the URL to Chatbox', async () => {
+    licenseState.key = 'licensed-key'
+    mockParseUrl.mockRejectedValue(new Error('CORS blocked'))
+    const { preprocessLink } = await import('./sessionHelpers')
+    const result = await preprocessLink('https://private.example/document', { provider: 'openai', modelId: 'model' })
+    expect(result.error).toBe('CORS blocked')
+    expect(mockParseUserLinkPro).not.toHaveBeenCalled()
+  })
+})
 
 describe('preprocessFile local parser fallback', () => {
   beforeEach(() => {

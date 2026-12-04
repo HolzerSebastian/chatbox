@@ -12,6 +12,7 @@ import { useTranslation } from 'react-i18next'
 import { openLinkWithAuth } from '@/packages/openLinkWithAuth'
 import { buildChatboxUrl, type UserLicense } from '@/packages/remote'
 import { useSettingsStore } from '@/stores/settingsStore'
+import { useAuthInfoStore } from '@/stores/authInfoStore'
 import { useClaimPolling } from '../-hooks/useClaimPolling'
 
 interface ClaimWaitingCardProps {
@@ -29,10 +30,11 @@ export function ClaimWaitingCard({ onClaimDetected }: ClaimWaitingCardProps) {
   const navigate = useNavigate()
   const language = useSettingsStore((s) => s.language) || 'en'
   const hasLicense = useSettingsStore((s) => Boolean(s.licenseKey))
+  const isLoggedIn = useAuthInfoStore((s) => Boolean(s.accessToken && s.refreshToken))
   const [timedOut, setTimedOut] = useState(false)
 
   useClaimPolling({
-    enabled: !hasLicense && !timedOut,
+    enabled: isLoggedIn && !hasLicense && !timedOut,
     onClaimed: onClaimDetected,
     onTimeout: () => setTimedOut(true),
   })

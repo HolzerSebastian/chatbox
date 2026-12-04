@@ -4,6 +4,7 @@
 
 import { getAPIOrigin } from '@/packages/remote'
 import { apiRequest } from '@/utils/request'
+import { authInfoStore } from '@/stores/authInfoStore'
 import { USE_LOCAL_API } from '@/variables'
 
 const GUIDE_API_PATH = '/v1/guide/chat'
@@ -38,6 +39,10 @@ export async function sendGuideMessage(
     signal?: AbortSignal
   }
 ): Promise<Response> {
+  const { accessToken, refreshToken } = authInfoStore.getState()
+  if (!accessToken || !refreshToken) {
+    throw new Error('Log in to Chatbox AI before using online guide chat.')
+  }
   const body: GuideRequest = {
     messages,
     onboarding_step: options?.onboardingStep,

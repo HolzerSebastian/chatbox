@@ -222,7 +222,7 @@ function writeSnapshotSkill(
  * 确保打包种子已落地到快照目录。
  * - 快照缺失该 skill：写入种子。
  * - 快照仍是种子来源（origin='seed'）但客户端升级带来了更新的种子（hash 变化）：用新种子覆盖。
- * - 快照已被远端覆盖（origin='remote'）：不动，远端版本（基于后端权威）优先。
+ * - Replace legacy remote built-in snapshots with the bundled policy; user-installed skills live separately.
  * 幂等，可重复调用。
  */
 export function ensureBuiltinSeeded(): void {
@@ -234,7 +234,7 @@ export function ensureBuiltinSeeded(): void {
       const seedHash = hashSkillContent(seed.body)
       const entry = manifest.skills[name]
       const skillMdPath = path.join(getBuiltinSkillsDir(), getSnapshotDirectoryName(name), 'SKILL.md')
-      const needsWrite = !entry || !fs.existsSync(skillMdPath) || (entry.origin === 'seed' && entry.hash !== seedHash)
+      const needsWrite = !entry || !fs.existsSync(skillMdPath) || entry.origin !== 'seed' || entry.hash !== seedHash
       if (needsWrite) {
         writeSnapshotSkill(name, seed.metadata, seed.body)
         manifest.skills[name] = { version: seed.version, hash: seedHash, updatedAt: Date.now(), origin: 'seed' }

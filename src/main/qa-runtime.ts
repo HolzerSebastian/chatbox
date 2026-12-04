@@ -164,6 +164,6 @@ export function getMainRuntimePolicy(env: ChatboxQaEnvironment, options: MainRun
     registerGlobalShortcuts: !qaRuntime.enabled,
     registerProtocolClient: !qaRuntime.enabled,
     requestSingleInstanceLock: options.isPackaged && !qaRuntime.enabled,
-    startAppUpdater: !options.isHarmonyBuild && !qaRuntime.enabled,
+    startAppUpdater: false,
   }
 }
