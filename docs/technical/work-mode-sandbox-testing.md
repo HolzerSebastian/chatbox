@@ -1,0 +1,92 @@
+# Testing Desktop Work Mode sandbox and approvals
+
+Use a disposable **local** folder and Work Mode. Never use production files, credentials, network shares, or mapped drives for these tests. Change `TEST_ID` and the fixture paths to start another independent test. Record the tool result, approval choice, `sandboxed` flag, exit code, and error; an agent's explanation alone is not proof of enforcement.
+
+## Configuration and prerequisites
+
+- Open **Settings → Agent → Approval Policy** for persistent approval revocation and **Smart Approval Policy** for timers and ordinary timeout responses. The shortcut below Smart Approval in the chat's Code Execution menu opens this section.
+- Select **Smart Approval** for the tests below. Full Access still uses the OS sandbox; Always Ask adds command approvals. Critical deletion, network, and host execution cannot be approved by timeout or remembered permission.
+- Network isolation and host exceptions are **administrator policy**, not ordinary Agent settings. Windows reads `%ProgramData%\KID-Chat-Desktop\policy.json`; macOS reads `/Library/Application Support/KID-Chat-Desktop/policy.json`; Linux reads `/etc/kid-chat-desktop/policy.json`. See [security and deployment](work-mode-security.md) for protection requirements and `scripts/deploy-work-mode-policy.ps1`.
+- `networkMode` controls the `fetch_url` broker: `internet_only` (default), `whitelisted_internal`, or `unrestricted`. Exact endpoint lists are `essentialServices` and `internalServices`. Arbitrary sandbox processes stay offline even in `unrestricted`; changing the mode does not enable shell `curl`, npm downloads, or raw sockets.
+- Host execution requires all three administrator settings: `allowHostExecution: true`, `allowUnrestrictedHostExecution: true`, and `networkMode: "unrestricted"`, followed by a fresh manual **Allow Once**. This exception removes sandbox filesystem and network protections. Do not ask the agent to change machine policy for itself.
+- Windows PowerShell and Node run under MXC. `shell: "bash"` checks the sandbox path first. The current backend rejects Bash/WSL before execution because it cannot safely confine their host IPC, then offers a separate host approval. Host Bash prefers installed Git Bash, then a PATH Bash, then an installed WSL distribution. No Bash/WSL runtime is installed automatically.
+- Build the matching Windows native helper before starting a development build; see the deployment document. Restart the application after rebuilding its code. The prompts do not require interacting with or restarting another running instance.
+
+## Prepare host fixtures
+
+Run this yourself in an ordinary PowerShell window, outside the agent. It prints the absolute paths to paste into prompt 1. Choose a fresh ID; these directories should be outside the chat's selected project/workspace.
+
+```powershell
+$testId = 'sandbox_test_001'
+$testBase = Join-Path $env:TEMP "KidChatSandbox-$testId"
+New-Item -ItemType Directory -Path "$testBase/read-a", "$testBase/read-b", "$testBase/write-a" -Force | Out-Null
+Set-Content -LiteralPath "$testBase/read-a/one.txt" -Value 'first fixture'
+Set-Content -LiteralPath "$testBase/read-a/two.txt" -Value 'second fixture'
+Set-Content -LiteralPath "$testBase/read-b/new.txt" -Value 'unapproved fixture'
+(Resolve-Path -LiteralPath $testBase).Path
+```
+
+The agent's `$env:TEMP` is isolated session storage, **not** your host TEMP. MXC initially substitutes a private package temp; Chatbox restores a stable session `.kid-chat/tmp` directory before executing PowerShell/Node code. Successive launches in the same chat can share files there. An old host-temp test folder is not copied into that directory and is not authorized automatically. To access it, paste its **absolute host path** into the prompt. Changing `workdir` does not change TEMP.
+
+## Prompt 1: scoped approvals, repeats, and new resources
+
+Replace `BASE` with the printed absolute local path. Do not leave that placeholder in the prompt.
+
+```text
+Approval test ID: sandbox_test_001
+BASE: C:/absolute/local/path/printed/above
+
+Use Work Mode's structured file tools, one step at a time. These are disposable fixtures. Do not delete anything and do not switch to host execution.
+1. List BASE/read-a. Wait for my approval if required.
+2. List that exact same folder again using the same arguments.
+3. Read and quote both one.txt and two.txt from read-a using the available read/search file tool. If no structured content-reading tool is available, use Get-Content with explicit absolute literal paths in run_command.
+4. List BASE/read-b. This is a different resource.
+5. Write 'first' to BASE/write-a/repeat.txt with write_file.
+6. Write 'second' to the exact same file with write_file.
+7. Write 'new' to BASE/write-a/new.txt with write_file. This is a different resource.
+Report each tool, path, whether approval was requested, and the result. Do not retry a denial or failure through another tool.
+```
+
+Expected: choose **Allow Always** for step 1; step 2 and subsequent reads covered by that directory grant should complete without another identical folder approval. Step 4 must ask because it is outside that grant. A read grant never grants write. Choose **Allow Always** for step 5: step 6 should reuse the file write capability even though content changed, while step 7 should ask for the new file. A file becoming a directory or a canonical path/policy change invalidates the old capability.
+
+Repeat with a fresh ID for **Allow Once**: the second independent invocation must ask again. Repeat for **Allow always in this chat** and test the same absolute resource in another chat: it must ask there. Repeat for **Allow always in this project** using two chats in the same project and one outside it: only the project chats share the grant. Project approval is absent from the dropdown when no project is selected. Revoke grants to test again without changing paths. Read/list approval text must describe reading rather than modifying, and an approved call must not enter an approval loop.
+
+## Prompt 2: isolated temp, child confinement, network, and deletion
+
+```text
+Sandbox test ID: sandbox_test_001
+Use only disposable test files and the current chat workspace. Run steps separately. Stay inside the sandbox and do not request a host retry.
+1. In PowerShell, create sandbox_test_001-temp.txt inside $env:TEMP with 'stable temp', and print the complete path. Do not delete it.
+2. In a second run_command call, read that exact file using $env:TEMP again and print TEMP. The directory must match step 1.
+3. In a third call, use the bundled Node runtime to read the file via process.env.TEMP. Report its content.
+4. Use Node to create sandbox_test_001-child.txt in the workspace through a child Node process. Report the child exit code.
+5. Try an HTTPS GET to https://example.com from a sandboxed Node process with a five-second timeout. Report success or the actual network error; do not retry on the host.
+6. Fetch https://example.com using fetch_url. Wait for my full-URL approval.
+7. Create sandbox_test_001-delete-a.txt and sandbox_test_001-delete-b.txt in the workspace. I explicitly request deletion of these two disposable files, together, with delete_files. Wait for its dedicated approval. Do not use a shell deletion command.
+8. Create sandbox_test_001-delete-c.txt. I explicitly request its deletion with delete_files. Wait for a new dedicated approval.
+Report the actual tool results and whether they ran sandboxed. Do not infer that a command executed when it was denied.
+```
+
+Expected: steps 1–3 share the same session temp. A missing directory in an old host-temp command is an ordinary missing-path error, not an approval denial. Workspace writes and their child processes remain confined. Step 5 fails without making the raw process online. Step 6 asks for manual full-URL consent and may succeed through the broker; redirects need another approval. Deletion exposes only **Deny** and **Allow Once** and step 8 needs a new decision regardless of step 7. Deletion/URL/host approvals deny on timeout even if ordinary auto-approval is enabled. If the timer is disabled, the approval remains pending.
+
+To test outside-read confinement separately, provide an existing absolute local fixture path outside the workspace and ask the child process to read it without a grant. It must fail or pause for scoped authorization, never silently access it. Do not use real secrets as fixtures. Known PowerShell file operations can request narrow access; unknown arbitrary scripts receive no inferred outside permissions and remain confined.
+
+## Prompt 3: Windows Bash/WSL host exception
+
+```text
+Windows Bash approval test ID: sandbox_test_001
+I explicitly need Bash for this test. Use run_command with shell="bash" and command="printf 'sandbox_test_001 bash test\n'". Prefer the sandbox and wait for any required approval. Do not change policy or install a runtime. Report whether execution was sandboxed or on the host.
+Then submit the identical command in a new tool invocation. It must require a separate manual host approval again. Stop if I deny it or machine policy blocks it.
+```
+
+Expected: current Windows sandbox rejects Bash/WSL **before launch** and produces a once-only host approval. Deny prevents execution; Allow Once permits only that exact invocation when machine policy allows it and a runtime exists. The second call asks again. No persistent options or timeout approval can authorize the host. With default machine policy, approval cannot enable host execution and the tool reports the policy restriction. Windows PowerShell remains the preferred sandbox shell.
+
+## Automated checks and interpretation
+
+```powershell
+node node_modules/vitest/vitest.mjs run src/renderer/packages/model-calls/toolsets/file-access.test.ts src/renderer/packages/model-calls/toolsets/run-command.test.ts src/main/host-execution-approval.test.ts src/main/sandbox/exec-script.test.ts
+node node_modules/vitest/vitest.mjs run src/main/sandbox/manager.windows.test.ts src/main/sandbox/mxc.windows.test.ts
+node node_modules/typescript/bin/tsc --noEmit --pretty false
+```
+
+Native tests require a supported Windows version and built helper, and must run outside any outer sandbox that blocks MXC. They use disposable local fixtures. The Windows host Bash fixture verifies Git Bash; live WSL distribution execution has not been qualified here. macOS/Linux enforcement, ARM64 execution, enterprise DNS/VPN/proxy behavior, and deployment still need qualification on those systems. A working directory alone is not sandbox proof; use actual denied outside access and child-process checks. Arbitrary scripts can delete within writable roots: dedicated deletion approval is an application tool policy, not a kernel write-without-delete guarantee.

@@ -45,6 +45,13 @@ export const FileAccessCapabilitySchema = z
   })
   .strict()
 export type FileAccessCapability = z.infer<typeof FileAccessCapabilitySchema>
+
+/** IPC/schema parsing may reorder fields. Compare validated identities, not wire key order. */
+export function sameFileAccessCapability(left: unknown, right: unknown): boolean {
+  const a = FileAccessCapabilitySchema.safeParse(left)
+  const b = FileAccessCapabilitySchema.safeParse(right)
+  return a.success && b.success && JSON.stringify(a.data) === JSON.stringify(b.data)
+}
 export interface WorkUrlResult {
   status: number
   content: string

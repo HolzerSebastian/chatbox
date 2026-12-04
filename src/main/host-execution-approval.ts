@@ -23,9 +23,9 @@ function identity(owner: number, params: UserExecParams): string {
     )
   )
     throw new Error('Host execution requires an exact command, working directory, chat and invocation')
-  const shell = process.platform === 'win32' ? 'powershell' : 'bash'
-  if (params.shell !== undefined && params.shell !== shell)
-    throw new Error(`This host execution backend requires the ${shell} shell`)
+  const shell = params.shell ?? (process.platform === 'win32' ? 'powershell' : 'bash')
+  if (shell !== 'bash' && !(process.platform === 'win32' && shell === 'powershell'))
+    throw new Error('This host execution backend requires a supported shell')
   if (
     params.timeout !== undefined &&
     (!Number.isSafeInteger(params.timeout) || params.timeout <= 0 || params.timeout > 2_147_483_647)

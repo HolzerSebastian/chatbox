@@ -2,7 +2,11 @@ import { createHash, randomUUID } from 'node:crypto'
 import { existsSync, realpathSync, statSync } from 'node:fs'
 import { userInfo } from 'node:os'
 import path from 'node:path'
-import { type FileAccessCapability, FileAccessCapabilitySchema } from '../../shared/work-mode-policy'
+import {
+  type FileAccessCapability,
+  FileAccessCapabilitySchema,
+  sameFileAccessCapability,
+} from '../../shared/work-mode-policy'
 import { readUnixManagedWorkPolicy } from '../work-mode-policy'
 import { isLocalWindowsPath, readWindowsManagedWorkPolicy } from './mxc'
 import { isUnsafeResolvedPath } from './path-safety'
@@ -67,7 +71,7 @@ export class FileAccessApprovals {
   issue(owner: number, sessionId: string, toolCallId: string, value: FileAccessCapability): string {
     if (!sessionId || !toolCallId) throw new Error('Resource approval requires a chat and invocation')
     const capability = FileAccessCapabilitySchema.parse(value)
-    if (JSON.stringify(describeFileAccess(capability.path, capability.access)) !== JSON.stringify(capability))
+    if (!sameFileAccessCapability(describeFileAccess(capability.path, capability.access), capability))
       throw new Error('The resource or policy changed; review it again')
     for (const [key, grant] of this.grants) if (grant.expires < Date.now()) this.grants.delete(key)
     if (this.grants.size >= 256) throw new Error('Too many pending resource approvals')
@@ -86,10 +90,7 @@ export class FileAccessApprovals {
       grant.expires < Date.now()
     )
       throw new Error('A fresh scoped resource approval is required')
-    if (
-      JSON.stringify(describeFileAccess(grant.capability.path, grant.capability.access)) !==
-      JSON.stringify(grant.capability)
-    )
+    if (!sameFileAccessCapability(describeFileAccess(grant.capability.path, grant.capability.access), grant.capability))
       throw new Error('Resource or policy changed after approval')
     return grant.capability
   }

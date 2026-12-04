@@ -12,6 +12,7 @@ vi.mock('../command-output-capture', () => ({
 }))
 vi.mock('../util', () => ({ getLogger: () => ({ info: vi.fn(), warn: vi.fn(), error: vi.fn() }) }))
 vi.mock('../sandbox/login-shell-env', () => ({ getLoginShellPathIfReady: () => undefined }))
+vi.mock('../windows-powershell', () => ({ resolveWindowsPowerShell: () => ({ cmd: 'powershell-fixture', args: [] }) }))
 
 import { cancelUserExecCommand, executeUserExecCommand } from './user-exec-runner'
 

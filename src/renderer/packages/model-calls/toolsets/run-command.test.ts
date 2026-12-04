@@ -1,3 +1,4 @@
+import { createPausedToolCallExecutionContext, getToolCallPause } from '@chatbox/core/generation'
 import type { SandboxProvider } from '@shared/sandbox-provider'
 import type { CommandApprovalMode } from '@shared/types/command-execution'
 import { asSchema } from 'ai'
@@ -8,6 +9,9 @@ const {
   resolveCommandRetryMock,
   resolveUserExecCwdMock,
   sandboxKillMock,
+  sandboxPlanCommandMock,
+  sandboxPlanFileAccessMock,
+  sandboxApproveFileAccessMock,
   trackFullAccessBypassMock,
   userExecMock,
 } = vi.hoisted(() => ({
@@ -15,6 +19,9 @@ const {
   resolveCommandRetryMock: vi.fn(),
   resolveUserExecCwdMock: vi.fn(),
   sandboxKillMock: vi.fn(),
+  sandboxPlanCommandMock: vi.fn(),
+  sandboxPlanFileAccessMock: vi.fn(),
+  sandboxApproveFileAccessMock: vi.fn(),
   trackFullAccessBypassMock: vi.fn(),
   userExecMock: vi.fn(),
 }))
@@ -24,7 +31,12 @@ vi.mock('@/analytics/agent-mode', () => ({
 }))
 
 vi.mock('@/platform', () => ({
-  default: { sandboxKill: sandboxKillMock },
+  default: {
+    sandboxKill: sandboxKillMock,
+    sandboxPlanCommand: sandboxPlanCommandMock,
+    sandboxPlanFileAccess: sandboxPlanFileAccessMock,
+    sandboxApproveFileAccess: sandboxApproveFileAccessMock,
+  },
 }))
 
 vi.mock('@/packages/skills/controller', () => ({
@@ -70,6 +82,102 @@ beforeEach(() => {
 })
 
 describe('run_command', () => {
+  test('Always Ask retains command consent while a separate scoped file approval pauses the same invocation', async () => {
+    const capability = {
+      kind: 'filesystem',
+      access: 'read',
+      path: 'D:/outside/file.txt',
+      canonicalPath: 'D:/outside/file.txt',
+      resourceType: 'file',
+      platform: 'win32',
+      policyKey: 'a'.repeat(64),
+      executionMode: 'sandbox',
+    }
+    sandboxPlanCommandMock.mockResolvedValue({ operations: [{ operation: 'read', path: capability.path }] })
+    sandboxPlanFileAccessMock.mockResolvedValue({ authorized: false, capability })
+    sandboxApproveFileAccessMock.mockResolvedValue('file-token')
+    const runCommand = vi.fn().mockResolvedValue({ exitCode: 0, stdout: 'fixture', stderr: '' })
+    const provider = Object.assign(createProvider(runCommand), {
+      type: 'local',
+      init: vi.fn().mockResolvedValue({ success: true }),
+    })
+    const buildTool = () =>
+      buildRunCommandTool({
+        sessionId: 'session-1',
+        platform: 'win32',
+        provider,
+        ensureSandbox: vi.fn().mockResolvedValue({ success: true }),
+        workingDirectories: ['/workspace/project'],
+        approvalMode: 'always_ask',
+        requestSmartApproval: vi.fn(),
+      }).tool
+    const tool = buildTool()
+    if (!tool.execute) throw new Error('Missing command tool')
+    const input = { command: 'Get-Content D:/outside/file.txt' }
+    await expect(tool.execute(input, { toolCallId: 'scoped-call', messages: [] } as never)).rejects.toMatchObject({
+      name: 'UserExecApprovalPausedError',
+    })
+    let pause: ReturnType<typeof getToolCallPause> = null
+    try {
+      await tool.execute(input, {
+        toolCallId: 'scoped-call',
+        messages: [],
+        approved: true,
+        approvalWorkdir: '/workspace/project',
+      } as never)
+    } catch (error) {
+      pause = getToolCallPause(error)
+    }
+    expect(pause?.pauseReason).toMatchObject({ type: 'file_mutation_approval', capability })
+    if (!pause) throw new Error('Expected file scope approval')
+    await expect(
+      buildTool().execute!(input, {
+        ...createPausedToolCallExecutionContext(pause, 'scoped-call'),
+        messages: [],
+      } as never)
+    ).resolves.toMatchObject({ success: true, stdout: 'fixture' })
+    expect(runCommand).toHaveBeenCalledTimes(1)
+    expect(runCommand).toHaveBeenCalledWith(expect.objectContaining({ fileAccessTokens: ['file-token'] }))
+  })
+  test.each(['smart', 'always_ask', 'full_access'] as const)(
+    'Windows Bash requires a separate once-only approval in %s mode',
+    async (approvalMode) => {
+      const runCommand = vi
+        .fn()
+        .mockResolvedValue({ exitCode: 127, stdout: '', stderr: 'Bash cannot be confined', retryOf: 'tool-failed' })
+      const { tool } = buildRunCommandTool({
+        sessionId: 'session-1',
+        platform: 'win32',
+        provider: createProvider(runCommand),
+        ensureSandbox: vi.fn().mockResolvedValue({ success: true }),
+        workingDirectories: ['/workspace/project'],
+        approvalMode,
+        requestSmartApproval: vi.fn(),
+      })
+      if (!tool.execute) throw new Error('Missing command tool')
+      const input = { command: 'printf ok', shell: 'bash' }
+      await expect(tool.execute(input, { toolCallId: 'bash-call', messages: [] } as never)).rejects.toMatchObject({
+        name: 'CommandEscalationApprovalPausedError',
+        approvalPolicy: 'once',
+        retryOf: 'tool-failed',
+      })
+      expect(userExecMock).not.toHaveBeenCalled()
+      await expect(
+        tool.execute(input, {
+          toolCallId: 'bash-call',
+          messages: [],
+          approved: true,
+          approvalWorkdir: '/workspace/project',
+          approvalRetryOf: 'tool-failed',
+        } as never)
+      ).resolves.toMatchObject({ success: true, sandboxed: false })
+      expect(runCommand).toHaveBeenCalledTimes(1)
+      expect(userExecMock).toHaveBeenCalledWith(
+        input.command,
+        expect.objectContaining({ shell: 'bash', hostApprovalToken: 'host-token', retryOf: 'tool-failed' })
+      )
+    }
+  )
   test('runs sandbox-first without asking and advertises only a recorded failure', async () => {
     const requestSmartApproval = vi.fn()
     const provider = createProvider(
@@ -438,10 +546,12 @@ describe('run_command capability contract', () => {
       const command = platform === 'win32' ? 'Get-Location' : 'pwd'
       const input = { command, shell }
       expect((await schema.validate?.(input))?.success).toBe(true)
-      expect(jsonSchema.properties?.shell).toMatchObject({ enum: [shell] })
+      expect(jsonSchema.properties?.shell).toMatchObject({
+        enum: platform === 'win32' ? ['powershell', 'bash'] : [shell],
+      })
       if (platform === 'win32') {
-        expect(description).toContain('Bash is unavailable')
-        expect(description).toContain('forward slashes, such as C:/Users/name, are valid in PowerShell')
+        expect(description).toContain('Windows Bash/WSL requires a separate manual Allow Once')
+        expect(description).toContain('Windows paths with forward slashes are valid in PowerShell')
         expect(description).toContain('do not prepend cd or Set-Location')
       } else {
         expect(description).not.toContain('PowerShell syntax')

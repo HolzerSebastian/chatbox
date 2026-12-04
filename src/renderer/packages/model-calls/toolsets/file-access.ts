@@ -1,5 +1,5 @@
 import type { SandboxProvider } from '@shared/sandbox-provider'
-import type { FileAccessCapability } from '@shared/work-mode-policy'
+import { type FileAccessCapability, sameFileAccessCapability } from '@shared/work-mode-policy'
 import { FileMutationApprovalPausedError } from '@/packages/user-exec-approval'
 import platform from '@/platform'
 
@@ -24,7 +24,7 @@ export async function ensureFileAccess(
   const plan = await platform.sandboxPlanFileAccess({ sessionId: context.sessionId, path, access })
   options.abortSignal?.throwIfAborted()
   if (plan.authorized) return { path: plan.capability.canonicalPath }
-  if (!options.approved || JSON.stringify(options.approvalCapability) !== JSON.stringify(plan.capability)) {
+  if (!options.approved || !sameFileAccessCapability(options.approvalCapability, plan.capability)) {
     throw new FileMutationApprovalPausedError(
       options.toolCallId,
       `${access === 'read' ? 'Read' : 'Write'} access: ${plan.capability.path}`,
@@ -105,14 +105,15 @@ export async function ensureFileAccesses(
       path: operation.path,
       access: operation.operation,
     })
-    if (
-      !plan.authorized &&
-      !missing.some((capability) => JSON.stringify(capability) === JSON.stringify(plan.capability))
-    )
+    if (!plan.authorized && !missing.some((capability) => sameFileAccessCapability(capability, plan.capability)))
       missing.push(plan.capability)
   }
   if (!missing.length) return []
-  if (!options.approved || JSON.stringify(options.approvalCapabilities) !== JSON.stringify(missing))
+  if (
+    !options.approved ||
+    options.approvalCapabilities?.length !== missing.length ||
+    !missing.every((capability, index) => sameFileAccessCapability(options.approvalCapabilities?.[index], capability))
+  )
     throw new FileMutationApprovalPausedError(
       options.toolCallId,
       'Scoped filesystem access',

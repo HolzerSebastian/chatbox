@@ -27,10 +27,22 @@ describe('main-process host authorization', () => {
   test('rejects interpreter mismatches and invalid timeouts before issuing a host token', () => {
     const approvals = new HostExecutionApprovals()
     const params = { command: 'echo ok', cwd, sessionId: 'chat', toolCallId: 'call' }
-    const shell = process.platform === 'win32' ? 'bash' : 'powershell'
+    const shell = 'unsupported' as never
     expect(() => approvals.issue(1, { ...params, shell })).toThrow('shell')
     for (const timeout of [0, -1, Number.NaN, Number.POSITIVE_INFINITY])
       expect(() => approvals.issue(1, { ...params, timeout })).toThrow('timeout')
+  })
+  test('Bash host approval remains shell-bound and single use on Windows', () => {
+    if (process.platform !== 'win32') return
+    const approvals = new HostExecutionApprovals()
+    const params = { command: 'printf ok', cwd, sessionId: 'chat', toolCallId: 'bash-call', shell: 'bash' as const }
+    const token = approvals.issue(1, params)
+    expect(() => approvals.consume(1, { ...params, shell: 'powershell', hostApprovalToken: token })).toThrow(
+      'fresh Allow Once'
+    )
+    const next = approvals.issue(1, params)
+    approvals.consume(1, { ...params, hostApprovalToken: next })
+    expect(() => approvals.consume(1, { ...params, hostApprovalToken: next })).toThrow('fresh Allow Once')
   })
   test('binds the owner, invocation, command, cwd and context and consumes only once', () => {
     const approvals = new HostExecutionApprovals()

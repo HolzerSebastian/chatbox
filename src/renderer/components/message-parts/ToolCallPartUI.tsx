@@ -1338,7 +1338,10 @@ const PausedToolCallDetails: FC<{ part: MessageToolCallPart }> = ({ part }) => {
         : pauseReason?.type === 'command_escalation_approval'
           ? t('Approval required before retrying this command with full access.')
           : pauseReason?.type === 'file_mutation_approval'
-            ? t('Approval required before modifying files.')
+            ? pauseReason.capability?.access === 'read' ||
+              pauseReason.capabilities?.every((grant) => grant.access === 'read')
+              ? t('Approval required before reading files.')
+              : t('Approval required before modifying files.')
             : pauseReason?.type === 'app_action_approval'
               ? pauseReason.title
               : t('Tool execution is paused.')

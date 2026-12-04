@@ -4,7 +4,11 @@ import type { UserExecApprovalSource } from '@shared/types/user-exec'
 import { validatedToolSchema } from '@shared/validated-tool-schema'
 import type { ToolSet } from 'ai'
 import { skillsController } from '@/packages/skills/controller'
-import { CommandEscalationApprovalPausedError, UserExecApprovalPausedError } from '@/packages/user-exec-approval'
+import {
+  CommandEscalationApprovalPausedError,
+  FileMutationApprovalPausedError,
+  UserExecApprovalPausedError,
+} from '@/packages/user-exec-approval'
 import platform from '@/platform'
 import { ensureFileAccesses } from './file-access'
 import { asRecord, numberField, stringField, toTextModelOutput } from './model-output'
@@ -146,7 +150,8 @@ export function buildRunCommandTool(context: RunCommandContext): { tool: ToolSet
 
   const description = `
 ## Command Execution
-Use \`run_command\` for project commands, shell commands, commands required by loaded skills, and Node.js scripts. The shell is ${shell}${isWindows ? '; use PowerShell syntax (Bash is unavailable). Windows paths shown with forward slashes, such as C:/Users/name, are valid in PowerShell' : ''}.
+Use \`run_command\` for project commands, shell commands, commands required by loaded skills, and Node.js scripts. The default shell is ${shell}${isWindows ? '; prefer PowerShell. Choose shell="bash" only when requested or needed; Windows Bash/WSL requires a separate manual Allow Once host approval and administrator permission. Windows paths with forward slashes are valid in PowerShell' : ''}.
+- TEMP/TMP refer to isolated session storage, not the host temporary folder. For files from an older chat or the host temp folder, use their explicit absolute path with structured file tools so scoped access can be reviewed. Do not assume changing workdir changes TEMP.
 - Commands start in the selected workdir; do not prepend ${isWindows ? 'cd or Set-Location' : 'cd'}.
 ${executionGuidance}
 - Do not append \`| head\` or \`| tail\` merely to limit output; output is already bounded.
@@ -168,7 +173,11 @@ ${executionGuidance}
           description:
             'Command working directory. Defaults to the first user-granted workdir, then the sandbox directory.',
         },
-        shell: { type: 'string', enum: [shell], description: `Must be ${shell} on this platform.` },
+        shell: {
+          type: 'string',
+          enum: isWindows ? ['powershell', 'bash'] : ['bash'],
+          description: `Defaults to ${shell}. Windows Bash/WSL requires manual host approval.`,
+        },
         timeout: { type: 'number', description: `Timeout in milliseconds, capped at ${MAX_TIMEOUT_MS}.` },
         ...(hostRetryAvailable
           ? {
@@ -195,7 +204,7 @@ ${executionGuidance}
       if (input.workdir !== undefined && !input.workdir.trim()) {
         return Promise.reject(new Error('workdir must not be empty'))
       }
-      if (input.shell !== undefined && input.shell !== shell) {
+      if (input.shell !== undefined && input.shell !== shell && !(isWindows && input.shell === 'bash')) {
         return Promise.reject(new Error(`run_command uses ${shell} on this platform`))
       }
       const escalationFields = [input.sandbox_permissions, input.justification]
@@ -226,6 +235,7 @@ ${executionGuidance}
 
       let hostExecutionStarted = false
       const execution = Promise.resolve().then(async (): Promise<RunCommandResult> => {
+        const shell = input.shell ?? (isWindows ? 'powershell' : 'bash')
         const timeout = normalizedTimeout(input.timeout)
         const approvalContext = toolOptions as typeof toolOptions & {
           approved?: boolean
@@ -257,7 +267,7 @@ ${executionGuidance}
         const cwd = await skillsController.resolveUserExecCwd({ cwd: input.workdir, baseCwd })
         let retryOf: string | undefined
         let retryResolutionError: string | undefined
-        if (escalationRequested) {
+        if (escalationRequested || (isWindows && shell === 'bash' && approvalContext.approvalRetryOf)) {
           const retry = await skillsController.resolveCommandRetry({
             sessionId: context.sessionId,
             ...(alreadyApproved && approvalContext.approvalRetryOf ? { retryOf: approvalContext.approvalRetryOf } : {}),
@@ -276,28 +286,35 @@ ${executionGuidance}
 
         if (sandboxRunCommand && sandboxReady && !groundedEscalation) {
           if (!cwd) throw new Error('No sandbox working directory is available')
+          if (context.approvalMode === 'always_ask' && !(isWindows && shell === 'bash')) {
+            if (!(alreadyApproved && approvalContext.approvalWorkdir === cwd))
+              throw new UserExecApprovalPausedError(
+                toolOptions.toolCallId,
+                input.command,
+                'Execution remains inside the OS sandbox.',
+                false,
+                cwd,
+                'rememberable'
+              )
+          }
           let fileAccessTokens: string[] = []
-          if (sandboxProvider?.type === 'local' && platform.sandboxPlanCommand) {
+          if (shell === 'powershell' && sandboxProvider?.type === 'local' && platform.sandboxPlanCommand) {
             const plan = await platform.sandboxPlanCommand({ command: input.command, cwd })
             if (plan.destructive)
               throw new Error(
                 'Use delete_files for explicitly requested deletions; deletion commands cannot inherit sandbox command approval.'
               )
-            fileAccessTokens = await ensureFileAccesses(
-              { provider: sandboxProvider, sessionId: context.sessionId },
-              plan.operations,
-              toolOptions as never
-            )
-          }
-          if (context.approvalMode === 'always_ask' && !(alreadyApproved && approvalContext.approvalWorkdir === cwd)) {
-            throw new UserExecApprovalPausedError(
-              toolOptions.toolCallId,
-              input.command,
-              'Execution remains inside the OS sandbox.',
-              false,
-              cwd,
-              'rememberable'
-            )
+            try {
+              fileAccessTokens = await ensureFileAccesses(
+                { provider: sandboxProvider, sessionId: context.sessionId },
+                plan.operations,
+                toolOptions as never
+              )
+            } catch (error) {
+              if (context.approvalMode === 'always_ask' && error instanceof FileMutationApprovalPausedError)
+                error.commandWorkdir = cwd
+              throw error
+            }
           }
           const cancel = () => {
             void platform.sandboxKill?.({ sessionId: context.sessionId, toolCallId: toolOptions.toolCallId })
@@ -318,6 +335,14 @@ ${executionGuidance}
                     ? 'user'
                     : 'workspace',
             })
+            if (isWindows && shell === 'bash' && result.retryOf)
+              throw new CommandEscalationApprovalPausedError(
+                toolOptions.toolCallId,
+                input.command,
+                result.retryOf,
+                'Windows Bash/WSL cannot be confined by the current sandbox. This command will run with your account permissions outside sandbox filesystem and network protections. Allow Once is required.',
+                cwd
+              )
             const executedCwd = result.cwd ?? cwd
             const output = compactCommandOutput(result.stdout, result.stderr, result.outputFile)
             context.onUsed?.()
@@ -344,8 +369,11 @@ ${executionGuidance}
         }
         // Reads as `groundedEscalation`, but narrows the mutable `retryOf` binding too.
         if (retryOf !== undefined) {
-          const justification = input.justification
-          if (!justification || input.sandbox_permissions !== 'danger-full-access') {
+          const approvedWindowsBash =
+            isWindows && shell === 'bash' && approvalMatchesCwd && approvalContext.approvalRetryOf === retryOf
+          const justification =
+            input.justification ?? (approvedWindowsBash ? 'Windows Bash/WSL requires host execution.' : undefined)
+          if (!justification || (!approvedWindowsBash && input.sandbox_permissions !== 'danger-full-access')) {
             throw new Error('Invalid host retry request')
           }
           if (!cwd) throw new Error('A workdir is required to retry a sandboxed command with host access')
@@ -394,7 +422,8 @@ ${executionGuidance}
             toolCallId: toolOptions.toolCallId,
             approvalSource,
             hostApprovalToken,
-            ...(retryOf ? { retryOf, shell } : {}),
+            shell,
+            ...(retryOf ? { retryOf } : {}),
             ...(baseCwd ? { baseCwd } : {}),
             injectBundledNode: true,
           })

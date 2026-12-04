@@ -1,3 +1,5 @@
+import { createPausedToolCallExecutionContext, getToolCallPause } from '@chatbox/core/generation'
+import { FileAccessCapabilitySchema } from '@shared/work-mode-policy'
 import { beforeEach, describe, expect, test, vi } from 'vitest'
 
 const { plan, approve } = vi.hoisted(() => ({ plan: vi.fn(), approve: vi.fn() }))
@@ -25,6 +27,39 @@ beforeEach(() => {
   vi.clearAllMocks()
 })
 describe('scoped file approval gate', () => {
+  test('resumes a schema-parsed approval despite IPC property order changes', async () => {
+    const wireCapability = { ...capability }
+    delete (wireCapability as Partial<typeof capability>).policyKey
+    delete (wireCapability as Partial<typeof capability>).executionMode
+    Object.assign(wireCapability, { executionMode: 'sandbox', policyKey: capability.policyKey })
+    plan.mockResolvedValue({ authorized: false, capability: wireCapability })
+    let paused: ReturnType<typeof getToolCallPause> = null
+    try {
+      await ensureFileAccess(context, capability.path, 'read', { toolCallId: 'call' })
+    } catch (error) {
+      paused = getToolCallPause(error)
+    }
+    expect(paused?.pauseReason).toMatchObject({ capability: FileAccessCapabilitySchema.parse(wireCapability) })
+    if (!paused) throw new Error('Expected a scoped access pause')
+    const options = createPausedToolCallExecutionContext(paused, 'call')
+    await expect(ensureFileAccess(context, capability.path, 'read', options)).resolves.toMatchObject({
+      token: 'one-use-token',
+    })
+    await expect(
+      ensureFileAccesses(
+        context,
+        [
+          { operation: 'read', path: capability.path },
+          { operation: 'read', path: capability.path },
+        ],
+        {
+          toolCallId: 'call',
+          approved: true,
+          approvalCapabilities: [FileAccessCapabilitySchema.parse(wireCapability)],
+        }
+      )
+    ).resolves.toEqual(['one-use-token'])
+  })
   test('bundles known missing permissions and never partially authorizes them', async () => {
     const second = {
       ...capability,

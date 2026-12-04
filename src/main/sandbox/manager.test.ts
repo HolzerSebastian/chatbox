@@ -49,6 +49,7 @@ vi.mock('./mxc', () => ({
       require: createRequire(import.meta.url),
       Buffer,
       process: {
+        env: {},
         stdout: {
           write: (value: string) => {
             stdout += value
@@ -370,6 +371,7 @@ describe('execCode on Windows without shell runtimes', () => {
           'Bash/WSL execution is unavailable under the Windows MXC policy because its host IPC requirements cannot be safely confined. Use PowerShell or Node.js.',
         exitCode: 127,
         errorCode: SANDBOX_EXEC_ERROR_CODES.BASH_NOT_AVAILABLE,
+        launchFailed: true,
       })
     } finally {
       await resetSandbox(sessionId)

@@ -83,14 +83,14 @@ describe('failed sandbox command retry policy', () => {
     const replacement = mkdtempSync(path.join(root, 'replacement-'))
     const link = path.join(root, 'project')
     try {
-      symlinkSync(original, link)
+      symlinkSync(original, link, process.platform === 'win32' ? 'junction' : 'dir')
       const retryOf = recordFailedSandboxCommand({
         ...failedCommand,
         cwd: link,
         canonicalCwd: realpathSync.native(original),
       })
       rmSync(link)
-      symlinkSync(replacement, link)
+      symlinkSync(replacement, link, process.platform === 'win32' ? 'junction' : 'dir')
 
       expect(checkFailedCommandRetry({ ...failedCommand, retryOf, cwd: link })).toMatchObject({
         valid: false,

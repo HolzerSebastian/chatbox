@@ -58,6 +58,9 @@ export function createPausedToolCallExecutionContext(
     ...(approved && part.pauseReason?.type === 'file_mutation_approval' && part.pauseReason.capability
       ? { approvalCapability: part.pauseReason.capability }
       : {}),
+    ...(approved && part.pauseReason?.type === 'file_mutation_approval' && part.pauseReason.commandWorkdir
+      ? { approvalWorkdir: part.pauseReason.commandWorkdir }
+      : {}),
     ...(approved && part.pauseReason?.type === 'file_mutation_approval' && part.pauseReason.editPreview
       ? { approvalFileVersion: part.pauseReason.editPreview.version }
       : {}),
@@ -110,6 +113,7 @@ interface FileMutationPauseError {
   editPreview?: { version: string; diffTruncated?: boolean }
   capability?: unknown
   capabilities?: unknown
+  commandWorkdir?: string
 }
 
 /** Narrow the optional stats an older or third-party tool may omit or malform. */
@@ -252,6 +256,7 @@ export function getToolCallPause(error: unknown): {
         ...approvalPolicyFields(error),
         title: error.title,
         preview: error.preview,
+        ...(typeof error.commandWorkdir === 'string' ? { commandWorkdir: error.commandWorkdir } : {}),
         ...(FileAccessCapabilitySchema.array().min(1).max(32).safeParse(error.capabilities).success
           ? { capabilities: FileAccessCapabilitySchema.array().parse(error.capabilities) }
           : {}),

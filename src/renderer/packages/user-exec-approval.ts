@@ -51,6 +51,7 @@ export class CommandEscalationApprovalPausedError extends Error {
 
 export class FileMutationApprovalPausedError extends Error {
   readonly kind = 'file'
+  commandWorkdir?: string
 
   constructor(
     readonly toolCallId: string,

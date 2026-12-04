@@ -20,6 +20,13 @@ describe('stripCodesignNoise', () => {
 })
 
 describe('buildSandboxStdinScript', () => {
+  test('restores a quoted, stable session temp after MXC initialization', () => {
+    const temp = "C:\\session's folder\\tmp"
+    const node = buildSandboxStdinScript('console.log(process.env.TEMP)', 'node', 'unused', false, true, temp)
+    expect(node).toContain(`process.env.TEMP=process.env.TMP=${JSON.stringify(temp)}`)
+    const powershell = buildSandboxStdinScript('Write-Output $env:TEMP', 'powershell', 'unused', false, true, temp)
+    expect(powershell).toContain("$env:TEMP = $env:TMP = 'C:\\session''s folder\\tmp'")
+  })
   test('node language passes the code through unchanged', () => {
     const code = "console.log('hi')"
     expect(buildSandboxStdinScript(code, 'node', '/path/to/electron', true)).toBe(code)

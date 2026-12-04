@@ -94,10 +94,17 @@ export function buildSandboxStdinScript(
   language: SandboxExecLanguage,
   nodeExecPath: string,
   injectNodeShim: boolean,
-  injectWindowsCdShim = false
+  injectWindowsCdShim = false,
+  isolatedTemp?: string
 ): string {
-  if (language === 'node') return code
-  if (language === 'powershell') return buildPowerShellStdinScript(code)
+  // MXC replaces TEMP/TMP during process initialization. Restore the main-owned
+  // session directory inside the workload so successive launches share temp files.
+  if (language === 'node')
+    return isolatedTemp ? `process.env.TEMP=process.env.TMP=${JSON.stringify(isolatedTemp)};\n${code}` : code
+  if (language === 'powershell')
+    return buildPowerShellStdinScript(
+      isolatedTemp ? `$env:TEMP = $env:TMP = '${isolatedTemp.replaceAll("'", "''")}'\n${code}` : code
+    )
   const nodeShim = injectNodeShim ? `node() { ELECTRON_RUN_AS_NODE=1 ${shellQuote(nodeExecPath)} "$@"; }\n` : ''
   const windowsCdShim = injectWindowsCdShim ? WINDOWS_CD_SHIM : ''
   // The leading no-op keeps empty and comment-only programs valid without masking the exit status

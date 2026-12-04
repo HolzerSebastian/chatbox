@@ -24,6 +24,7 @@ vi.mock('../util', () => ({
   getLogger: () => logger,
 }))
 
+import { describeFileAccess, FileAccessApprovals } from './file-access'
 import {
   checkAvailability,
   copyFileToSandbox,
@@ -72,6 +73,38 @@ describe.skipIf(process.platform !== 'win32')('native Windows sandbox tools', ()
     })
   })
 
+  test('main scoped grants accept schema-reordered capabilities and are consumed only once', () => {
+    const capability = describeFileAccess(workDir, 'read')
+    const approvals = new FileAccessApprovals()
+    const token = approvals.issue(1, sessionId, 'read-call', capability)
+    expect(approvals.consume(1, sessionId, 'read-call', token)).toEqual(capability)
+    expect(() => approvals.consume(1, sessionId, 'read-call', token)).toThrow('fresh scoped resource approval')
+  })
+
+  test('PowerShell TEMP remains stable across launches and files are readable from Node', async () => {
+    const first = await execCode({
+      code: "Set-Content -LiteralPath (Join-Path $env:TEMP 'persist.txt') -Value 'stable'; Write-Output $env:TEMP",
+      language: 'powershell',
+      sessionId,
+    })
+    expect(first, first.stderr).toMatchObject({ exitCode: 0 })
+    const second = await execCode({
+      code: "Get-Content -LiteralPath (Join-Path $env:TEMP 'persist.txt'); Write-Output $env:TEMP",
+      language: 'powershell',
+      sessionId,
+    })
+    expect(second, second.stderr).toMatchObject({ exitCode: 0 })
+    expect(second.stdout).toContain('stable')
+    expect(second.stdout).toContain(first.stdout.trim())
+    const node = await execCode({
+      code: "console.log(require('fs').readFileSync(require('path').join(process.env.TEMP,'persist.txt'),'utf8'))",
+      language: 'node',
+      sessionId,
+    })
+    expect(node, node.stderr).toMatchObject({ exitCode: 0 })
+    expect(node.stdout.trim()).toBe('stable')
+  }, 30_000)
+
   test('executes Node code from stdin with spaces, Unicode, and the session environment', async () => {
     const marker = `Windows 中文 'quotes' $HOME`
     const code = `
@@ -102,7 +135,7 @@ console.log(JSON.stringify(payload))
       platform: 'win32',
       cwd: workDir,
       home: workDir,
-      temp: expect.stringMatching(/sandbox\..+AC[\\/]Temp$/),
+      temp: path.join(workDir, '.kid-chat', 'tmp'),
       marker,
     })
   })

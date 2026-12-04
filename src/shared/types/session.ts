@@ -273,6 +273,8 @@ export const MessageToolCallPartSchema = z.object({
         type: z.literal('file_mutation_approval'),
         capability: FileAccessCapabilitySchema.optional(),
         capabilities: z.array(FileAccessCapabilitySchema).min(1).max(32).optional(),
+        /** Previously reviewed command cwd while this exact invocation awaits file access. */
+        commandWorkdir: z.string().optional(),
         approvalPolicy: z.enum(['once', 'rememberable']).optional(),
         title: z.string(),
         preview: z.string(),

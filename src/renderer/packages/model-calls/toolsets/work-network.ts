@@ -1,6 +1,7 @@
 import type { SandboxProvider } from '@shared/sandbox-provider'
 import type { AppActionApprovalDetails } from '@shared/types'
 import { validatedToolSchema } from '@shared/validated-tool-schema'
+import { sameFileAccessCapability } from '@shared/work-mode-policy'
 import type { ToolSet } from 'ai'
 import { AppActionApprovalPausedError } from '@/packages/app-action-approval'
 import platform from '@/platform'
@@ -50,7 +51,15 @@ export function buildWorkNetworkTool(context: {
         ...(destination ? { destination: destination.capability } : {}),
       }
       const approval = options as { approved?: boolean; approvalDetails?: AppActionApprovalDetails }
-      if (!approval.approved || JSON.stringify(approval.approvalDetails) !== JSON.stringify(details))
+      const reviewed = approval.approvalDetails
+      if (
+        !approval.approved ||
+        reviewed?.type !== 'network_request' ||
+        reviewed.url !== url ||
+        (destination
+          ? !sameFileAccessCapability(reviewed.destination, destination.capability)
+          : reviewed.destination !== undefined)
+      )
         throw new AppActionApprovalPausedError(
           options.toolCallId,
           'network.fetch',

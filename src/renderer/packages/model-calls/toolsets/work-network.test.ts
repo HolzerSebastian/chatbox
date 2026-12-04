@@ -1,3 +1,4 @@
+import { AppActionApprovalDetailsSchema } from '@shared/types'
 import { beforeEach, describe, expect, test, vi } from 'vitest'
 
 const { issue, fetchUrl, plan, grant, exec } = vi.hoisted(() => ({
@@ -37,6 +38,24 @@ beforeEach(() => {
   exec.mockResolvedValue({ exitCode: 0, stdout: '', stderr: '' })
 })
 describe('controlled network tool', () => {
+  test('download approval survives schema/IPC property reordering', async () => {
+    const { executionMode, ...rest } = capability
+    const wire = { executionMode, ...rest }
+    plan.mockResolvedValue({ authorized: false, capability: wire })
+    const tool = buildWorkNetworkTool({
+      sessionId: 'chat',
+      provider: { type: 'local', init: async () => ({ success: true }), exec } as never,
+    })!
+    const url = 'https://example.test/data.bin'
+    await expect(
+      tool.execute!({ url, download_to: capability.path }, {
+        toolCallId: 'download',
+        messages: [],
+        approved: true,
+        approvalDetails: AppActionApprovalDetailsSchema.parse({ type: 'network_request', url, destination: wire }),
+      } as never)
+    ).resolves.toMatchObject({ file_path: capability.path })
+  })
   test('bundles exact URL and download destination in a manual once-only decision', async () => {
     const tool = buildWorkNetworkTool({
       sessionId: 'chat',

@@ -3,6 +3,7 @@ import os from 'node:os'
 import path from 'node:path'
 import type { RunCommandShell } from '@shared/types/command-execution'
 import type { UserExecApprovalSource } from '@shared/types/user-exec'
+import { shellQuote } from '../../shared/utils/shell'
 import { consumeFailedCommandRetry } from '../command-execution-policy'
 import {
   COMMAND_OUTPUT_CAPTURE_FAILED_MESSAGE,
@@ -14,6 +15,7 @@ import { killProcessTree } from '../process-tree'
 import { buildPowerShellStdinScript, buildSandboxStdinScript, stripCodesignNoise } from '../sandbox/exec-script'
 import { getLoginShellPathIfReady } from '../sandbox/login-shell-env'
 import { getLogger } from '../util'
+import { resolveWindowsBash } from '../windows-bash'
 import { resolveWindowsPowerShell } from '../windows-powershell'
 
 const log = getLogger('skills:user-exec')
@@ -141,12 +143,13 @@ export async function executeUserExecCommand(params: UserExecParams): Promise<Us
     )
 
     const isWindows = process.platform === 'win32'
-    const powershell = isWindows ? resolveWindowsPowerShell() : null
-    if (isWindows && !powershell) {
+    const windowsBash = isWindows && shell === 'bash' ? resolveWindowsBash() : null
+    const powershell = isWindows && shell !== 'bash' ? resolveWindowsPowerShell() : null
+    if (isWindows && !powershell && !windowsBash) {
       const result = {
         success: false,
         stdout: '',
-        stderr: 'PowerShell is not available on this Windows host.',
+        stderr: `${shell === 'bash' ? 'Bash/WSL' : 'PowerShell'} is not available on this Windows host.`,
         exitCode: null,
         cwd,
       }
@@ -162,10 +165,12 @@ export async function executeUserExecCommand(params: UserExecParams): Promise<Us
       )
       return result
     }
-    const shellCommand = powershell?.cmd ?? 'bash'
+    const shellCommand = windowsBash?.cmd ?? powershell?.cmd ?? 'bash'
     const hostCommand =
       injectBundledNode && !isWindows ? buildSandboxStdinScript(command, 'bash', process.execPath, true) : command
-    const shellArgs = powershell?.args ?? ['-lc', hostCommand]
+    const shellArgs = windowsBash
+      ? [...windowsBash.args, '--noprofile', '--norc']
+      : (powershell?.args ?? ['-lc', hostCommand])
     const outputCapture = createCommandOutputCapture(createCommandOutputCapturePath(toolCallId))
 
     // GUI-launched Electron inherits launchd's minimal PATH; `bash -l` alone doesn't recover
@@ -246,6 +251,7 @@ export async function executeUserExecCommand(params: UserExecParams): Promise<Us
         stdio: [isWindows ? 'pipe' : 'ignore', 'pipe', 'pipe'],
         env: spawnEnv,
         shell: false,
+        windowsHide: true,
         // Keep the command in its own POSIX process group so cancellation also
         // terminates descendants. Windows uses taskkill /T in killProcessTree.
         detached: !isWindows,
@@ -316,7 +322,18 @@ export async function executeUserExecCommand(params: UserExecParams): Promise<Us
         child.stdin.on('error', () => {
           // The process error/close handlers below own the final result.
         })
-        child.stdin.end(buildPowerShellStdinScript(command, injectBundledNode ? process.execPath : undefined), 'utf8')
+        child.stdin.end(
+          windowsBash
+            ? buildSandboxStdinScript(
+                `cd ${shellQuote(cwd)} || exit\n${command}`,
+                'bash',
+                process.execPath,
+                false,
+                true
+              )
+            : buildPowerShellStdinScript(command, injectBundledNode ? process.execPath : undefined),
+          'utf8'
+        )
       }
 
       stdoutStream.on('data', (data: Buffer) => {
