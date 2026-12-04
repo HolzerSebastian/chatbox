@@ -13,9 +13,16 @@ const EMPTY_TOOL_OUTPUT_TEXT = '[Tool returned no output.]'
 export function toTextModelOutput(format: (output: unknown) => string, options: TextModelOutputOptions = {}) {
   return ({ output }: ToolModelOutputOptions): TextToolModelOutput => {
     const value = format(output)
+    const access = asRecord(asRecord(output)?.fileAccess)
+    const accessSource = stringField(access, 'approvalSource')
+    const accessPath = stringField(access, 'path')
+    const receipt =
+      accessPath && typeof access?.approvalRequired === 'boolean'
+        ? `\n\nFilesystem path: ${accessPath}\nApproval required for this invocation: ${access.approvalRequired ? 'yes' : 'no'}\nAuthorization source: ${accessSource ?? 'unknown'}${access.approvalRequired ? '\nApproval dialog visibility: not reported; do not infer whether the user saw it.' : ''}`
+        : ''
     return {
       type: 'text',
-      value: value.trim() ? value : options.emptyFallback || EMPTY_TOOL_OUTPUT_TEXT,
+      value: (value.trim() ? value : options.emptyFallback || EMPTY_TOOL_OUTPUT_TEXT) + receipt,
     }
   }
 }

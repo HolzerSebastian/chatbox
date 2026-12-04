@@ -1,5 +1,6 @@
 // @ts-nocheck — test file with heavily mocked types
-vi.mock('./file-access', () => ({
+vi.mock('./file-access', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./file-access')>()),
   ensureFileAccess: async (_ctx: unknown, path: string) => ({ path }),
   withFileAccess: (ctx: unknown) => ctx,
 }))

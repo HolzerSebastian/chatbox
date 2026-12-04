@@ -31,12 +31,15 @@ import {
   editFile,
   execCode,
   findFiles,
+  getSandboxAllowedRoots,
   getStatus,
   initSandbox,
+  initSandboxWithTempDir,
   listDir,
   normalizeWindowsShellPath,
   readFile,
   resetSandbox,
+  resolveSandboxWorkingDir,
   resolveWindowsBash,
   resolveWindowsPowerShell,
   searchFiles,
@@ -75,6 +78,46 @@ describe.skipIf(process.platform !== 'win32')('native Windows sandbox tools', ()
       platform: 'win32',
     })
   })
+  test('project-relative files use the selected directory while MXC TEMP remains private and stable', async () => {
+    const scratch = resolveSandboxWorkingDir(sessionId)
+    if (!scratch) throw new Error('Missing scratch directory')
+    try {
+      expect(resolveSandboxWorkingDir(sessionId, [workDir])).toBe(workDir)
+      await expect(initSandboxWithTempDir(sessionId, [workDir])).resolves.toEqual({
+        success: true,
+        workingDirectory: workDir,
+        acceptedWorkingDirectories: [workDir],
+      })
+      const result = await execCode({
+        sessionId,
+        language: 'node',
+        code: "const fs=require('fs'),path=require('path');fs.writeFileSync('test.txt','project');fs.writeFileSync(path.join(process.env.TEMP,'temp.txt'),'scratch');console.log(JSON.stringify({cwd:process.cwd(),temp:process.env.TEMP}))",
+      })
+      expect(result, result.stderr).toMatchObject({ exitCode: 0 })
+      const reported = JSON.parse(result.stdout)
+      expect(reported).toEqual({ cwd: workDir, temp: path.join(scratch, '.kid-chat', 'tmp') })
+      expect(getStatus(sessionId).temporaryDirectory).toBe(reported.temp)
+      expect(getSandboxAllowedRoots()).toContain(realpathSync.native(reported.temp))
+      expect(readFileSync(path.join(workDir, 'test.txt'), 'utf8')).toBe('project')
+      expect(existsSync(path.join(scratch, 'test.txt'))).toBe(false)
+      expect(existsSync(path.join(workDir, '.cache'))).toBe(false)
+      const powershell = await execCode({
+        sessionId,
+        language: 'powershell',
+        code: "[Console]::Out.WriteLine((Get-Location).Path); [Console]::Out.WriteLine($env:TEMP); Get-Content -LiteralPath (Join-Path $env:TEMP 'temp.txt')",
+      })
+      expect(powershell, powershell.stderr).toMatchObject({ exitCode: 0 })
+      expect(powershell.stdout).toContain(workDir)
+      expect(powershell.stdout).toContain(reported.temp)
+      expect(powershell.stdout).toContain('scratch')
+      const persisted = await persistSandboxArtifact(path.join(reported.temp, 'temp.txt'), sessionId)
+      expect(persisted).toMatchObject({ success: true })
+      if (!persisted.artifactPath) throw new Error('Missing persisted scratch artifact')
+      expect(readFileSync(persisted.artifactPath, 'utf8')).toBe('scratch')
+    } finally {
+      rmSync(scratch, { recursive: true, force: true })
+    }
+  }, 30_000)
 
   test('main scoped grants accept schema-reordered capabilities and are consumed only once', () => {
     const capability = describeFileAccess(workDir, 'read')
@@ -110,6 +153,16 @@ describe.skipIf(process.platform !== 'win32')('native Windows sandbox tools', ()
       expect(denied.exitCode).not.toBe(0)
       expect(existsSync(sibling)).toBe(false)
       expect(readFileSync(file, 'utf8')).toBe('second')
+      const missingParent = path.join(outside, 'missing', 'new.txt')
+      const unavailable = await execCode({
+        sessionId,
+        language: 'node',
+        fileAccess: describeFileAccess(missingParent, 'write'),
+        code: "throw new Error('must never execute')",
+      })
+      expect(unavailable).toMatchObject({ exitCode: 1, launchFailed: true, errorCode: 'SANDBOX_UNAVAILABLE' })
+      expect(unavailable.stderr).toContain('parent directory exists')
+      expect(existsSync(path.dirname(missingParent))).toBe(false)
     } finally {
       rmSync(outside, { recursive: true, force: true })
     }

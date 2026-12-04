@@ -96,6 +96,7 @@ export class LocalSandboxProvider implements SandboxProvider {
     sessionId?: string
     workingDirectory?: string | null
     homeDirectory?: string
+    temporaryDirectory?: string
   }> {
     if (platform.sandboxStatus) {
       const status = await platform.sandboxStatus({ sessionId: this.sessionId ?? undefined })
@@ -104,6 +105,7 @@ export class LocalSandboxProvider implements SandboxProvider {
         sessionId: this.sessionId ?? undefined,
         workingDirectory: status.workingDirectory,
         homeDirectory: status.homeDirectory,
+        ...(status.temporaryDirectory ? { temporaryDirectory: status.temporaryDirectory } : {}),
       }
     }
     return { initialized: this.initialized, sessionId: this.sessionId ?? undefined }
@@ -111,7 +113,10 @@ export class LocalSandboxProvider implements SandboxProvider {
 
   async resolveWorkingDirectory(sessionId: string): Promise<string | null> {
     if (!platform.sandboxResolveWorkingDir) return null
-    const result = await platform.sandboxResolveWorkingDir({ sessionId })
+    const result = await platform.sandboxResolveWorkingDir({
+      sessionId,
+      workingDirectories: [...this.extraWritableDirs],
+    })
     return result.workingDirectory ?? null
   }
 

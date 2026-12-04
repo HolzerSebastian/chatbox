@@ -6,6 +6,7 @@ const sandboxStatus = vi.fn()
 const sandboxSearch = vi.fn()
 const sandboxInitTemp = vi.fn()
 const sandboxReset = vi.fn()
+const sandboxResolveWorkingDir = vi.fn()
 vi.mock('@/platform', () => ({
   default: {
     get sandboxExecCode() {
@@ -19,6 +20,7 @@ vi.mock('@/platform', () => ({
     },
     sandboxInitTemp: (...args: unknown[]) => sandboxInitTemp(...args),
     sandboxReset: (...args: unknown[]) => sandboxReset(...args),
+    sandboxResolveWorkingDir: (...args: unknown[]) => sandboxResolveWorkingDir(...args),
   },
 }))
 
@@ -34,11 +36,20 @@ beforeEach(() => {
   sandboxSearch.mockReset()
   sandboxInitTemp.mockReset()
   sandboxReset.mockReset()
+  sandboxResolveWorkingDir.mockReset()
   sandboxExecCodeRef.current = sandboxExecCode
   sandboxSearchRef.current = sandboxSearch
 })
 
 describe('LocalSandboxProvider.init', () => {
+  test('resolves the same configured project directory before lazy initialization', async () => {
+    sandboxResolveWorkingDir.mockResolvedValue({ workingDirectory: 'D:\\project' })
+    const provider = new LocalSandboxProvider()
+    provider.setExtraWritableDirs(['D:\\project'])
+    await expect(provider.resolveWorkingDirectory('chat')).resolves.toBe('D:\\project')
+    expect(sandboxResolveWorkingDir).toHaveBeenCalledWith({ sessionId: 'chat', workingDirectories: ['D:\\project'] })
+    expect(sandboxInitTemp).not.toHaveBeenCalled()
+  })
   test('reuses an unchanged successful initialization and its accepted grants', async () => {
     sandboxInitTemp.mockResolvedValue({
       success: true,
@@ -99,6 +110,17 @@ describe('LocalSandboxProvider.search', () => {
 })
 
 describe('LocalSandboxProvider.getStatus', () => {
+  test('reports the private session TEMP separately from the project', async () => {
+    sandboxStatus.mockResolvedValue({
+      state: 'initialized',
+      workingDirectory: 'D:\\project',
+      temporaryDirectory: 'C:\\scratch\\tmp',
+    })
+    await expect(new LocalSandboxProvider().getStatus()).resolves.toMatchObject({
+      workingDirectory: 'D:\\project',
+      temporaryDirectory: 'C:\\scratch\\tmp',
+    })
+  })
   test('returns the host home directory before the sandbox is initialized', async () => {
     sandboxStatus.mockResolvedValue({
       state: 'idle',

@@ -1,6 +1,7 @@
 import { tmpdir } from 'node:os'
 
-vi.mock('./file-access', () => ({
+vi.mock('./file-access', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./file-access')>()),
   ensureFileAccess: async (_ctx: unknown, path: string) => ({ path }),
   withFileAccess: (ctx: unknown) => ctx,
 }))
@@ -328,6 +329,20 @@ describe('filesystem write to sandbox-writable temp (/tmp)', () => {
     expect(logWarn).toHaveBeenCalledWith('Sandbox write failed', {
       exitCode: 1,
       stderr: 'private details'.repeat(500).slice(0, 2000),
+    })
+  })
+
+  test('reports a known preparation failure without claiming the write may have run', async () => {
+    exec.mockResolvedValueOnce({
+      stdout: '',
+      stderr: 'parent missing',
+      exitCode: 1,
+      errorCode: 'SANDBOX_UNAVAILABLE',
+      launchFailed: true,
+    })
+    const result = await execute(getTools().write_file, { file_path: '/tmp/output.txt', content: 'hello' })
+    expect(result).toEqual({
+      error: 'Could not prepare sandbox file access. Check sandbox availability and permissions.',
     })
   })
 

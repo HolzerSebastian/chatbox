@@ -1,5 +1,6 @@
 import { sha256 } from '@noble/hashes/sha256'
 import { bytesToHex } from '@noble/hashes/utils'
+import { FileAccessCapabilitySchema } from '@shared/work-mode-policy'
 import { z } from 'zod'
 import type { ApprovalPauseReason } from '../../message-approval'
 
@@ -106,9 +107,14 @@ export function rememberApproval(
   now = Date.now()
 ): ApprovalRules {
   const key = ruleKey(task, scope)
-  if (rules && hasGrant(rules, key)) return rules
-  if (!Number.isSafeInteger(now) || now < 0) throw new Error('Invalid approval date')
   const capability = fileCapability(task)
+  if (rules && hasGrant(rules, key)) {
+    // Older Legacy Windows exact grants omitted capability metadata. A reviewed
+    // re-grant can add it without changing the original grant date or scope.
+    if (capability && !rules.details?.[key]) return { ...rules, details: { ...rules.details, [key]: { scope, task } } }
+    return rules
+  }
+  if (!Number.isSafeInteger(now) || now < 0) throw new Error('Invalid approval date')
   return {
     v: 2,
     allow: { ...rules?.allow, [key]: now },
@@ -164,7 +170,10 @@ export function hasRememberedApproval(
 function fileCapability(task: string): Record<string, unknown> | undefined {
   try {
     const value = JSON.parse(task)
-    if (value[0] === 2 && value[1]?.kind === 'filesystem' && value[1]?.executionMode === 'sandbox') return value[1]
+    if (value[0] === 2) {
+      const capability = FileAccessCapabilitySchema.safeParse(value[1])
+      if (capability.success) return capability.data
+    }
   } catch {
     return undefined
   }
@@ -187,6 +196,7 @@ function matchesFileCapability(rules: ApprovalRules, task: string, context: Appr
       !allowed ||
       allowed.resourceType !== 'directory' ||
       allowed.access !== requested.access ||
+      allowed.executionMode !== requested.executionMode ||
       allowed.policyKey !== requested.policyKey ||
       allowed.platform !== requested.platform
     )

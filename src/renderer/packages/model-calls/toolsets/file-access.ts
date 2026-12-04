@@ -3,6 +3,25 @@ import { type FileAccessCapability, sameFileAccessCapability } from '@shared/wor
 import { FileMutationApprovalPausedError } from '@/packages/user-exec-approval'
 import platform from '@/platform'
 
+interface FileAccessGrant {
+  path: string
+  token?: string
+  receipt?: {
+    path: string
+    access: 'read' | 'write'
+    approvalRequired: boolean
+    approvalSource: 'workspace' | 'trusted_folder' | 'persistent' | 'invocation'
+  }
+}
+
+/** Report the actual planned resource and authorization, without claiming a dialog was seen. */
+export function fileAccessResult<T extends object>(
+  grant: FileAccessGrant,
+  result: T
+): T & { fileAccess?: FileAccessGrant['receipt'] } {
+  return grant.receipt ? { ...result, fileAccess: grant.receipt } : result
+}
+
 /** Authorize before reading content, including edit previews and image decoding. */
 export async function ensureFileAccess(
   context: { sessionId?: string; provider?: SandboxProvider },
@@ -14,8 +33,9 @@ export async function ensureFileAccess(
     approvalCapability?: FileAccessCapability
     abortSignal?: AbortSignal
     forceApproval?: boolean
+    approvalSource?: unknown
   }
-): Promise<{ path: string; token?: string }> {
+): Promise<FileAccessGrant> {
   options.abortSignal?.throwIfAborted()
   if (context.provider?.type !== 'local') return { path }
   if (!context.sessionId || !platform.sandboxPlanFileAccess || !platform.sandboxApproveFileAccess)
@@ -24,7 +44,13 @@ export async function ensureFileAccess(
   if (!setup.success) throw new Error(setup.error ?? 'Sandbox is unavailable')
   const plan = await platform.sandboxPlanFileAccess({ sessionId: context.sessionId, path, access })
   options.abortSignal?.throwIfAborted()
-  if (plan.authorized) return { path: plan.capability.canonicalPath }
+  const receipt: NonNullable<FileAccessGrant['receipt']> = {
+    path: plan.capability.canonicalPath,
+    access,
+    approvalRequired: false,
+    approvalSource: 'workspace',
+  }
+  if (plan.authorized) return { path: plan.capability.canonicalPath, receipt }
   if (plan.autoAuthorized && !options.forceApproval) {
     const token = await platform.sandboxApproveFileAccess({
       sessionId: context.sessionId,
@@ -32,7 +58,7 @@ export async function ensureFileAccess(
       capability: plan.capability,
       automatic: true,
     })
-    return { path: plan.capability.canonicalPath, token }
+    return { path: plan.capability.canonicalPath, token, receipt: { ...receipt, approvalSource: 'trusted_folder' } }
   }
   if (!options.approved || !sameFileAccessCapability(options.approvalCapability, plan.capability)) {
     throw new FileMutationApprovalPausedError(
@@ -51,7 +77,15 @@ export async function ensureFileAccess(
     capability: plan.capability,
   })
   options.abortSignal?.throwIfAborted()
-  return { path: plan.capability.canonicalPath, token }
+  return {
+    path: plan.capability.canonicalPath,
+    token,
+    receipt: {
+      ...receipt,
+      approvalRequired: options.approvalSource !== 'persistent',
+      approvalSource: options.approvalSource === 'persistent' ? 'persistent' : 'invocation',
+    },
+  }
 }
 
 export function withFileAccess<T extends { provider?: SandboxProvider }>(

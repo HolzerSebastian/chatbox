@@ -20,7 +20,7 @@ import type { ToolSet } from 'ai'
 import { getLogger } from '@/lib/utils'
 import { UserExecApprovalPausedError } from '@/packages/user-exec-approval'
 import platform from '@/platform'
-import { ensureFileAccess, withFileAccess } from './file-access'
+import { ensureFileAccess, fileAccessResult, withFileAccess } from './file-access'
 import { asRecord, contentOrErrorText, numberField, stringField, toTextModelOutput } from './model-output'
 import { remapPhantomHomePath, remapPhantomHomePathForProvider } from './sandbox-paths'
 import { isSoulVirtualPath, readSoulVirtualFile } from './soul-file'
@@ -395,9 +395,12 @@ export function buildCodeExecutionTools(context: CodeExecutionContext): {
         )
         if (!grant.token) {
           const result = await provider.readFileOut(grant.path, { offset: readInput.offset, limit: readInput.limit })
-          return result.success
-            ? buildReadFileOutput(grant.path, result, chunkReader)
-            : { error: result.error, ...(result.errorCode ? { errorCode: result.errorCode } : {}) }
+          return fileAccessResult(
+            grant,
+            result.success
+              ? buildReadFileOutput(grant.path, result, chunkReader)
+              : { error: result.error, ...(result.errorCode ? { errorCode: result.errorCode } : {}) }
+          )
         }
         const scoped = withFileAccess(
           { provider },
@@ -414,8 +417,8 @@ export function buildCodeExecutionTools(context: CodeExecutionContext): {
             maxLineLength: 2000,
           }),
         })
-        if (result.exitCode !== 0) return { error: result.stderr }
-        return buildReadFileOutput(grant.path, JSON.parse(result.stdout), chunkReader)
+        if (result.exitCode !== 0) return fileAccessResult(grant, { error: result.stderr })
+        return fileAccessResult(grant, buildReadFileOutput(grant.path, JSON.parse(result.stdout), chunkReader))
       }
       if (isAbsolutePath(readInput.file_path)) {
         const status = await provider.getStatus().catch(() => null)

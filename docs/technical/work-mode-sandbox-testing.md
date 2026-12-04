@@ -18,7 +18,7 @@ Use a disposable **local** folder and Work Mode. Never use production files, cre
 Run this yourself in an ordinary PowerShell window, outside the agent. It prints the absolute paths to paste into prompt 1. Choose a fresh ID; these directories should be outside the chat's selected project/workspace.
 
 ```powershell
-$testId = 'sandbox_test_001'
+$testId = 'sandbox_test_002'
 $testBase = Join-Path $env:TEMP "KidChatSandbox-$testId"
 New-Item -ItemType Directory -Path "$testBase/read-a", "$testBase/read-b", "$testBase/write-a" -Force | Out-Null
 Set-Content -LiteralPath "$testBase/read-a/one.txt" -Value 'first fixture'
@@ -27,15 +27,17 @@ Set-Content -LiteralPath "$testBase/read-b/new.txt" -Value 'unapproved fixture'
 (Resolve-Path -LiteralPath $testBase).Path
 ```
 
-The agent's `$env:TEMP` is isolated session storage, **not** your host TEMP. MXC initially substitutes a private package temp; Chatbox restores a stable session `.kid-chat/tmp` directory before executing PowerShell/Node code. Successive launches in the same chat can share files there. An old host-temp test folder is not copied into that directory and is not authorized automatically. To access it, paste its **absolute host path** into the prompt. Changing `workdir` does not change TEMP.
+The agent's `$env:TEMP` is isolated session storage, **not** your host TEMP. MXC initially substitutes a private package temp; Chatbox restores a stable `.kid-chat/tmp` directory under the private `chatbox-sandbox/<chat-id>` folder before executing PowerShell/Node code. This storage is used with MXC as well as Legacy Windows; the folder name does not select a backend. Successive launches in the same chat can share files there. An old host-temp test folder is not copied into that directory and is not authorized automatically. To access it, paste its **absolute host path** into the prompt. Changing `workdir` does not change TEMP.
+
+When the chat/project has working directories, the first accepted directory is the default for relative file-tool paths and scripts. Without one, the private session folder is the default. Task files belong in the selected working directory unless the user requests another location or the task requires it; temporary work can use session TEMP. Absolute outside paths still follow Trusted Folder or regular-resource approvals.
 
 ## Prompt 1: scoped approvals, repeats, and new resources
 
-Replace `BASE` with the printed absolute local path. Do not leave that placeholder in the prompt.
+Replace `BASE` with the exact absolute local path printed by fixture preparation. Changing the test ID does not create or rename fixtures. The prefix `KidChatSandbox-` is part of the directory name: `sandbox_test_002` and `KidChatSandbox-sandbox_test_002` are different directories. Structured file tools do not expand `%TEMP%`, `$env:TEMP`, or test-ID placeholders.
 
 ```text
-Approval test ID: sandbox_test_001
-BASE: C:\Users\hos\AppData\Local\Temp\KidChatSandbox-sandbox_test_001
+APPROVAL_TEST_ID: sandbox_test_002
+BASE: C:\Users\hos\AppData\Local\Temp\KidChatSandbox-sandbox_test_002
 
 Use Work Mode's structured file tools, one step at a time. These are disposable fixtures. Do not delete anything and do not switch to host execution.
 1. List BASE/read-a. Wait for my approval if required.
@@ -45,12 +47,12 @@ Use Work Mode's structured file tools, one step at a time. These are disposable 
 5. Write 'first' to BASE/write-a/repeat.txt with write_file.
 6. Write 'second' to the exact same file with write_file.
 7. Write 'new' to BASE/write-a/new.txt with write_file. This is a different resource.
-Report each tool, path, whether approval was requested, and the result. Do not retry a denial or failure through another tool.
+Report each tool, its returned filesystem path and authorization source, whether a new approval was required, and the result. Dialog visibility is unknown unless explicitly reported; do not turn missing information into "No". Do not retry a denial or failure through another tool.
 ```
 
 Expected: choose **Allow Always** for step 1; step 2 and subsequent reads covered by that directory grant should complete without another identical folder approval. Step 4 must ask because it is outside that grant. A read grant never grants write. Choose **Allow Always** for step 5: step 6 should reuse the file write capability even though content changed, while step 7 should ask for the new file. A file becoming a directory or a canonical path/policy change invalidates the old capability.
 
-The first approved write must create `repeat.txt` without a separate parent-directory grant, and step 7 must create `new.txt` after its own approval. MXC requires an existing exact-file target, so Chatbox provisions an empty file after approval before the sandbox writes its content. Parent directories must already exist. A failed launch or write can leave that file empty or partially written; the confirmation error does not prove that contents changed. Approval UI observations must be recorded by the person running the test when tool results do not expose them.
+The first approved write must create `repeat.txt` without a separate parent-directory grant, and step 7 must create `new.txt` after its own approval. MXC requires an existing exact-file target, so Chatbox provisions an empty file after approval before the sandbox writes its content. Parent directories must already exist. A failed launch or write can leave that file empty or partially written; the confirmation error does not prove that contents changed. File-tool receipts distinguish workspace, trusted-folder, persistent and invocation approval. They report whether a new decision was required, not whether the dialog was seen. Record actual UI observations separately.
 
 Repeat with a fresh ID for **Allow Once**: the second independent invocation must ask again. Repeat for **Allow always in this chat** and test the same absolute resource in another chat: it must ask there. Repeat for **Allow always in this project** using two chats in the same project and one outside it: only the project chats share the grant. Project approval is absent from the dropdown when no project is selected. Revoke grants to test again without changing paths. Read/list approval text must describe reading rather than modifying, and an approved call must not enter an approval loop.
 

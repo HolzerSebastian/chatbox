@@ -20,6 +20,61 @@ const task = (value = capability, content = 'test') =>
     capability: value,
   } as ApprovalPauseReason)
 describe('capability approval persistence', () => {
+  test('reviewing an old exact Legacy grant restores metadata without refreshing its date', () => {
+    const legacyTask = task({ ...capability, executionMode: 'legacy' } as never)
+    const initial = rememberApproval(undefined, legacyTask, { type: 'global' }, 1000)
+    const upgraded = rememberApproval({ v: 2, allow: initial.allow }, legacyTask, { type: 'global' }, 2000)
+    expect(upgraded.allow).toEqual(initial.allow)
+    expect(upgraded.details).toEqual(initial.details)
+  })
+  test.each(['sandbox', 'legacy'] as const)(
+    'directory read grants cover child read_file calls in %s mode',
+    (executionMode) => {
+      const directory = { ...capability, access: 'read' as const, executionMode }
+      const folderTask = approvalTaskIdentity(
+        'list_files',
+        { path: directory.path },
+        {
+          type: 'file_mutation_approval',
+          title: 'Read',
+          preview: '',
+          capability: directory,
+        }
+      )
+      const rules = rememberApproval(undefined, folderTask, { type: 'global' })
+      for (const name of ['one.txt', 'two.txt']) {
+        const child = {
+          ...directory,
+          path: `D:/workspace/${name}`,
+          canonicalPath: `D:/workspace/${name}`,
+          resourceType: 'file' as const,
+        }
+        const readTask = approvalTaskIdentity(
+          'read_file',
+          { file_path: child.path },
+          {
+            type: 'file_mutation_approval',
+            title: 'Read',
+            preview: '',
+            capability: child,
+          }
+        )
+        expect(hasRememberedApproval(rules, readTask, { sessionId: 'new-chat' })).toBe(true)
+        const otherMode = approvalTaskIdentity(
+          'read_file',
+          {},
+          {
+            type: 'file_mutation_approval',
+            title: 'Read',
+            preview: '',
+            capability: { ...child, executionMode: executionMode === 'sandbox' ? 'legacy' : 'sandbox' },
+          }
+        )
+        expect(hasRememberedApproval(rules, otherMode, {})).toBe(false)
+      }
+      expect(Object.keys(rules.details ?? {})).toHaveLength(1)
+    }
+  )
   test('covers changed payloads and descendants while retaining resource, operation, policy and project boundaries', () => {
     const rules = rememberApproval(undefined, task(), { type: 'project', id: 'project' }, 1000)
     expect(

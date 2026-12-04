@@ -106,6 +106,7 @@ export interface SandboxProvider {
     sessionId?: string
     workingDirectory?: string | null
     homeDirectory?: string
+    temporaryDirectory?: string
   }>
 
   /**

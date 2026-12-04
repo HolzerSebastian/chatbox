@@ -326,9 +326,12 @@ export function registerSandboxIPCHandlers() {
     return getStatus(params?.sessionId)
   })
 
-  ipcMain.handle('sandbox:resolve-working-dir', (_event, params: { sessionId: string }) => {
-    return { workingDirectory: resolveSandboxWorkingDir(params.sessionId) }
-  })
+  ipcMain.handle(
+    'sandbox:resolve-working-dir',
+    (_event, params: { sessionId: string; workingDirectories?: string[] }) => {
+      return { workingDirectory: resolveSandboxWorkingDir(params.sessionId, params.workingDirectories ?? []) }
+    }
+  )
 
   ipcMain.handle('sandbox:check-availability', async () => {
     try {

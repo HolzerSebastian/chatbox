@@ -265,7 +265,11 @@ ${executionGuidance}
           }
         }
 
-        const baseCwd = context.workingDirectories[0] ?? sandboxWorkingDirectory
+        const acceptedDirectories = sandboxReady ? sandboxProvider?.getAcceptedExtraWritableDirs?.() : undefined
+        const baseCwd =
+          acceptedDirectories === undefined
+            ? (context.workingDirectories[0] ?? sandboxWorkingDirectory)
+            : (acceptedDirectories[0] ?? sandboxWorkingDirectory)
         const cwd = await skillsController.resolveUserExecCwd({ cwd: input.workdir, baseCwd })
         let retryOf: string | undefined
         let retryResolutionError: string | undefined

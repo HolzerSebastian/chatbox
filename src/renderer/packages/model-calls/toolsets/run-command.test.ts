@@ -82,6 +82,31 @@ beforeEach(() => {
 })
 
 describe('run_command', () => {
+  test.each([
+    { accepted: ['/workspace/accepted'], expected: '/workspace/accepted' },
+    { accepted: [], expected: '/sandbox/session-1' },
+  ])(
+    'uses accepted workdirs instead of a rejected first requested directory: $expected',
+    async ({ accepted, expected }) => {
+      const runCommand = vi.fn().mockResolvedValue({ exitCode: 0, stdout: 'ok', stderr: '' })
+      const provider = createProvider(runCommand)
+      if (!provider.getAcceptedExtraWritableDirs) throw new Error('Missing accepted directories')
+      vi.mocked(provider.getAcceptedExtraWritableDirs).mockReturnValue(accepted)
+      const { tool } = buildRunCommandTool({
+        sessionId: 'session-1',
+        platform: 'linux',
+        provider,
+        ensureSandbox: vi.fn().mockResolvedValue({ success: true }),
+        workingDirectories: ['/workspace/rejected', '/workspace/accepted'],
+        approvalMode: 'full_access',
+        requestSmartApproval: vi.fn(),
+      })
+      if (!tool.execute) throw new Error('Missing command execution')
+      await tool.execute({ command: 'pwd' }, { toolCallId: 'workdir', messages: [] } as never)
+      expect(resolveUserExecCwdMock).toHaveBeenCalledWith({ cwd: undefined, baseCwd: expected })
+      expect(runCommand).toHaveBeenCalledWith(expect.objectContaining({ workdir: expected }))
+    }
+  )
   test.each(['smart', 'always_ask', 'full_access'] as const)(
     'scripts keep once-only approval in %s, including legacy and persistent grants',
     async (approvalMode) => {

@@ -24,7 +24,7 @@ import { getLogger } from '@/lib/utils'
 import { requestFileMutationApproval } from '@/packages/user-exec-approval'
 import platform from '@/platform'
 import { buildDeleteFilesTool } from './delete-files'
-import { ensureFileAccess, withFileAccess } from './file-access'
+import { ensureFileAccess, fileAccessResult, withFileAccess } from './file-access'
 import { buildEditStats, buildWriteStats } from './file-mutation-stats'
 import { asRecord, contentOrErrorText, numberField, stringField, toTextModelOutput } from './model-output'
 import { remapPhantomHomePathForProvider } from './sandbox-paths'
@@ -306,6 +306,7 @@ fs.writeFileSync(filePath, content)
     })
     if (result.exitCode === 0) return { success: true }
     log.warn('Sandbox write failed', { exitCode: result.exitCode, stderr: result.stderr.slice(0, 2000) })
+    if (result.launchFailed && result.errorCode === 'SANDBOX_UNAVAILABLE') return fileEditError('SANDBOX_UNAVAILABLE')
     return fileEditError('RESULT_UNCONFIRMED')
   })
 }
@@ -449,7 +450,7 @@ export function buildFilesystemTools(context: FilesystemContext): { tools: ToolS
           language: 'node',
           code: `const fs=require('fs'); const entries=fs.readdirSync(${JSON.stringify(grant.path)},{withFileTypes:true}); console.log(entries.slice(0,500).map(e=>(e.isDirectory()?'dir':'file')+'\\t'+e.name).join('\\n'))`,
         })
-        return result.exitCode === 0 ? { content: result.stdout } : { error: result.stderr }
+        return fileAccessResult(grant, result.exitCode === 0 ? { content: result.stdout } : { error: result.stderr })
       }
       const useSandbox = await shouldUseSandbox(context, listInput.path)
       // Windows bound/temporary absolute paths are real host paths. Use the native file
@@ -539,7 +540,7 @@ function scan(dir){ for(const entry of fs.readdirSync(dir,{withFileTypes:true}))
  for(let i=0;i<lines.length&&rows.length<500;i++)if(pattern?pattern.test(lines[i]):lines[i].includes(query))rows.push(file+':'+(i+1)+':'+lines[i].slice(0,500)); }catch{} }
 } } scan(root);console.log(rows.join('\\n'));`,
         })
-        return result.exitCode === 0 ? { content: result.stdout } : { error: result.stderr }
+        return fileAccessResult(grant, result.exitCode === 0 ? { content: result.stdout } : { error: result.stderr })
       }
       if (await shouldUseSandbox(context, searchInput.path)) {
         const setup = await ensureSandbox(context)
@@ -606,7 +607,10 @@ function scan(dir){ for(const entry of fs.readdirSync(dir,{withFileTypes:true}))
           grant.path,
           writeInput.content
         )
-        return result.success ? { success: true, file_path: grant.path } : { error: result.error }
+        return fileAccessResult(
+          grant,
+          result.success ? { success: true, file_path: grant.path } : { error: result.error }
+        )
       }
       const alreadyApproved = (toolOptions as typeof toolOptions & { approved?: boolean }).approved
       const useSandbox = await shouldUseSandbox(context, writeInput.file_path)
@@ -684,14 +688,17 @@ function scan(dir){ for(const entry of fs.readdirSync(dir,{withFileTypes:true}))
           ...toolOptions,
           forceApproval: edits.length > 1,
         } as never)
-        return editToolResult(
-          await editSandboxFile(
-            withFileAccess(context, grant.token, toolOptions.toolCallId, toolOptions as { approvalSource?: unknown }),
-            grant.path,
-            edits,
-            approvalContext.approvalFileVersion
-          ),
-          grant.path
+        return fileAccessResult(
+          grant,
+          editToolResult(
+            await editSandboxFile(
+              withFileAccess(context, grant.token, toolOptions.toolCallId, toolOptions as { approvalSource?: unknown }),
+              grant.path,
+              edits,
+              approvalContext.approvalFileVersion
+            ),
+            grant.path
+          )
         )
       }
       const useSandbox = await shouldUseSandbox(context, editInput.file_path)

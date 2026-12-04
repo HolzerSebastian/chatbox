@@ -168,6 +168,9 @@ function buildWorkingDirectoryInstruction(
 ## Working Directory & File Paths
 ${dirLine}
 - For files inside the working directory, prefer relative paths. They resolve from the working directory at the start of each tool call.
+- Use the selected chat/project working directory for task files by default. The first accepted working directory is the base for relative paths across file tools and scripts. Work elsewhere only when the user requests it or the task requires it.
+- Use the private session temporary directory for scratch builds, downloads and temporary files: read \`$env:TEMP\` in PowerShell or \`process.env.TEMP\` in Node. This is separate from the host user's TEMP and applies to MXC as well as other backends.
+- Structured file-tool paths are literal; they do not expand \`%TEMP%\`, \`$env:TEMP\` or test-ID placeholders. Copy an explicitly supplied absolute fixture path exactly. Never infer that a path exists just because it resolves syntactically.
 - Use an absolute path when the target is outside the working directory, including a user-granted real directory. For these host paths, prefer the structured file tools instead of passing the path to shell code.
 - \`code_execution\` already starts in the working directory. Do not prepend \`cd <working-directory>\` to commands.
 ${shellPathGuidance}- Do NOT use absolute paths like /home/user or /root — they do not exist here. Write to the working directory instead.
@@ -186,6 +189,9 @@ function buildRunCommandFileProcessingInstruction(
   return `
 ## Working Directory & File Processing
 Sandbox working directory: ${workingDir ? formatPath(workingDir) : '(created when first needed)'}${directories}
+- Use the selected chat/project working directory for task files by default. The first accepted directory is the base for relative paths in file tools and scripts; use another directory only when requested or required by the task.
+- For scratch builds, downloads and temporary files, use the private session TEMP (\`$env:TEMP\` in PowerShell, \`process.env.TEMP\` in Node). Sandbox TEMP is separate from the host user's TEMP, including under MXC.
+- Structured file-tool paths are literal, with no \`%TEMP%\`, \`$env:TEMP\` or test-ID expansion. Copy user-supplied absolute fixture paths exactly and do not claim a folder exists without a successful tool result.
 - Use read_file for sandbox files and explicitly provided absolute user paths; prefer write_file and edit_file for file changes.
 - Do not assume Python, extra packages, or package installation is available.
 `
@@ -195,6 +201,7 @@ function buildToolUseCommunicationInstruction(): string {
   return `
 ## Tool-use Communication
 Before calling tools, write one short visible sentence in the user's language saying what you will do next and why; one sentence covers a batch of related calls. Skip it for trivial single lookups such as reading, listing, or searching.
+When reporting file operations, use the returned filesystem path and authorization receipt. Approval required means a decision was needed for this invocation; workspace, trusted-folder and persistent grants require no new approval. If dialog visibility is not reported, say unknown rather than claiming the dialog was or was not shown. A failed result does not establish that the target exists or that its contents changed.
 `
 }
 

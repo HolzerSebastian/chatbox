@@ -154,13 +154,16 @@ async function fileScopeOf(
   const provider = access?.provider
   const sessionId = access?.sessionId
   let workingDirectory: string | undefined
+  let temporaryDirectory: string | undefined
   if (provider?.type === 'local' && sessionId) {
     await provider.init(sessionId).catch(() => undefined)
     workingDirectory = (await provider.resolveWorkingDirectory(sessionId).catch(() => null)) ?? undefined
+    temporaryDirectory = (await provider.getStatus?.().catch(() => null))?.temporaryDirectory
   }
   const granted = provider?.getAcceptedExtraWritableDirs?.() ?? access?.userWorkingDirectories ?? []
   const roots = [
     ...(workingDirectory ? [workingDirectory] : []),
+    ...(temporaryDirectory ? [temporaryDirectory] : []),
     ...granted.filter((dir) => dir.trim().length > 0),
     ...(isWindowsRenderer() ? [] : TASK_SANDBOX_EXTRA_WRITE_PATHS),
   ]

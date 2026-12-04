@@ -586,6 +586,23 @@ describe('browser upload command', () => {
     expect(browser.request).toHaveBeenCalledTimes(1)
   })
 
+  it('includes private session TEMP for uploads when the working directory is a project', async () => {
+    const browser = createBrowser('')
+    vi.mocked(browser.request).mockResolvedValue(handed)
+    const provider = localSandbox('/project')
+    provider.getStatus = vi.fn(async () => ({
+      initialized: true,
+      workingDirectory: '/project',
+      temporaryDirectory: '/private/session-temp',
+    }))
+    const tool = browserTool(browser, { fileAccess: { sessionId: 's1', provider } })
+    await tool.execute(input, { toolCallId: 'up-temp' })
+    expect(vi.mocked(browser.request).mock.calls[0]?.[0]).toMatchObject({
+      baseDirectory: '/project',
+      allowedRoots: ['/project', '/private/session-temp', '/Users/me/project', '/tmp'],
+    })
+  })
+
   it('hands over approved files only while they are the files the user approved', async () => {
     const browser = createBrowser('')
     vi.mocked(browser.request).mockResolvedValue(handed)

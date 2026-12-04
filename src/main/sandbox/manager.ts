@@ -99,6 +99,7 @@ interface SandboxStatus {
   workingDirectory: string | null
   platform: string
   homeDirectory: string
+  temporaryDirectory?: string
 }
 
 // ─── Per-session sandbox instances ───────────────────────────────────
@@ -119,6 +120,8 @@ interface WritePathValidationResult {
 interface SandboxSession {
   state: SandboxState
   workingDirectory: string | null
+  /** Private scratch storage, independent of the selected project directory. */
+  temporaryDirectory: string | null
   workingDirectoryGrant: WritePathGrant | null
   /** Real directories explicitly granted by the user for approval-free file-tool writes. */
   userWriteGrants: WritePathGrant[]
@@ -180,6 +183,7 @@ function getOrCreateSession(sessionId?: string): SandboxSession {
     session = {
       state: 'idle',
       workingDirectory: null,
+      temporaryDirectory: null,
       workingDirectoryGrant: null,
       userWriteGrants: [],
       initConfigKey: null,
@@ -323,11 +327,12 @@ export function buildConfig(
   // Extra real directories the user granted write access to (sandbox working-directory
   // feature). buildConfig is macOS/Linux-only (Windows skips SRT), so these are POSIX paths.
   userWriteGrants: WritePathGrant[] = [],
-  fileAccesses: FileAccessCapability[] = []
+  fileAccesses: FileAccessCapability[] = [],
+  temporaryDirectory?: string
 ): SandboxRuntimeConfig {
   // buildConfig is only used by the macOS/Linux SRT path; Windows skips SRT (see initSandbox).
   const isMacOS = process.platform === 'darwin'
-  const tempPath = path.join(workDir, '.kid-chat', 'tmp')
+  const tempPath = temporaryDirectory ?? path.join(workDir, '.kid-chat', 'tmp')
   const tempWritePaths = [tempPath]
   // Both the lexical and symlink-resolved forms of each granted dir.
   const userWriteVariants = userWriteGrants.flatMap((grant) => [grant.root, grant.canonicalRoot])
@@ -1062,7 +1067,8 @@ export async function execCode(params: {
       session.userWriteGrants,
       [params.fileAccess, ...(params.fileAccesses ?? [])].filter(
         (grant): grant is FileAccessCapability => grant !== undefined
-      )
+      ),
+      session.temporaryDirectory ?? undefined
     )
   if (isWindows && !legacyWindows && params.language === 'bash')
     return {
@@ -1145,13 +1151,13 @@ export async function execCode(params: {
   // $HOME itself write-free.
   const envOverrides: NodeJS.ProcessEnv = {}
   if (session.workingDirectory) {
-    const cacheDir = path.join(session.workingDirectory, '.cache')
+    const cacheDir = path.join(session.temporaryDirectory ?? session.workingDirectory, '.cache')
     mkdirSync(cacheDir, { recursive: true })
     envOverrides.XDG_CACHE_HOME = cacheDir
     // npm's cache defaults to ~/.npm, which is not writable under SRT now that HOME is
     // real; redirect it so `npm install` keeps working inside the sandbox.
     envOverrides.npm_config_cache = path.join(cacheDir, 'npm')
-    const isolatedTemp = path.join(session.workingDirectory, '.kid-chat', 'tmp')
+    const isolatedTemp = session.temporaryDirectory ?? path.join(session.workingDirectory, '.kid-chat', 'tmp')
     mkdirSync(isolatedTemp, { recursive: true })
     envOverrides.HOME = session.workingDirectory
     envOverrides.TMPDIR = envOverrides.TMP = envOverrides.TEMP = isolatedTemp
@@ -1233,8 +1239,20 @@ export async function execCode(params: {
         path.join(grant.root, name)
       )
     )
-    for (const capability of [params.fileAccess, ...(params.fileAccesses ?? [])])
-      if (capability) prepareMxcFileAccess(capability)
+    try {
+      for (const capability of [params.fileAccess, ...(params.fileAccesses ?? [])])
+        if (capability) prepareMxcFileAccess(capability)
+    } catch (error) {
+      log.warn('MXC scoped file preparation failed', error)
+      return {
+        stdout: '',
+        stderr:
+          'Could not prepare the approved file. Check that its parent directory exists and permits creation, and review the resource again.',
+        exitCode: 1,
+        errorCode: SANDBOX_EXEC_ERROR_CODES.SANDBOX_UNAVAILABLE,
+        launchFailed: true,
+      }
+    }
     const result = await runMxc({
       argv: [cmd, ...args],
       script: buildSandboxStdinScript(params.code, params.language, process.execPath, false, true, envOverrides.TEMP),
@@ -1875,6 +1893,7 @@ export function getStatus(sessionId?: string): SandboxStatus {
     workingDirectory: session?.workingDirectory ?? null,
     platform: process.platform,
     homeDirectory: homedir(),
+    ...(session?.temporaryDirectory ? { temporaryDirectory: session.temporaryDirectory } : {}),
   }
 }
 
@@ -1921,7 +1940,7 @@ export async function checkAvailability(): Promise<{ available: boolean; reason?
 
 /**
  * Initialize a sandbox with a temporary directory for a given session.
- * Creates os.tmpdir()/chatbox-sandbox/<sessionId>/ as the working directory.
+ * Uses the first accepted user directory for work and a private session directory for scratch storage.
  */
 export async function initSandboxWithTempDir(
   sessionId: string,
@@ -1945,12 +1964,14 @@ export async function initSandboxWithTempDir(
         error: 'The sandbox temporary root must be a local filesystem without remote reparse targets',
       }
     mkdirSync(tempBase, { recursive: true })
-    const result = await initSandbox(tempBase, sessionId, userWritePaths)
+    const workingDirectory = getSafeUserWriteGrants(userWritePaths)[0]?.root ?? tempBase
+    const result = await initSandbox(workingDirectory, sessionId, [...userWritePaths, tempBase])
     if (result.success) {
+      getOrCreateSession(sessionId).temporaryDirectory = path.join(tempBase, '.kid-chat', 'tmp')
       return {
         success: true,
-        workingDirectory: tempBase,
-        acceptedWorkingDirectories: result.acceptedWorkingDirectories,
+        workingDirectory,
+        acceptedWorkingDirectories: result.acceptedWorkingDirectories?.filter((directory) => directory !== tempBase),
       }
     }
     return result
@@ -1962,16 +1983,16 @@ export async function initSandboxWithTempDir(
 }
 
 /**
- * Compute the deterministic working directory for a session's temp sandbox without
+ * Compute the working directory for a session without
  * creating it or initializing the sandbox. Mirrors the tempBase path used by
  * initSandboxWithTempDir, so callers can tell the model its working directory before the
  * sandbox lazily initializes on first tool call. Returns null for invalid session ids.
  */
-export function resolveSandboxWorkingDir(sessionId: string): string | null {
+export function resolveSandboxWorkingDir(sessionId: string, userWritePaths: string[] = []): string | null {
   if (!sessionId || /[/\\]/.test(sessionId) || sessionId === '.' || sessionId === '..') {
     return null
   }
-  return path.join(getSandboxTmpRoot(), sessionId)
+  return getSafeUserWriteGrants(userWritePaths)[0]?.root ?? path.join(getSandboxTmpRoot(), sessionId)
 }
 
 type SandboxCopyTarget = { ok: true; workDir: string; targetPath: string } | { ok: false; error: string }
@@ -2266,6 +2287,7 @@ export function getSandboxAllowedRoots(): string[] {
   for (const session of sessions.values()) {
     if (session.workingDirectory) {
       roots.add(safeRealpathSync(session.workingDirectory))
+      if (session.temporaryDirectory) roots.add(safeRealpathSync(session.temporaryDirectory))
       hasLiveSession = true
     }
   }

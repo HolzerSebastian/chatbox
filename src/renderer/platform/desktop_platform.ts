@@ -536,7 +536,7 @@ export default class DesktopPlatform implements Platform {
     return this.ipc.invoke('sandbox:status', params)
   }
 
-  public async sandboxResolveWorkingDir(params: { sessionId: string }) {
+  public async sandboxResolveWorkingDir(params: { sessionId: string; workingDirectories?: string[] }) {
     return this.ipc.invoke('sandbox:resolve-working-dir', params)
   }
 

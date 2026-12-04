@@ -84,10 +84,11 @@ export async function persistSandboxArtifact(
       getSessionWorkingDirectory(sessionId) ?? path.join(getSandboxTmpRoot(), sessionId)
     )
     const sessionArtifactsRoot = safeRealpathSync(path.join(getSandboxArtifactsRoot(), sessionId))
+    const sessionScratchRoot = safeRealpathSync(path.join(getSandboxTmpRoot(), sessionId))
     const sharedSandboxTmpRoot = safeRealpathSync(getSandboxTmpRoot())
     const sharedArtifactsRoot = safeRealpathSync(getSandboxArtifactsRoot())
     const isInsideRoot = (root: string) => resolvedSource === root || resolvedSource.startsWith(root + path.sep)
-    const insideSessionManagedRoot = [sessionWorkingRoot, sessionArtifactsRoot].some(isInsideRoot)
+    const insideSessionManagedRoot = [sessionWorkingRoot, sessionScratchRoot, sessionArtifactsRoot].some(isInsideRoot)
     const insideSharedManagedRoot = [sharedSandboxTmpRoot, sharedArtifactsRoot].some(isInsideRoot)
     const insideExtraWriteRoot = getSandboxExtraWriteRoots().some(
       (root) => resolvedSource === root || resolvedSource.startsWith(root + path.sep)

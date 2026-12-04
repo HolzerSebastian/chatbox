@@ -8,6 +8,13 @@ import { z } from 'zod'
 const state = vi.hoisted(() => ({ approvalRules: undefined as ApprovalRules | undefined }))
 const flush = vi.hoisted(() => vi.fn().mockResolvedValue(undefined))
 const warn = vi.hoisted(() => vi.fn())
+const filePlan = vi.hoisted(() => vi.fn())
+vi.mock('@/platform', () => ({
+  default: {
+    sandboxPlanFileAccess: filePlan,
+    sandboxApproveFileAccess: vi.fn(async () => 'scoped-token'),
+  },
+}))
 vi.mock('@/lib/utils', () => ({ getLogger: () => ({ warn }) }))
 vi.mock('@/settings-runtime', () => ({
   settingsService: {
@@ -19,6 +26,7 @@ vi.mock('@/settings-runtime', () => ({
 }))
 
 import { AppActionApprovalPausedError } from './app-action-approval'
+import { ensureFileAccess, fileAccessResult } from './model-calls/toolsets/file-access'
 import { rememberToolApproval, revokePersistentApprovals, withRememberedApprovals } from './remembered-approvals'
 import {
   CommandEscalationApprovalPausedError,
@@ -49,6 +57,60 @@ beforeEach(() => {
 })
 
 describe('remembered tool approval execution', () => {
+  it.each(['sandbox', 'legacy'] as const)(
+    'a remembered list grant authorizes child reads in %s without a new decision',
+    async (executionMode) => {
+      const directory = {
+        kind: 'filesystem' as const,
+        access: 'read' as const,
+        resourceType: 'directory' as const,
+        path: 'D:/fixtures/read-a',
+        canonicalPath: 'D:/fixtures/read-a',
+        platform: 'win32' as const,
+        policyKey: 'a'.repeat(64),
+        executionMode,
+      }
+      state.approvalRules = rememberApproval(
+        undefined,
+        approvalTaskIdentity(
+          'list_files',
+          {},
+          {
+            type: 'file_mutation_approval',
+            title: 'Read',
+            preview: '',
+            capability: directory,
+          }
+        ),
+        { type: 'global' }
+      )
+      filePlan.mockImplementation(async ({ path }) => ({
+        authorized: false,
+        capability: { ...directory, path, canonicalPath: path, resourceType: 'file' },
+      }))
+      const context = {
+        sessionId: 'new-chat',
+        provider: { type: 'local', init: async () => ({ success: true }) } as never,
+      }
+      const execute = vi.fn(async (input, options) => {
+        const grant = await ensureFileAccess(context, input.file_path, 'read', options)
+        return fileAccessResult(grant, { content: 'fixture' })
+      })
+      const tool = withRememberedApprovals(
+        { read_file: { inputSchema: z.unknown(), execute } },
+        { sessionId: 'new-chat' }
+      ).read_file
+      for (const name of ['one.txt', 'two.txt']) {
+        await expect(tool.execute?.({ file_path: `${directory.path}/${name}` }, options)).resolves.toMatchObject({
+          content: 'fixture',
+          fileAccess: { approvalRequired: false, approvalSource: 'persistent' },
+        })
+      }
+      await expect(tool.execute?.({ file_path: 'D:/fixtures/read-b/new.txt' }, options)).rejects.toBeInstanceOf(
+        FileMutationApprovalPausedError
+      )
+    }
+  )
   it('revokes every scope and serializes a grant followed by revocation', async () => {
     await rememberToolApproval(part, { type: 'global' })
     await rememberToolApproval(part, { type: 'chat', id: 'chat-a' })

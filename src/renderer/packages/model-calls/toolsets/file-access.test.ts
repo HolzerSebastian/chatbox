@@ -5,7 +5,8 @@ import { beforeEach, describe, expect, test, vi } from 'vitest'
 const { plan, approve } = vi.hoisted(() => ({ plan: vi.fn(), approve: vi.fn() }))
 vi.mock('@/platform', () => ({ default: { sandboxPlanFileAccess: plan, sandboxApproveFileAccess: approve } }))
 
-import { ensureFileAccess, ensureFileAccesses } from './file-access'
+import { ensureFileAccess, ensureFileAccesses, fileAccessResult } from './file-access'
+import { contentOrErrorText, toTextModelOutput } from './model-output'
 
 const capability = {
   kind: 'filesystem' as const,
@@ -27,6 +28,60 @@ beforeEach(() => {
   vi.clearAllMocks()
 })
 describe('scoped file approval gate', () => {
+  test.each([
+    {
+      authorized: true,
+      autoAuthorized: false,
+      approved: false,
+      source: undefined,
+      expectedSource: 'workspace',
+      required: false,
+    },
+    {
+      authorized: false,
+      autoAuthorized: true,
+      approved: false,
+      source: undefined,
+      expectedSource: 'trusted_folder',
+      required: false,
+    },
+    {
+      authorized: false,
+      autoAuthorized: false,
+      approved: true,
+      source: 'persistent',
+      expectedSource: 'persistent',
+      required: false,
+    },
+    {
+      authorized: false,
+      autoAuthorized: false,
+      approved: true,
+      source: undefined,
+      expectedSource: 'invocation',
+      required: true,
+    },
+  ])('reports the canonical path and $expectedSource authorization, including failures', async (scenario) => {
+    plan.mockResolvedValue({ authorized: scenario.authorized, autoAuthorized: scenario.autoAuthorized, capability })
+    const grant = await ensureFileAccess(context, 'different-input-alias', 'read', {
+      toolCallId: 'receipt',
+      approved: scenario.approved,
+      approvalCapability: capability,
+      approvalSource: scenario.source,
+    })
+    const result = fileAccessResult(grant, { error: 'ENOENT' })
+    expect(result.fileAccess).toEqual({
+      path: capability.canonicalPath,
+      access: 'read',
+      approvalRequired: scenario.required,
+      approvalSource: scenario.expectedSource,
+    })
+    const output = toTextModelOutput(contentOrErrorText)({ output: result })
+    expect(output.value).toContain(`Filesystem path: ${capability.canonicalPath}`)
+    expect(output.value).toContain(`Approval required for this invocation: ${scenario.required ? 'yes' : 'no'}`)
+    expect(output.value).toContain('ENOENT')
+    if (scenario.required) expect(output.value).toContain('Approval dialog visibility: not reported')
+  })
   test('automatic trusted access uses one scoped token; higher risk still pauses', async () => {
     plan.mockResolvedValue({ authorized: false, autoAuthorized: true, tier: 'trusted', capability })
     await expect(ensureFileAccess(context, capability.path, 'read', { toolCallId: 'trusted' })).resolves.toMatchObject({
@@ -132,7 +187,7 @@ describe('scoped file approval gate', () => {
         approved: true,
         approvalCapability: capability,
       })
-    ).resolves.toEqual({ path: capability.path, token: 'one-use-token' })
+    ).resolves.toMatchObject({ path: capability.path, token: 'one-use-token' })
     plan.mockResolvedValue({ authorized: false, capability: { ...capability, canonicalPath: 'D:/different/file.txt' } })
     await expect(
       ensureFileAccess(context, capability.path, 'read', {
@@ -144,7 +199,7 @@ describe('scoped file approval gate', () => {
   })
   test('authorized workspace operations require no approval, and missing enforcement is closed', async () => {
     plan.mockResolvedValue({ authorized: true, capability })
-    await expect(ensureFileAccess(context, capability.path, 'read', { toolCallId: 'call' })).resolves.toEqual({
+    await expect(ensureFileAccess(context, capability.path, 'read', { toolCallId: 'call' })).resolves.toMatchObject({
       path: capability.path,
     })
     expect(approve).not.toHaveBeenCalled()

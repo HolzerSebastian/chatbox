@@ -71,10 +71,13 @@ import {
   buildConfig,
   editFile,
   execCode,
+  getStatus,
   initSandbox,
+  initSandboxWithTempDir,
   normalizeWindowsShellPath,
   resetSandbox,
   resetWindowsPowerShellResolutionCache,
+  resolveSandboxWorkingDir,
   resolveWindowsBash,
   resolveWindowsPowerShell,
   shellEscape,
@@ -86,6 +89,34 @@ const originalPlatform = process.platform
 function setPlatform(p: NodeJS.Platform) {
   Object.defineProperty(process, 'platform', { value: p, configurable: true })
 }
+
+test('default directory resolution and initialization use the first accepted project, with private scratch storage', async () => {
+  const root = mkdtempSync(path.join(tmpdir(), 'kid-chat-workdir-default-'))
+  const sessionId = path.basename(root)
+  const scratch = resolveSandboxWorkingDir(sessionId)
+  if (!scratch) throw new Error('Missing scratch directory')
+  const first = path.join(root, 'project')
+  const second = path.join(root, 'other')
+  mkdirSync(first)
+  mkdirSync(second)
+  const requested = [path.join(root, 'missing'), first, second]
+  try {
+    setPlatform('win32')
+    expect(resolveSandboxWorkingDir(sessionId, requested)).toBe(first)
+    const result = await initSandboxWithTempDir(sessionId, requested)
+    expect(result).toEqual({ success: true, workingDirectory: first, acceptedWorkingDirectories: [first, second] })
+    expect(getStatus(sessionId).workingDirectory).toBe(first)
+    await expect(writeFile('test.txt', 'project content', sessionId)).resolves.toEqual({ success: true })
+    expect(readFileSync(path.join(first, 'test.txt'), 'utf8')).toBe('project content')
+    expect(existsSync(path.join(scratch, 'test.txt'))).toBe(false)
+    expect(resolveSandboxWorkingDir(sessionId, [path.join(root, 'missing')])).toBe(scratch)
+  } finally {
+    await resetSandbox(sessionId)
+    setPlatform(originalPlatform)
+    rmSync(root, { recursive: true, force: true })
+    rmSync(scratch, { recursive: true, force: true })
+  }
+})
 
 test('Unix sandbox reads deny the host root and re-allow only workspace/runtime paths', () => {
   const workspace = path.join(tmpdir(), 'kid-chat-unix-config-fixture')
