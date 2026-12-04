@@ -41,6 +41,7 @@ export const LicenseKeyView = forwardRef<HTMLDivElement, LicenseKeyViewProps>(({
     activate,
     deactivate,
     setIsDeactivating,
+    refreshLicense,
   } = useLicenseActivation({
     settings: {
       licenseKey,
@@ -153,6 +154,11 @@ export const LicenseKeyView = forwardRef<HTMLDivElement, LicenseKeyViewProps>(({
               </Button>
             )}
           </Flex>
+          {activated && (
+            <Button variant="subtle" onClick={() => void refreshLicense()}>
+              Refresh license details online
+            </Button>
+          )}
           {activated && (
             <Flex gap="xs" align="center">
               <Text c="chatbox-success">{t('License Activated')}</Text>

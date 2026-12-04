@@ -2,6 +2,7 @@ import { Image } from '@mantine/core'
 import type { ModelProvider } from '@shared/types'
 import { useProviders } from '@/hooks/useProviders'
 import { getProviderIconSrc } from '@/utils/providerIconSrc'
+import { localResource } from '@/utils/remote-resource'
 import CustomProviderIcon from '../CustomProviderIcon'
 import ProviderIcon from './ProviderIcon'
 
@@ -17,7 +18,7 @@ export default function ProviderImageIcon(props: {
   const providerInfo = providers.find((p) => p.id === provider)
 
   if (providerInfo?.isCustom) {
-    return providerInfo.iconUrl ? (
+    return localResource(providerInfo.iconUrl) ? (
       <Image w={size} h={size} src={providerInfo.iconUrl} alt={providerInfo.name} />
     ) : (
       <CustomProviderIcon providerId={providerInfo.id} providerName={providerInfo.name} size={size} />

@@ -9,7 +9,6 @@ import { useTranslation } from 'react-i18next'
 import { cancelConfetti, confetti } from '@/components/Confetti'
 import { navigateToSettings } from '@/modals/settings-navigation'
 import { buildChatboxUrl } from '@/packages/remote'
-import platform from '@/platform'
 import { authInfoStore, useAuthInfoStore } from '@/stores/authInfoStore'
 import { onboardingStore, useOnboardingStore } from '@/stores/onboardingStore'
 import * as premiumActions from '@/stores/premiumActions'
@@ -716,8 +715,7 @@ Chatbox is an **all-in-one AI chat client** that supports 30+ mainstream models 
         apiMessages.push({ role: 'user', content })
 
         // Send request with current onboarding step
-        const { uuid: deviceId } = await platform.getConfig()
-        const response = await sendGuideMessage(apiMessages, deviceId, {
+        const response = await sendGuideMessage(apiMessages, {
           onboardingStep,
           isLoggedIn,
           signal: abortControllerRef.current.signal,

@@ -117,7 +117,7 @@ describe('on-demand Chatbox catalog', () => {
     await act(async () => {
       await result.current.refetch()
     })
-    expect(result.current.chatboxAIModelList?.license.plan).toBe('pro')
+    await waitFor(() => expect(result.current.chatboxAIModelList?.license.plan).toBe('pro'))
   })
   it('does not poll a catalog after a trial expires or refresh it on app focus', async () => {
     vi.useFakeTimers()

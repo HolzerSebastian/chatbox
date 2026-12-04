@@ -50,18 +50,13 @@ function buildHeaders(options: RequestOptions, url: string): Headers {
     headers.set('Content-Type', 'application/json')
   }
 
-  if (options.useProxy && !isLocalHost(url) && platform.type !== 'mobile' && platform.type !== 'desktop') {
-    headers.set('CHATBOX-TARGET-URI', url)
-    headers.set('CHATBOX-PLATFORM', platform.type)
-  }
-
   return headers
 }
 
 async function doRequest(url: string, options: RequestOptions): Promise<Response> {
   const { signal, retry = 3, useProxy = false, method } = options
   let body = options.body
-  let requestUrl = url
+  const requestUrl = url
   const headers = buildHeaders(options, url)
   // Encode multipart bodies before crossing the native IPC boundary. Request supplies
   // the matching boundary without manually constructing multipart image uploads.
@@ -75,12 +70,6 @@ async function doRequest(url: string, options: RequestOptions): Promise<Response
   const nativeBackgroundStream =
     platform.type === 'mobile' && backgroundStreamPrototypeEnabled && isBackgroundStreamRequest(url, body, headers)
 
-  if (useProxy && !isLocalHost(url) && platform.type !== 'mobile' && platform.type !== 'desktop') {
-    const version = await platform.getVersion()
-    headers.set('CHATBOX-VERSION', version || 'unknown')
-    requestUrl = 'https://cors-proxy.chatboxai.app/proxy-api/completions'
-  }
-
   const makeRequest = async () => {
     let res: Response
     if (platform.type === 'mobile' && (useProxy || nativeBackgroundStream)) {
@@ -88,7 +77,14 @@ async function doRequest(url: string, options: RequestOptions): Promise<Response
     } else if (platform.type === 'desktop' && useProxy && !isLocalHost(url)) {
       res = await desktopDirectRequestFromWindow(requestUrl, method, headers, body, signal)
     } else {
-      res = await fetch(requestUrl, { method, headers, body, signal })
+      res = await fetch(requestUrl, {
+        method,
+        headers,
+        body,
+        signal,
+        credentials: 'omit',
+        referrerPolicy: 'no-referrer',
+      })
     }
 
     if (!res.ok) {

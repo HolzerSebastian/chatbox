@@ -140,6 +140,7 @@ const KnowledgeBasePage: React.FC = () => {
     vision: string
     rerank: string
   } | null>(null)
+  const [loadingChatboxModels, setLoadingChatboxModels] = useState(false)
 
   const canUseChatboxAIProvider = useMemo(() => {
     return !!(chatboxAIModels && licenseKey)
@@ -300,20 +301,19 @@ const KnowledgeBasePage: React.FC = () => {
     void checkPlatform()
   }, [])
 
-  // Fetch Chatbox AI models configuration
-  useEffect(() => {
-    const fetchChatboxAIModels = async () => {
-      try {
-        const config = await remote.getRemoteConfig('knowledge_base_models')
-        if (config.knowledge_base_models) {
-          setChatboxAIModels(config.knowledge_base_models)
-        }
-      } catch (error) {
-        toastError(t('Failed to fetch Chatbox AI models config, Error: {{error}}', { error: error }))
+  const fetchChatboxAIModels = async () => {
+    setLoadingChatboxModels(true)
+    try {
+      const config = await remote.getRemoteConfig('knowledge_base_models')
+      if (config.knowledge_base_models) {
+        setChatboxAIModels(config.knowledge_base_models)
       }
+    } catch (error) {
+      toastError(t('Failed to fetch Chatbox AI models config, Error: {{error}}', { error: error }))
+    } finally {
+      setLoadingChatboxModels(false)
     }
-    void fetchChatboxAIModels()
-  }, [t])
+  }
 
   const createKb = async () => {
     if (!newKbName) return
@@ -433,6 +433,11 @@ const KnowledgeBasePage: React.FC = () => {
       <Modal opened={showCreate} onClose={() => setShowCreate(false)} title={t('Create Knowledge Base')} centered>
         <Stack gap="md">
           <KnowledgeBaseNameInput value={newKbName} onChange={setNewKbName} autoFocus />
+          {licenseKey && (
+            <Button variant="subtle" loading={loadingChatboxModels} onClick={() => void fetchChatboxAIModels()}>
+              Load Chatbox AI models online
+            </Button>
+          )}
 
           <KnowledgeBaseProviderModeSelect
             value={newProviderMode}

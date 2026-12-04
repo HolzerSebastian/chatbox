@@ -276,7 +276,6 @@ describe('ChatboxAI openai-responses models', () => {
         baseURL: expect.stringContaining('/gateway/openai-responses/v1'),
         headers: {
           'Instance-Id': 'test-instance',
-          'chatbox-session-id': 'session-123',
           'chatbox-agent-mode': 'true',
         },
         fetch: expect.any(Function),

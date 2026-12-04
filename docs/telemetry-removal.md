@@ -1,5 +1,7 @@
 # Telemetry and background network audit
 
+The later [domain and request review](network-request-review.md) found additional paths missed by this audit, including local-parser uploads, third-party provider routing through Chatbox and device metadata. That review and its address inventory describe the latest changes; the earlier verification counts below refer to their respective passes.
+
 The audit was completed before changes. [The candidate inventory](telemetry-candidates.md) records matching files and original line numbers from 2,596 tracked text files, including source, workspace packages, tests, scripts, build configuration, assets and documentation. It distinguishes potential reporting from ordinary network operations. Binary artifacts, installed dependencies and ignored build caches are not a line-by-line source audit; dependency behavior was checked at the integration points described below.
 
 | Finding | Original implementation | Result |
@@ -33,14 +35,14 @@ The follow-up audit also removed automatic functional requests. Removing collect
 
 | Feature | Network trigger after the follow-up changes |
 | --- | --- |
-| License and quota | Startup and global quota hints read saved license details. Opening the Chatbox account/license settings, signing in, activating a license, checking image cost or generating images can contact the account/billing service |
-| Chatbox model catalogs | Shared hooks are disabled by default. Opening the selector with Chatbox selected or expanding its provider row explicitly refreshes it. Changing entitlement, focusing or reconnecting the app does not refresh it |
+| License and quota | Startup and global quota hints read saved license details. Account/license screens require an explicit online load/refresh action. Signing in, activating a license, checking image cost or generating images can contact the account/billing service |
+| Chatbox model catalogs | Shared hooks are disabled by default. The selector's explicit “Refresh Chatbox models” action or Fetch Models in provider settings refreshes it. Opening/expanding the selector, changing entitlement, focusing or reconnecting the app does not refresh it |
 | Other image catalogs | Bundled model registry supplies local catalogs. An explicit OpenRouter catalog request contacts OpenRouter directly, without falling back to Chatbox |
 | OAuth credentials | No proactive refresh timer or expired-token refresh on UI mount. A provider request can refresh its required credentials |
-| Copilots | The home page reads cached recommendations only. Opening the remote copilot browser/search requests the catalog |
+| Copilots | The home page and local overview read cached recommendations only. Explicit online browsing/search requests the catalog |
 | MCP | Startup registers idle servers without connecting or spawning processes. Explicit connect/configuration actions or a submitted agent task using enabled tools can connect them |
 | Skills | Local listings and bundled skills stay local. Opening/searching the marketplace and explicitly installing a skill can download content. Online translation requires enabling “Translate online (Microsoft)” for the current view; saved preferences alone cannot upload descriptions |
-| Error messages | Toasts no longer send error text for automatic online translation. The explicit error-translation action remains available |
+| Error messages | Toasts no longer send error text for automatic online translation. The explicit “Translate online (Microsoft)” action remains available; translator failure never sends text to a second provider |
 | Saved remote images | Markdown, general image components, picture galleries and generated-image history require “Load external image” before exposing remote sources or probing their dimensions. Remote avatar URLs and remote session wallpaper are replaced by local defaults |
 | HTML previews | Generated HTML uses local iframe documents rather than the upstream preview service. External resources and scripts are blocked by default; meta refresh is removed. “Load external resources” explicitly enables scripts and external requests. Task-created local preview servers and explicitly opened mobile previews remain functional |
 | Interrupted document work | Pending/processing knowledge-base files are paused on startup; pending/indexing session attachments are failed until explicitly retried. Cleanup failure prevents worker startup rather than resuming uploads |

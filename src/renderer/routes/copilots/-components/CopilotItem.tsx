@@ -17,6 +17,7 @@ import { ScalableIcon } from '@/components/common/ScalableIcon'
 import { ImageInStorage } from '@/components/Image'
 import { useMyCopilots } from '@/hooks/useCopilots'
 import * as remote from '@/packages/remote'
+import { localResource } from '@/utils/remote-resource'
 import CopilotDetailModal from './CopilotDetailModal'
 
 export interface CopilotItemProps {
@@ -66,7 +67,7 @@ export function CopilotItem({ copilot, type = 'local', highlightTerm = '' }: Cop
         <Flex align="center" gap="xs">
           {avatar?.type === 'storage-key' || avatar?.type === 'url' || picUrl ? (
             <Avatar
-              src={avatar?.type === 'storage-key' ? '' : avatar?.url || picUrl}
+              src={avatar?.type === 'storage-key' ? undefined : localResource(avatar?.url || picUrl)}
               alt={name}
               size={36}
               radius="lg"

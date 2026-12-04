@@ -4,15 +4,43 @@ import fs from 'node:fs'
 import test from 'node:test'
 
 test('runtime source and build integrations cannot reintroduce telemetry collectors', () => {
-  const files = execFileSync('git', ['ls-files', 'src', 'packages', '.erb/configs'], { encoding: 'utf8' })
+  const deleted = new Set(execFileSync('git', ['diff', '--name-only', '--diff-filter=D'], { encoding: 'utf8' }).trim().split('\n'))
+  const files = execFileSync('git', ['ls-files', '--cached', '--others', '--exclude-standard', 'src', 'packages', '.erb/configs'], { encoding: 'utf8' })
     .trim().split('\n').filter(file => /\.(?:tsx?|[cm]?js|html|ejs)$/.test(file) && !/\.(?:test|spec)\.|\.stories\.|\/testing\//.test(file))
   files.push('electron.vite.config.ts')
   for (const file of files) {
+    if (deleted.has(file)) continue
     const source = fs.readFileSync(file, 'utf8')
     assert.doesNotMatch(source, /from ['"]@sentry\/|import\(['"]@sentry\/|require\(['"]@sentry\//, file)
     assert.doesNotMatch(source, /googletagmanager\.com|google-analytics\.com|sentry\.midway\.run|plausible\.midway\.run/, file)
     assert.doesNotMatch(source, /\/api\/(?:auto_upgrade|system_copilots\/record_usage|user\/behavior_events\/record|copilots\/share-record|report_content)|\/chatbox_need_update\//, file)
+    assert.doesNotMatch(source, /cors-proxy\.chatboxai\.app|chatboxapp\.xyz|chatbox-pro\.pages\.dev/, file)
+    assert.doesNotMatch(source, /['"]CHATBOX-(?:PLATFORM(?:-TYPE)?|OS|VERSION|CHANNEL)['"]|['"]X-Device-ID['"]|\bdevice_id\s*:|uuid:\s*this\.config\.uuid|['"]chatbox-session-id['"]/, file)
   }
+})
+
+test('online account/catalog actions cannot be triggered by merely opening local screens', () => {
+  const read = file => fs.readFileSync(file, 'utf8')
+  assert.doesNotMatch(read('src/renderer/index.tsx'), /setup\/protect/)
+  assert.doesNotMatch(read('packages/chatbox-core/src/utils/chat-export.ts'), /<img[^>]+https?:\/\//)
+  assert.doesNotMatch(read('src/renderer/packages/model-setting-utils/base-config.ts'), /getModelManifest|listRemoteProviderModels/)
+  assert.doesNotMatch(read('src/renderer/packages/model-calls/toolsets/session-attachment-rag.ts'), /getSessionRagConfig/)
+  assert.doesNotMatch(read('src/renderer/stores/sessionHelpers.ts'), /remote\.getSessionRagConfig|allowChatboxAIFallback/)
+  assert.match(read('src/renderer/stores/sessionHelpers.ts'), /return options\.forceChatboxAIFallback === true/)
+  assert.doesNotMatch(read('src/renderer/packages/translation/service.ts'), /const secondary|await secondary|fallbackTexts/)
+  assert.doesNotMatch(read('src/renderer/packages/mcp/oauth-provider.ts'), /clientMetadataUrl|client_uri/)
+  assert.doesNotMatch(read('src/renderer/routes/settings/advanced.tsx'), /gstatic\.com|CONNECTIVITY_CHECK_URL/)
+  assert.match(read('src/renderer/routes/settings/advanced.tsx'), /useState\(''\)/)
+  assert.match(read('src/renderer/routes/settings/provider/chatbox-ai/-components/useLicenseActivation.ts'), /enabled: false/)
+  assert.doesNotMatch(read('src/renderer/routes/settings/provider/chatbox-ai/-components/useLicenseActivation.ts'), /prevKeyRef|isUserInput/)
+  assert.match(read('src/renderer/hooks/useCopilots.ts'), /enabled = false/)
+  assert.match(read('src/renderer/components/ModelSelectorV2/index.tsx'), /onClick=\{\(\) => void refetchChatboxAIModels\(\)\}/)
+  assert.match(read('src/renderer/stores/premiumActions.ts'), /instanceName: 'KID-Chat'/)
+  const installer = read('assets/installer.nsh')
+  const initialization = installer.slice(installer.indexOf('!macro customInit'))
+  assert.match(initialization, /\$\{If\} \$\{Silent\}[\s\S]*?SetErrorLevel 2[\s\S]*?Quit[\s\S]*?\$\{EndIf\}/)
+  assert.doesNotMatch(initialization, /inetc::get \/SILENT/)
+  assert.match(initialization, /Would you like to download and install it now/)
 })
 
 test('reporting SDKs and update/logging transports are absent from direct dependencies', () => {

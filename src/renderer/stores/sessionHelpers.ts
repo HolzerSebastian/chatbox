@@ -272,7 +272,6 @@ function hasParsedText(content: string): boolean {
 }
 
 type LocalParserFallbackOptions = {
-  allowChatboxAIFallback?: boolean
   forceChatboxAIFallback?: boolean
 }
 
@@ -281,7 +280,7 @@ function canFallbackToChatboxAI(): boolean {
 }
 
 function isChatboxAIFallbackAllowed(options: LocalParserFallbackOptions): boolean {
-  return Boolean(options.forceChatboxAIFallback) || options.allowChatboxAIFallback !== false
+  return options.forceChatboxAIFallback === true
 }
 
 function requireChatboxAIParserLicense(): never {
@@ -341,13 +340,10 @@ async function canUseSessionAttachmentRag(): Promise<boolean> {
     return false
   }
 
-  const value = !!(await remote.getSessionRagConfig({ licenseKey: licenseKey || undefined }).catch(() => undefined))
-    ?.capabilities?.session_attachment_embedding
-  log.debug(
-    `${SESSION_ATTACHMENT_RAG_LOG_PREFIX} Capability fetched: embedding=${value}, hasLicense=${Boolean(licenseKey)}, platform=${platform.type}`
-  )
-  sessionRagCapabilityCache = { key: capabilityCacheKey, value }
-  return value
+  // A license does not authorize uploading draft attachments for embedding.
+  // Retrieval requires a model the user explicitly configured.
+  sessionRagCapabilityCache = { key: capabilityCacheKey, value: false }
+  return false
 }
 
 /**
@@ -580,9 +576,7 @@ async function parsePickedAsset(
 
   if (isTextFile) {
     log.debug(`Text file detected, using local parser: ${asset.name}`)
-    return parseFileWithLocalFallback(file, {
-      allowChatboxAIFallback: options.source !== 'pasted-text',
-    })
+    return parseFileWithLocalFallback(file)
   }
 
   const parserConfig = getEffectiveDocumentParserConfig()

@@ -3,7 +3,7 @@ import { Avatar, Button, CloseButton, Flex, ScrollArea, Stack, Text } from '@man
 import type { CopilotDetail, ImageSource } from '@shared/types'
 import { IconEdit, IconMessageCircle2Filled } from '@tabler/icons-react'
 import { useQuery } from '@tanstack/react-query'
-import { useCallback, useRef } from 'react'
+import { useCallback, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Gallery, Item as GalleryItem } from 'react-photoswipe-gallery'
 import { AdaptiveModal } from '@/components/common/AdaptiveModal'
@@ -11,6 +11,7 @@ import { ScalableIcon } from '@/components/common/ScalableIcon'
 import { ImageInStorage } from '@/components/Image'
 import { useFetchBlob } from '@/hooks/useBlob'
 import { useMyCopilots } from '@/hooks/useCopilots'
+import { isRemoteResource, localResource } from '@/utils/remote-resource'
 
 function loadImageSize(src: string): Promise<{ width: number; height: number }> {
   return new Promise((resolve, reject) => {
@@ -37,6 +38,18 @@ function CopilotScreenshotGalleryItem({
 }
 
 function UrlGalleryItem({ url, alt, className }: { url: string; alt?: string; className?: string }) {
+  const [requested, setRequested] = useState<string>()
+  if (isRemoteResource(url) && requested !== url) {
+    return (
+      <Button variant="subtle" onClick={() => setRequested(url)}>
+        Load external image
+      </Button>
+    )
+  }
+  return <LoadedUrlGalleryItem url={url} alt={alt} className={className} />
+}
+
+function LoadedUrlGalleryItem({ url, alt, className }: { url: string; alt?: string; className?: string }) {
   const { data: size } = useQuery({
     queryKey: ['copilot-screenshot-url-size', url],
     queryFn: () => loadImageSize(url),
@@ -125,7 +138,7 @@ export function CopilotDetailModal({ opened, onClose, type, copilot, onUse }: Co
           <Flex align="center" gap="sm">
             {avatar?.type === 'storage-key' || avatar?.type === 'url' || picUrl ? (
               <Avatar
-                src={avatar?.type === 'storage-key' ? '' : avatar?.url || picUrl}
+                src={avatar?.type === 'storage-key' ? undefined : localResource(avatar?.url || picUrl)}
                 alt={name}
                 size={48}
                 radius="lg"

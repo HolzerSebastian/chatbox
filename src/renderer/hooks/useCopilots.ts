@@ -52,10 +52,11 @@ export function useCopilotMemory() {
   return { owners, isEnabled, readEnabled: readCopilotMemoryEnabled, setEnabled }
 }
 
-export function useRemoteCopilotTags() {
+export function useRemoteCopilotTags(enabled = false) {
   const language = useLanguage()
   const { data: tags, ...others } = useQuery({
     queryKey: ['remote-copilot-tags', language],
+    enabled,
     queryFn: () => remote.listCopilotTags(language),
     initialData: [],
     initialDataUpdatedAt: 0,
@@ -70,7 +71,7 @@ type RemoteCopilotsByCursorFilters = {
   search?: string
 }
 
-export function useRemoteCopilotsByCursor(filters?: RemoteCopilotsByCursorFilters, enabled = true) {
+export function useRemoteCopilotsByCursor(filters?: RemoteCopilotsByCursorFilters, enabled = false) {
   const language = useLanguage()
   const { limit = 12, tag, search } = filters ?? {}
 

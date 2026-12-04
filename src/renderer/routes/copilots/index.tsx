@@ -45,6 +45,9 @@ function Copilots() {
 
   return (
     <Stack px="sm" py="xl" gap="lg" className="max-w-7xl">
+      <Button variant="subtle" onClick={() => navigate({ to: '/copilots/featured' })}>
+        Browse online copilots
+      </Button>
       {/* My Created & Added Copilots Section */}
       <section>
         <Flex align="center" gap="md" justify="space-between" mb="md">

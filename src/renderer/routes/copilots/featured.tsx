@@ -13,12 +13,15 @@ const PAGE_SIZE = 18
 
 function FeaturedCopilots() {
   const { t } = useTranslation()
-  const { tags } = useRemoteCopilotTags()
+  const { tags } = useRemoteCopilotTags(true)
   const [selectedTag, setSelectedTag] = useState<string | undefined>()
-  const { copilots, fetchNextPage, hasNextPage, isFetchingNextPage, isLoading } = useRemoteCopilotsByCursor({
-    limit: PAGE_SIZE,
-    tag: selectedTag,
-  })
+  const { copilots, fetchNextPage, hasNextPage, isFetchingNextPage, isLoading } = useRemoteCopilotsByCursor(
+    {
+      limit: PAGE_SIZE,
+      tag: selectedTag,
+    },
+    true
+  )
 
   const handleTagChange = useCallback((tag: string | undefined) => {
     setSelectedTag((prev) => (prev === tag ? undefined : tag))
