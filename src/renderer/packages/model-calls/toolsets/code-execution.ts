@@ -30,6 +30,7 @@ const log = getLogger('toolset:code-execution')
 const MAX_STDOUT_LENGTH = 50_000
 
 interface CodeExecutionContext {
+  backend?: 'mxc' | 'legacy' | 'srt'
   sessionId: string
   files: SandboxSeedAttachment[]
   provider: SandboxProvider
@@ -270,7 +271,7 @@ export function buildCodeExecutionTools(context: CodeExecutionContext): {
 
   const code_execution: ToolSet[string] = {
     description:
-      'Run short Node.js, PowerShell (Windows), or Bash code in a sandbox for lightweight file processing, data analysis, ' +
+      `Run short Node.js, PowerShell (Windows), or Bash code ${context.backend === 'legacy' ? 'with Legacy Windows application path checks (no OS containment)' : 'in a sandbox'} for lightweight file processing, data analysis, ` +
       'calculations, simple HTML/SVG/Canvas chart generation, and file conversion. Prefer Node.js built-ins ' +
       'and shell tools. Avoid installing packages or creating projects unless the user explicitly asks for ' +
       'that and the task cannot be completed with the available runtime. To create or modify files, prefer ' +
@@ -564,7 +565,7 @@ process.stdout.write(fs.realpathSync(filePath))
   const scriptLanguageGuidance = '- Use Node.js for most file-processing tasks.'
   const description = `
 ## Code Execution
-You have access to a sandboxed environment for lightweight code execution and file processing. Use it primarily for concrete tasks such as calculating spreadsheet data, cleaning CSV/JSON files, extracting document information, creating simple charts, converting files, and producing downloadable outputs.
+${context.backend === 'legacy' ? 'You have access to Legacy Windows execution with application path checks, without OS filesystem or network containment.' : 'You have access to a sandboxed environment for lightweight code execution and file processing.'} Use it primarily for concrete tasks such as calculating spreadsheet data, cleaning CSV/JSON files, extracting document information, creating simple charts, converting files, and producing downloadable outputs.
 Uploaded files are described in <ATTACHMENT_FILE> tags. In sandbox mode, those tags include <SANDBOX_PATH> for the original file and, when available, <PARSED_SANDBOX_PATH> for extracted document text.
 
 ### Available Runtime

@@ -465,6 +465,7 @@ export default class DesktopPlatform implements Platform {
   public sandboxManagedPolicy(): Promise<{
     policy: import('@shared/work-mode-policy').ManagedWorkPolicy
     backend: 'mxc' | 'legacy' | 'srt'
+    fallbackReason?: string
   }> {
     return this.ipc.invoke('sandbox:managed-policy')
   }

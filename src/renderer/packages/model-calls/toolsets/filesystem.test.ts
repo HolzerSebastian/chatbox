@@ -82,6 +82,16 @@ import { describeFileAccess, FileAccessApprovals, prepareMxcFileAccess } from '.
 import { runMxc } from '../../../../main/sandbox/mxc'
 import { buildFilesystemTools, SANDBOX_EDIT_RESULT_PREFIX } from './filesystem'
 
+test('Legacy file guidance reports the active application path checks', () => {
+  const result = buildFilesystemTools({
+    sessionId: 'legacy',
+    provider: { type: 'local' } as SandboxProvider,
+    backend: 'legacy',
+  })
+  expect(result.description).toContain('Legacy Windows application path checks')
+  expect(result.description).not.toContain('Authorized workspace files use the OS sandbox')
+})
+
 const exec = vi.fn(
   async (..._args: unknown[]): Promise<SandboxExecResult> => ({
     stdout: `${SANDBOX_EDIT_RESULT_PREFIX}${JSON.stringify({ success: true, changed: true, edits: 1, before: 'a', after: 'b' })}`,

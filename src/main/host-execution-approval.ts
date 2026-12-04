@@ -7,7 +7,7 @@ import type { UserExecParams } from './skills/user-exec-runner'
 import { readUnixManagedWorkPolicy } from './work-mode-policy'
 
 export function assertHostExecutionPermitted(): void {
-  const policy = process.platform === 'win32' ? readWindowsManagedWorkPolicy() : readUnixManagedWorkPolicy()
+  const policy = process.platform === 'win32' ? readWindowsManagedWorkPolicy(true) : readUnixManagedWorkPolicy()
   if (!hostExecutionPermitted(policy))
     throw new Error(
       'Host execution is disabled by managed policy. Both allowHostExecution and allowUnrestrictedHostExecution must be true. Restricted permissions cannot be enforced outside the sandbox.'

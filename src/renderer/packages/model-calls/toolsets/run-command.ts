@@ -180,7 +180,7 @@ ${executionGuidance}
         shell: {
           type: 'string',
           enum: isWindows ? ['powershell', 'bash'] : ['bash'],
-          description: `Defaults to ${shell}. Windows Bash/WSL requires manual host approval.`,
+          description: `Defaults to ${shell}. ${legacy ? 'Windows Bash/WSL uses Legacy execution with manual script approval.' : 'Windows Bash/WSL requires manual host approval.'}`,
         },
         timeout: { type: 'number', description: `Timeout in milliseconds, capped at ${MAX_TIMEOUT_MS}.` },
         ...(hostRetryAvailable

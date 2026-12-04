@@ -20,6 +20,18 @@ vi.mock('@/platform', () => ({
 
 import { buildCodeExecutionTools } from './code-execution'
 
+test('Legacy guidance describes application path checks instead of an OS sandbox', () => {
+  const result = buildCodeExecutionTools({
+    sessionId: 'legacy',
+    files: [],
+    provider: createMockProvider(),
+    backend: 'legacy',
+  })
+  expect(result.description).toContain('without OS filesystem or network containment')
+  expect(result.description).not.toContain('You have access to a sandboxed environment')
+  expect(result.tools.code_execution.description).toContain('Legacy Windows application path checks')
+})
+
 const createMockProvider = () => ({
   type: 'local' as const,
   init: vi.fn().mockResolvedValue({ success: true }),

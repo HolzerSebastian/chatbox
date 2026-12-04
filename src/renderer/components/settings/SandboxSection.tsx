@@ -112,13 +112,15 @@ export function SandboxSection() {
               ? t(
                   'Changes apply to subsequent operations. MXC provides OS isolation; Legacy Windows uses application path checks without OS containment.'
                 )
-              : t('Sandbox switching is disabled by administrator policy. MXC remains the Windows default.')
+              : t(
+                  'Manual sandbox switching is disabled by administrator policy. MXC is used when available; otherwise Legacy Windows is selected automatically.'
+                )
           }
           disabled={!canSwitch || busy}
           control={
             <Select
               aria-label={String(t('Sandbox system'))}
-              value={canSwitch ? preferences.backend : 'mxc'}
+              value={canSwitch ? preferences.backend : (policy?.backend ?? 'mxc')}
               disabled={!canSwitch || busy}
               allowDeselect={false}
               data={[
@@ -132,6 +134,23 @@ export function SandboxSection() {
             />
           }
         />
+      )}
+      {policy?.backend === 'legacy' && (
+        <SettingsListItem className="!block">
+          <Text fw={500} size="sm">
+            {policy.fallbackReason ? t('Legacy Windows fallback active') : t('Legacy Windows active')}
+          </Text>
+          {policy.fallbackReason && (
+            <Text size="xs" mt={4}>
+              {policy.fallbackReason}
+            </Text>
+          )}
+          <Text size="xs" mt={4}>
+            {t(
+              'Legacy Windows uses application path checks without OS filesystem or network containment. Host execution permission is not required. Scripts, deletion and network requests retain their approval rules.'
+            )}
+          </Text>
+        </SettingsListItem>
       )}
       {availability && !availability.available && (
         <SettingsListItem className="!block">

@@ -59,6 +59,7 @@ export function describeFileAccess(
   // A newly introduced disabled option does not invalidate existing MXC grants.
   const { allowSandboxSwitching, ...previousPolicyFields } = policy
   const policyIdentity = allowSandboxSwitching ? policy : previousPolicyFields
+  const backend = effectiveSandboxBackend(undefined, policy)
   return {
     kind: 'filesystem',
     access,
@@ -66,9 +67,9 @@ export function describeFileAccess(
     canonicalPath,
     resourceType: existsSync(canonicalPath) && statSync(canonicalPath).isDirectory() ? 'directory' : 'file',
     platform: process.platform as FileAccessCapability['platform'],
-    executionMode: effectiveSandboxBackend(undefined, policy) === 'legacy' ? 'legacy' : 'sandbox',
+    executionMode: backend === 'legacy' ? 'legacy' : 'sandbox',
     policyKey: createHash('sha256')
-      .update(JSON.stringify([1, policyIdentity, effectiveSandboxBackend(undefined, policy)]))
+      .update(JSON.stringify([1, policyIdentity, backend]))
       .digest('hex'),
   }
 }

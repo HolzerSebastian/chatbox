@@ -10,11 +10,11 @@ import { toTextModelOutput } from './model-output'
 export function buildWorkNetworkTool(context: {
   sessionId: string
   provider?: SandboxProvider
+  backend?: 'mxc' | 'legacy' | 'srt'
 }): ToolSet[string] | undefined {
   if (!platform.sandboxApproveUrl || !platform.sandboxFetchUrl) return undefined
   return {
-    description:
-      'Fetch a public or administrator-authorized HTTP/S URL through the controlled network broker. The full URL requires explicit Allow Once consent because its path/query may transmit information. No credentials, cookies, request body or custom headers are sent. Redirects are returned for another request and approval. Arbitrary sandbox processes are offline. Use write_file to save returned content to an authorized destination.',
+    description: `Fetch a public or administrator-authorized HTTP/S URL through the controlled network broker. The full URL requires explicit Allow Once consent because its path/query may transmit information. No credentials, cookies, request body or custom headers are sent. Redirects are returned for another request and approval. ${context.backend === 'legacy' ? 'Legacy processes have no OS network isolation; use this broker for approved requests.' : 'Arbitrary sandbox processes are offline.'} Use write_file to save returned content to an authorized destination.`,
     inputSchema: validatedToolSchema({
       type: 'object',
       properties: {

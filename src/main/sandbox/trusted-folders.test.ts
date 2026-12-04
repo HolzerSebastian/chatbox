@@ -4,16 +4,17 @@ import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { DEFAULT_MANAGED_WORK_POLICY, type SandboxPreferences } from '../../shared/work-mode-policy'
 
-const mocks = vi.hoisted(() => ({ policy: vi.fn(), warn: vi.fn() }))
+const mocks = vi.hoisted(() => ({ policy: vi.fn(), warn: vi.fn(), probe: vi.fn() }))
 vi.mock('./mxc', () => ({
   isLocalWindowsPath: (file: string) => !/^\\\\/.test(file),
   readWindowsManagedWorkPolicy: mocks.policy,
+  probeMxc: mocks.probe,
 }))
 vi.mock('../work-mode-policy', () => ({ readUnixManagedWorkPolicy: mocks.policy }))
 vi.mock('../util', () => ({ getLogger: () => ({ warn: mocks.warn }) }))
 
 import { describeFileAccess, FileAccessApprovals, prepareMxcFileAccess } from './file-access'
-import { configureSandboxPreferences, effectiveSandboxBackend } from './preferences'
+import { configureSandboxPreferences, effectiveSandboxBackend, getSandboxBackendStatus } from './preferences'
 import { trustedFileAccess, validateTrustedFolder } from './trusted-folders'
 
 let root: string
@@ -22,6 +23,7 @@ beforeEach(() => {
   root = mkdtempSync(path.join(tmpdir(), 'kid-chat-trust-'))
   preferences = { backend: 'mxc', trustedFolders: [] }
   mocks.policy.mockReturnValue(DEFAULT_MANAGED_WORK_POLICY)
+  mocks.probe.mockReturnValue({ available: true })
   configureSandboxPreferences(() => preferences)
 })
 afterEach(() => {
@@ -29,6 +31,34 @@ afterEach(() => {
   rmSync(root, { recursive: true, force: true })
 })
 describe('main-owned trusted folders and backend selection', () => {
+  test.skipIf(process.platform !== 'win32')(
+    'automatically falls back without switching or host permissions, and changes grant identity',
+    () => {
+      const mxc = describeFileAccess(root, 'read')
+      mocks.probe.mockReturnValue({ available: false, reason: 'Unsupported Windows build' })
+      expect(getSandboxBackendStatus()).toEqual({ backend: 'legacy', fallbackReason: 'Unsupported Windows build' })
+      expect(preferences.backend).toBe('mxc')
+      const legacy = describeFileAccess(root, 'read')
+      expect(legacy.executionMode).toBe('legacy')
+      expect(legacy.policyKey).not.toBe(mxc.policyKey)
+      const approvals = new FileAccessApprovals()
+      const token = approvals.issue(1, 'chat', 'call', legacy)
+      mocks.probe.mockReturnValue({ available: true })
+      expect(effectiveSandboxBackend()).toBe('mxc')
+      expect(() => approvals.consume(1, 'chat', 'call', token)).toThrow()
+    }
+  )
+  test.skipIf(process.platform !== 'win32')(
+    'does not treat invalid policy or a broken helper as an OS fallback',
+    () => {
+      mocks.probe.mockReturnValue({ available: false, failed: true, reason: 'Repair helper' })
+      expect(getSandboxBackendStatus()).toEqual({ backend: 'mxc', unavailableReason: 'Repair helper' })
+      mocks.policy.mockImplementation(() => {
+        throw new Error('Invalid protected policy')
+      })
+      expect(() => effectiveSandboxBackend()).toThrow('Invalid protected policy')
+    }
+  )
   test('exact-file preparation creates only the approved file and preserves its capability and existing data', () => {
     const file = path.join(root, 'new.txt')
     const capability = describeFileAccess(file, 'write')

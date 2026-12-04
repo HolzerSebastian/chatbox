@@ -33,6 +33,7 @@ export const ManagedWorkPolicySchema = z
     allowUnrestrictedHostExecution: z.boolean().default(false),
     runtimeReadPaths: z.array(z.string().min(1)).max(128).default([]),
     allowLocalMcp: z.boolean().default(false),
+    // Manual user selection only; unavailable MXC automatically uses Legacy Windows.
     allowSandboxSwitching: z.boolean().default(false),
   })
   .strict()

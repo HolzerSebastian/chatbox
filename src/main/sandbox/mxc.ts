@@ -20,11 +20,11 @@ export function mxcRunnerPath(): string {
       )
 }
 
-function validatedRunner(): string {
+function validatedRunner(requireManagedInstallation = false): string {
   const runner = mxcRunnerPath()
   if (!existsSync(runner)) throw new Error('Windows MXC runner is not installed. Repair the managed installation.')
   const resolved = realpathSync.native(runner)
-  if (app.isPackaged) {
+  if (app.isPackaged && requireManagedInstallation) {
     const programFiles = process.env.ProgramFiles || 'C:\\Program Files'
     const relative = path.relative(programFiles, resolved)
     if (!relative || relative.startsWith('..') || path.isAbsolute(relative))
@@ -33,8 +33,11 @@ function validatedRunner(): string {
   return resolved
 }
 
-function helperOperation(operation: '--probe' | '--read-policy' | '--system-paths'): unknown {
-  const result = spawnSync(validatedRunner(), [operation], {
+function helperOperation(
+  operation: '--probe' | '--read-policy' | '--system-paths',
+  requireManagedInstallation = false
+): unknown {
+  const result = spawnSync(validatedRunner(requireManagedInstallation), [operation], {
     encoding: 'utf8',
     timeout: 15_000,
     windowsHide: true,
@@ -91,21 +94,36 @@ export function mxcSystemPaths(): {
   return systemPathsCache
 }
 
-export function readWindowsManagedWorkPolicy(): ManagedWorkPolicy {
+export function readWindowsManagedWorkPolicy(requireManagedInstallation = false): ManagedWorkPolicy {
   // With no runner no host exceptions can be authorized. Invalid policy never falls back to permissive defaults.
   if (!existsSync(mxcRunnerPath())) return DEFAULT_MANAGED_WORK_POLICY
-  return ManagedWorkPolicySchema.parse(helperOperation('--read-policy'))
+  return ManagedWorkPolicySchema.parse(helperOperation('--read-policy', requireManagedInstallation))
 }
 
-export function probeMxc(): { available: boolean; reason?: string } {
+export function probeMxc(): { available: boolean; reason?: string; failed?: boolean } {
   try {
+    validatedRunner()
+    try {
+      validatedRunner(true)
+    } catch (error) {
+      // A per-user installation can use the helper's local checks, but cannot launch MXC.
+      return {
+        available: false,
+        reason: error instanceof Error ? error.message : 'MXC requires a managed installation',
+      }
+    }
     const result = helperOperation('--probe') as { available?: unknown; reason?: unknown }
+    if (typeof result.available !== 'boolean') throw new Error('Windows MXC helper returned an invalid probe result')
     return {
       available: result.available === true,
       ...(typeof result.reason === 'string' ? { reason: result.reason } : {}),
     }
   } catch (error) {
-    return { available: false, reason: error instanceof Error ? error.message : 'Windows MXC is unavailable' }
+    return {
+      available: false,
+      reason: error instanceof Error ? error.message : 'Windows MXC is unavailable',
+      failed: true,
+    }
   }
 }
 
@@ -171,7 +189,7 @@ export function runMxc(params: {
   maxOutputBytes?: number
   onChild: (child: ChildProcess) => void
 }): Promise<MxcResult> {
-  const runner = validatedRunner()
+  const runner = validatedRunner(true)
   const request = JSON.stringify({
     command: params.argv.map(quoteWindowsArg).join(' '),
     script: params.script,

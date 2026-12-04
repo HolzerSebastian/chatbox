@@ -223,6 +223,7 @@ export interface Platform extends Storage {
   sandboxManagedPolicy?(): Promise<{
     policy: import('@shared/work-mode-policy').ManagedWorkPolicy
     backend: 'mxc' | 'legacy' | 'srt'
+    fallbackReason?: string
   }>
   sandboxValidateTrustedFolder?(
     path: string

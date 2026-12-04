@@ -83,7 +83,7 @@ import {
   protectedApplicationPaths,
   safeRealpathSync,
 } from './path-safety'
-import { effectiveSandboxBackend } from './preferences'
+import { effectiveSandboxBackend, getSandboxBackendStatus } from './preferences'
 import { headTruncate, tailTruncate } from './truncate'
 
 export { resetWindowsPowerShellResolutionCache, resolveWindowsPowerShell } from '../windows-powershell'
@@ -1928,9 +1928,8 @@ export async function checkAvailability(): Promise<{ available: boolean; reason?
   }
 
   if (process.platform === 'win32') {
-    // Probe actual MXC support; never substitute unconfined execution.
-    if (effectiveSandboxBackend() === 'legacy') return { available: true }
-    return probeMxc()
+    const status = getSandboxBackendStatus()
+    return status.unavailableReason ? { available: false, reason: status.unavailableReason } : { available: true }
   }
 
   return { available: false, reason: `Unsupported platform: ${process.platform}` }

@@ -1,16 +1,56 @@
-import { beforeEach, describe, expect, test, vi } from 'vitest'
+import path from 'node:path'
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 
-const mocks = vi.hoisted(() => ({ spawnSync: vi.fn() }))
+const mocks = vi.hoisted(() => ({ spawnSync: vi.fn(), packaged: false }))
 vi.mock('node:child_process', () => ({ spawnSync: mocks.spawnSync, spawn: vi.fn() }))
 vi.mock('node:fs', () => ({ existsSync: () => true, realpathSync: { native: (value: string) => value } }))
-vi.mock('electron', () => ({ app: { isPackaged: false } }))
+vi.mock('electron', () => ({
+  app: {
+    get isPackaged() {
+      return mocks.packaged
+    },
+  },
+}))
 vi.mock('../process-tree', () => ({ killProcessTree: vi.fn() }))
 
 import { DEFAULT_MANAGED_WORK_POLICY } from '../../shared/work-mode-policy'
-import { readWindowsManagedWorkPolicy } from './mxc'
+import { probeMxc, readWindowsManagedWorkPolicy } from './mxc'
 
-beforeEach(() => vi.clearAllMocks())
+beforeEach(() => {
+  vi.clearAllMocks()
+  mocks.packaged = false
+})
+afterEach(() => vi.unstubAllGlobals())
 describe('native policy validation diagnostics', () => {
+  test('per-user installs can validate policy for Legacy, but cannot enable MXC or host approval policy', () => {
+    mocks.packaged = true
+    vi.stubGlobal(
+      'process',
+      Object.assign(Object.create(process), { resourcesPath: path.resolve('per-user-app', 'resources') })
+    )
+    mocks.spawnSync.mockReturnValue({ status: 0, stdout: JSON.stringify({ version: 1 }) })
+    expect(readWindowsManagedWorkPolicy()).toEqual(DEFAULT_MANAGED_WORK_POLICY)
+    expect(probeMxc()).toMatchObject({
+      available: false,
+      reason: expect.stringContaining('administrator-installed runner'),
+    })
+    expect(probeMxc().failed).toBeUndefined()
+    expect(() => readWindowsManagedWorkPolicy(true)).toThrow('administrator-installed runner')
+  })
+  test('distinguishes an unavailable OS backend from a failed or invalid helper probe', () => {
+    mocks.spawnSync.mockReturnValue({
+      status: 0,
+      stdout: JSON.stringify({ available: false, reason: 'Unsupported Windows' }),
+    })
+    expect(probeMxc()).toEqual({ available: false, reason: 'Unsupported Windows' })
+    for (const result of [
+      { status: 1, stdout: '' },
+      { status: 0, stdout: '{}' },
+    ]) {
+      mocks.spawnSync.mockReturnValue(result)
+      expect(probeMxc()).toMatchObject({ available: false, failed: true })
+    }
+  })
   test('reads a validated policy and preserves administrator switching permission', () => {
     mocks.spawnSync.mockReturnValue({ status: 0, stdout: JSON.stringify({ version: 1, allowSandboxSwitching: true }) })
     expect(readWindowsManagedWorkPolicy()).toEqual({ ...DEFAULT_MANAGED_WORK_POLICY, allowSandboxSwitching: true })

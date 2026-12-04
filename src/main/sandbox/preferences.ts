@@ -5,7 +5,7 @@ import {
   SandboxPreferencesSchema,
 } from '../../shared/work-mode-policy'
 import { readUnixManagedWorkPolicy } from '../work-mode-policy'
-import { readWindowsManagedWorkPolicy } from './mxc'
+import { probeMxc, readWindowsManagedWorkPolicy } from './mxc'
 
 let readPreferences: () => unknown = () => DEFAULT_SANDBOX_PREFERENCES
 /** Main-owned settings reader; keeps the sandbox manager independent of storage initialization. */
@@ -18,10 +18,24 @@ export function getSandboxPreferences(): SandboxPreferences {
 export function getManagedWorkPolicy(): ManagedWorkPolicy {
   return process.platform === 'win32' ? readWindowsManagedWorkPolicy() : readUnixManagedWorkPolicy()
 }
+export function getSandboxBackendStatus(
+  preferences = getSandboxPreferences(),
+  policy = getManagedWorkPolicy()
+): { backend: 'mxc' | 'legacy' | 'srt'; fallbackReason?: string; unavailableReason?: string } {
+  if (process.platform !== 'win32') return { backend: 'srt' }
+  if (preferences.backend === 'legacy' && policy.allowSandboxSwitching) return { backend: 'legacy' }
+  const health = probeMxc()
+  if (health.available) return { backend: 'mxc' }
+  // A functioning native helper is still required for local-path checks and protected
+  // policy validation. Corrupt/missing installation files are repair errors, not OS fallback.
+  if (health.failed)
+    return { backend: 'mxc', unavailableReason: health.reason ?? 'Windows native helper is unavailable' }
+  // Switching policy governs user selection, never automatic OS compatibility fallback.
+  return { backend: 'legacy', fallbackReason: health.reason ?? 'Windows MXC is unavailable on this computer' }
+}
 export function effectiveSandboxBackend(
   preferences = getSandboxPreferences(),
   policy = getManagedWorkPolicy()
 ): 'mxc' | 'legacy' | 'srt' {
-  if (process.platform !== 'win32') return 'srt'
-  return preferences.backend === 'legacy' && policy.allowSandboxSwitching ? 'legacy' : 'mxc'
+  return getSandboxBackendStatus(preferences, policy).backend
 }

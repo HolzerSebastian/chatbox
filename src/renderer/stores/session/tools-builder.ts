@@ -418,6 +418,11 @@ When you create a Git commit that includes code changes, append this exact trail
   }
 
   let codeExecToolSet: ReturnType<typeof buildCodeExecutionTools> | null = null
+  const localProvider = codeExecution?.provider ?? commandExecution?.provider
+  const sandboxConfiguration =
+    includeAgentTools && localProvider?.type === 'local' ? await platform.sandboxManagedPolicy?.() : undefined
+  if (sandboxConfiguration?.fallbackReason)
+    instructions += `\nLegacy Windows is active automatically because MXC is unavailable: ${JSON.stringify(sandboxConfiguration.fallbackReason)}. It uses application path checks without OS filesystem or network containment. This is not unrestricted host execution and does not require host-execution policy flags.\n`
   let sandboxWorkingDirectory: string | null = null
   const commandPlatform =
     includeAgentTools && (codeExecution || (!legacyCommandTools && options.commandExecution))
@@ -435,6 +440,7 @@ When you create a Git commit that includes code changes, append this exact trail
   if (includeAgentTools && codeExecution) {
     codeExecToolSet = buildCodeExecutionTools({
       ...codeExecution,
+      backend: sandboxConfiguration?.backend,
       scriptTool: exposesCodeExecution ? 'code_execution' : 'run_command',
     })
     sandboxWorkingDirectory = await codeExecution.provider
@@ -514,8 +520,6 @@ When you create a Git commit that includes code changes, append this exact trail
   }
 
   if (runCommandAvailable && commandExecution) {
-    const sandboxConfiguration =
-      commandExecution.provider?.type === 'local' ? await platform.sandboxManagedPolicy?.() : undefined
     const sessionSettings = options.sessionSettings
     const recentUserMsgs = messages
       .filter((message) => message.role === 'user')
@@ -562,6 +566,7 @@ When you create a Git commit that includes code changes, append this exact trail
     const fetchUrl = buildWorkNetworkTool({
       sessionId: commandExecution.sessionId,
       provider: commandExecution.provider,
+      backend: sandboxConfiguration?.backend,
     })
     if (fetchUrl) tools.fetch_url = fetchUrl
     instructions += runCommand.description
@@ -624,6 +629,7 @@ When you create a Git commit that includes code changes, append this exact trail
           .map((message) => getMessageText(message, true, false))
           .at(-1),
       provider: codeExecution?.provider,
+      backend: sandboxConfiguration?.backend,
       userWorkingDirectories: options.sessionSettings?.workingDirectories?.filter((dir) => dir.trim().length > 0),
       fullAccess: commandApprovalMode === 'full_access',
     })

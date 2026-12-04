@@ -77,6 +77,21 @@ function show() {
   )
 }
 describe('sandbox settings', () => {
+  test('shows effective Legacy fallback while manual switching stays disabled and preference is preserved', async () => {
+    mocks.policy.mockResolvedValue({
+      backend: 'legacy',
+      fallbackReason: 'Unsupported Windows build',
+      policy: { allowSandboxSwitching: false },
+    })
+    show()
+    expect(await screen.findByText('Legacy Windows fallback active')).toBeTruthy()
+    expect(screen.getByText('Unsupported Windows build')).toBeTruthy()
+    const input = screen.getByRole('textbox', { name: 'Sandbox system' }) as HTMLInputElement
+    expect(input.disabled).toBe(true)
+    expect(input.value).toBe('Legacy Windows')
+    expect(state.sandbox.backend).toBe('mxc')
+    expect(mocks.flush).not.toHaveBeenCalled()
+  })
   test('shows the actual unavailable backend reason alongside the configured selector', async () => {
     mocks.availability.mockResolvedValue({
       available: false,

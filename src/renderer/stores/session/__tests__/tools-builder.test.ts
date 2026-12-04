@@ -12,6 +12,7 @@ const {
   webSearchProvider,
   buildCodeExecutionToolsMock,
   buildRunCommandToolMock,
+  sandboxManagedPolicyMock,
   getSessionAttachmentRagToolSetMock,
   skillsChangedListeners,
   requestUserExecApprovalMock,
@@ -40,6 +41,7 @@ const {
   webSearchProvider: { current: 'build-in' },
   buildCodeExecutionToolsMock: vi.fn(),
   buildRunCommandToolMock: vi.fn(),
+  sandboxManagedPolicyMock: vi.fn(),
   getSessionAttachmentRagToolSetMock: vi.fn(),
   skillsChangedListeners: new Set<() => void>(),
   requestUserExecApprovalMock: vi.fn(),
@@ -92,6 +94,7 @@ vi.hoisted(() => {
 vi.mock('@/platform', () => ({
   default: {
     type: 'web',
+    sandboxManagedPolicy: sandboxManagedPolicyMock,
     getPlatform: vi.fn().mockImplementation(() => Promise.resolve(platformName.current)),
     readWorkspaceInstructions: readWorkspaceInstructionsMock,
     // Presence enables view_image registration (isViewImageAvailable).
@@ -295,6 +298,7 @@ beforeEach(async () => {
   settingsState.hasExpiredLicense = false
   webSearchProvider.current = 'build-in'
   platformName.current = 'darwin'
+  sandboxManagedPolicyMock.mockResolvedValue(undefined)
   isProMock.mockReturnValue(true)
   buildCodeExecutionToolsMock.mockReturnValue({
     description: 'code execution toolset',
@@ -338,6 +342,32 @@ beforeEach(async () => {
 // ── Tests ──────────────────────────────────────────────────────────────────
 
 describe('buildToolsForSession', () => {
+  test.each([1, 2] as const)(
+    'v%s registers Legacy file/script tools and reports automatic fallback',
+    async (version) => {
+      platformName.current = 'win32'
+      sandboxManagedPolicyMock.mockResolvedValue({
+        backend: 'legacy',
+        fallbackReason: 'Unsupported Windows build',
+        policy: { allowSandboxSwitching: false },
+      })
+      const provider = { ...createMockSandboxProvider(), type: 'local' } as SandboxProvider
+      const result = await buildToolsForSession(createMockModel(), {
+        webBrowsing: false,
+        messages: [],
+        agentMode: 'on',
+        agentToolContractVersion: version,
+        codeExecution: { sessionId: 'chat', provider, files: [] },
+        commandExecution: { sessionId: 'chat', provider },
+      })
+      expect(result.instructions).toContain('Legacy Windows is active automatically')
+      expect(result.instructions).toContain('Unsupported Windows build')
+      expect(buildCodeExecutionToolsMock).toHaveBeenCalledWith(expect.objectContaining({ backend: 'legacy' }))
+      expect(buildFilesystemTools).toHaveBeenCalledWith(expect.objectContaining({ backend: 'legacy', provider }))
+      if (version === 2)
+        expect(buildRunCommandToolMock).toHaveBeenCalledWith(expect.objectContaining({ backend: 'legacy', provider }))
+    }
+  )
   test('provides deletion tools with the chat identity and latest real user request', async () => {
     await buildToolsForSession(createMockModel(), {
       sessionId: 'chat-deletion',

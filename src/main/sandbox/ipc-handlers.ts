@@ -33,7 +33,12 @@ import {
 } from './manager'
 import { classifyPowerShell, isLocalWindowsPath } from './mxc'
 import { hasSessionArtifacts, persistSandboxArtifact, removeSessionArtifacts } from './persist-artifact'
-import { configureSandboxPreferences, effectiveSandboxBackend, getManagedWorkPolicy } from './preferences'
+import {
+  configureSandboxPreferences,
+  effectiveSandboxBackend,
+  getManagedWorkPolicy,
+  getSandboxBackendStatus,
+} from './preferences'
 import { createSandboxHtmlPreviewUrl } from './preview-server'
 import { bufferToArrayBuffer, readSandboxFileBase64, readSandboxFileBytes } from './read-file-base64'
 import { trustedFileAccess, validateTrustedFolder } from './trusted-folders'
@@ -43,10 +48,10 @@ const approvedUrls = new Map<string, { owner: number; url: string; expires: numb
 
 export function registerSandboxIPCHandlers() {
   configureSandboxPreferences(() => getSettings().sandbox)
-  ipcMain.handle('sandbox:managed-policy', () => ({
-    policy: getManagedWorkPolicy(),
-    backend: effectiveSandboxBackend(),
-  }))
+  ipcMain.handle('sandbox:managed-policy', () => {
+    const policy = getManagedWorkPolicy()
+    return { policy, ...getSandboxBackendStatus(undefined, policy) }
+  })
   ipcMain.handle('sandbox:validate-trusted-folder', (_event, folder: string) => validateTrustedFolder(folder))
   ipcMain.handle(
     'sandbox:plan-command',

@@ -33,6 +33,7 @@ import { editSoulVirtualFile, isSoulVirtualPath, writeSoulVirtualFile } from './
 const log = getLogger('toolset:filesystem')
 
 interface FilesystemContext {
+  backend?: 'mxc' | 'legacy' | 'srt'
   sessionId?: string
   provider?: SandboxProvider
   // Real directories the user granted the sandbox (working-directory feature). Paths under
@@ -775,7 +776,9 @@ function scan(dir){ for(const entry of fs.readdirSync(dir,{withFileTypes:true}))
 Use write_file / edit_file / list_files / search_files as the primary way to inspect, create, and modify files.
 ${
   hasSandbox
-    ? '- Authorized workspace files use the OS sandbox. Outside resources require explicit scoped read or write access before use.'
+    ? context.backend === 'legacy'
+      ? '- Authorized workspace files use Legacy Windows application path checks, without OS filesystem or network containment. Outside resources require explicit scoped read or write access before use.'
+      : '- Authorized workspace files use the OS sandbox. Outside resources require explicit scoped read or write access before use.'
     : '- No session sandbox is available, so these file tools reject relative paths. Use absolute paths.'
 }
 - Mentioning a path is not approval. Outside-workspace access requires scoped approval; read permission does not imply write or delete permission. Full Access never overrides managed policy or grants host execution.
