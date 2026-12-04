@@ -118,6 +118,18 @@ describe('approved native file deletion', () => {
     expect(await readFile(file, 'utf8')).toBe('a')
   })
 
+  it('preserves the preview fingerprint across days and restarts, but detects target changes', async () => {
+    const file = path.join(dir, 'a.txt')
+    await writeFile(file, 'a')
+    const first = await prepare([file])
+    service = new FileDeletionService({ now: () => Date.now() + 7 * 24 * 60 * 60 * 1000 })
+    const unchanged = await prepare([file])
+    expect(unchanged.preview.version).toBe(first.preview.version)
+    await writeFile(file, 'changed contents')
+    const changed = await prepare([file])
+    expect(changed.preview.version).not.toBe(first.preview.version)
+  })
+
   it('does not delete a subsequent target changed while the first target was removed', async () => {
     const first = path.join(dir, 'a.txt'),
       folder = path.join(dir, 'b-folder')

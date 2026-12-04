@@ -3,7 +3,11 @@ import { MantineProvider } from '@mantine/core'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
-const state = vi.hoisted(() => ({ approvalRules: { v: 2, allow: { a: 1, b: 2, c: 3 } } }))
+const state = vi.hoisted(() => ({
+  approvalRules: { v: 2, allow: { a: 1, b: 2, c: 3 } },
+  smartApprovalPolicy: { autoResponseTimer: true, timeoutSeconds: 180, approveOnTimeout: false },
+  setSettings: vi.fn(),
+}))
 const mocks = vi.hoisted(() => ({ revoke: vi.fn(), toast: vi.fn(), error: vi.fn() }))
 vi.mock('@/stores/settingsStore', () => ({
   useSettingsStore: (select: (value: typeof state) => unknown) => select(state),
@@ -42,6 +46,7 @@ beforeAll(() => {
 })
 beforeEach(() => {
   vi.clearAllMocks()
+  state.smartApprovalPolicy = { autoResponseTimer: true, timeoutSeconds: 180, approveOnTimeout: false }
   mocks.revoke.mockResolvedValue(3)
   state.approvalRules = { v: 2, allow: { a: 1, b: 2, c: 3 } }
 })
@@ -54,6 +59,31 @@ function show() {
   )
 }
 describe('approval policy settings', () => {
+  it('shows safe defaults and commits the duration only after editing finishes', () => {
+    show()
+    expect((screen.getByRole('switch', { name: 'Approval Auto-Response Timer' }) as HTMLInputElement).checked).toBe(
+      true
+    )
+    expect((screen.getByRole('switch', { name: 'Approve on Timeout' }) as HTMLInputElement).checked).toBe(false)
+    const input = screen.getByLabelText('Timeout for Auto-Response')
+    expect((input as HTMLInputElement).value).toBe('180 seconds')
+    fireEvent.change(input, { target: { value: '360' } })
+    expect(state.setSettings).not.toHaveBeenCalled()
+    fireEvent.blur(input)
+    expect(state.setSettings).toHaveBeenCalledWith({
+      smartApprovalPolicy: { ...state.smartApprovalPolicy, timeoutSeconds: 360 },
+    })
+    fireEvent.click(screen.getByRole('switch', { name: 'Approval Auto-Response Timer' }))
+    expect(state.setSettings).toHaveBeenLastCalledWith({
+      smartApprovalPolicy: { ...state.smartApprovalPolicy, autoResponseTimer: false },
+    })
+  })
+  it('disables timeout controls when requests wait indefinitely', () => {
+    state.smartApprovalPolicy.autoResponseTimer = false
+    show()
+    expect((screen.getByLabelText('Timeout for Auto-Response') as HTMLInputElement).disabled).toBe(true)
+    expect((screen.getByRole('switch', { name: 'Approve on Timeout' }) as HTMLInputElement).disabled).toBe(true)
+  })
   it('starts with 30 days and uses the edited age', async () => {
     show()
     expect((screen.getByLabelText('Days') as HTMLInputElement).value).toBe('30')

@@ -5,19 +5,15 @@ import type { Message, MessageToolCallPart } from './types'
 // orchestration resume batches, the approval card UI) must route through this module
 // so a new approval pause type only ever needs to be added here.
 
-/** An approval with no user response for this long is denied automatically. */
-export const APPROVAL_RESPONSE_TIMEOUT_MS = 45_000
-export const DELETE_APPROVAL_RESPONSE_TIMEOUT_MS = APPROVAL_RESPONSE_TIMEOUT_MS * 2
+/** Default duration; runtime approval behavior comes from smartApprovalPolicy. */
+export const APPROVAL_RESPONSE_TIMEOUT_MS = 180_000
+export const DELETE_APPROVAL_RESPONSE_TIMEOUT_MS = APPROVAL_RESPONSE_TIMEOUT_MS
 
 export function getApprovalResponseTimeout(
-  toolName?: string,
-  pauseReason?: MessageToolCallPart['pauseReason']
+  _toolName?: string,
+  _pauseReason?: MessageToolCallPart['pauseReason']
 ): number {
-  return toolName === 'delete_files' ||
-    (pauseReason?.type === 'app_action_approval' &&
-      (pauseReason.action === 'files.delete' || pauseReason.details?.type === 'file_deletion'))
-    ? DELETE_APPROVAL_RESPONSE_TIMEOUT_MS
-    : APPROVAL_RESPONSE_TIMEOUT_MS
+  return APPROVAL_RESPONSE_TIMEOUT_MS
 }
 
 /** Why a paused approval is being denied: an explicit click or the response timeout. */

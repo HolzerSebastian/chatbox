@@ -172,6 +172,7 @@ const WorkModeStatusRow: FC<WorkModeStatusRowProps> = ({ sessionId, providerId, 
             </Flex>
             <Divider mb={4} />
             <CommandApprovalOptions
+              onClose={() => closeMenu('approval-status')}
               mode={commandApprovalMode}
               onSelect={(mode) => {
                 void updateCommandApprovalMode(mode)

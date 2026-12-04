@@ -6,6 +6,7 @@ import { COMMAND_APPROVAL_MODES } from '../../types/command-execution'
 import { ModelProviderEnum, ModelProviderType } from '../../types/provider'
 import { DEFAULT_ENABLED_BUILTIN_SKILL_NAMES, SkillSettingsSchema } from '../../types/skills'
 import { ApprovalRulesSchema } from './approval-rules'
+import { DEFAULT_SMART_APPROVAL_POLICY, SmartApprovalPolicySchema } from './smart-approval-policy'
 
 // Re-export for backward compatibility
 export { ModelProviderType } from '../../types/provider'
@@ -470,6 +471,8 @@ const DefaultModelSelectionSchema = z
 
 export const SettingsSchema = GlobalSessionSettingsSchema.extend({
   approvalRules: ApprovalRulesSchema.optional(),
+  smartApprovalPolicy:
+    SmartApprovalPolicySchema.catch(DEFAULT_SMART_APPROVAL_POLICY).default(DEFAULT_SMART_APPROVAL_POLICY),
   providers: z.record(z.string(), ProviderSettingsSchema).optional().catch(undefined),
   customProviders: z.array(CustomProviderBaseInfoSchema).optional().catch(undefined),
   favoritedModels: z

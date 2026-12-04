@@ -1,6 +1,7 @@
 import { getDefaultInterfaceColors } from '../../theme-colors'
 import { DEFAULT_ENABLED_BUILTIN_SKILL_NAMES } from '../../types/skills'
 import { type DocumentParserConfig, type Settings, Theme } from './settings-schema'
+import { DEFAULT_SMART_APPROVAL_POLICY } from './smart-approval-policy'
 
 export const DEFAULT_SYSTEM_PROMPT = 'You are a helpful assistant.'
 
@@ -18,6 +19,7 @@ export function getDefaultDocumentParser(host: SettingsHostDefaults): DocumentPa
  */
 export function createDefaultSettings(): Settings {
   return {
+    smartApprovalPolicy: { ...DEFAULT_SMART_APPROVAL_POLICY },
     showWordCount: false,
     showTokenCount: false,
     showTokenUsed: true,

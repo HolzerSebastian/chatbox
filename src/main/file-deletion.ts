@@ -163,7 +163,7 @@ export class FileDeletionService {
         snapshot: prepared,
         expiresAt: now + APPROVAL_TTL_MS,
       })
-      return { success: true, approvalToken, targets: prepared.targets }
+      return { success: true, approvalToken, version: prepared.version, targets: prepared.targets }
     } catch (error) {
       return { success: false, errorCode: 'PREVIEW_FAILED', error: errorMessage(error) }
     }

@@ -8,7 +8,11 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const rowReads = vi.hoisted(() => ({ message: undefined as Message | undefined }))
-const settings = vi.hoisted(() => ({ licenseKey: 'license-a', language: 'en' }))
+const settings = vi.hoisted(() => ({
+  licenseKey: 'license-a',
+  language: 'en',
+  smartApprovalPolicy: { autoResponseTimer: true, timeoutSeconds: 180, approveOnTimeout: false },
+}))
 const approvalMode = vi.hoisted(() => ({ value: 'smart' as 'smart' | 'always_ask' | 'full_access' }))
 const projectState = vi.hoisted(() => ({ folderId: undefined as string | undefined, folders: [] as { id: string }[] }))
 vi.mock('@/packages/approval-project', () => ({
@@ -23,6 +27,7 @@ vi.mock('@/stores/session/session-settings', () => ({
 }))
 vi.mock('@/packages/remembered-approvals', () => ({ rememberToolApproval: vi.fn().mockResolvedValue(undefined) }))
 vi.mock('@/stores/settingsStore', () => ({
+  settingsStore: { getState: () => settings },
   useSettingsStore: (selector: (state: typeof settings) => unknown) => selector(settings),
 }))
 vi.mock('@/packages/image-points-billing', async (importOriginal) => {
@@ -262,6 +267,7 @@ describe('PendingActionBar', () => {
 
   beforeEach(() => {
     vi.clearAllMocks()
+    settings.smartApprovalPolicy = { autoResponseTimer: true, timeoutSeconds: 180, approveOnTimeout: false }
     approvalMode.value = 'smart'
     projectState.folderId = undefined
     projectState.folders = []
@@ -1001,7 +1007,58 @@ describe('PendingActionBar', () => {
       })
     }
 
-    it('gives deletion requests twice the time, then denies without executing or remembering', () => {
+    it('waits a week without automatically answering, then resumes on Allow Once', () => {
+      settings.smartApprovalPolicy.autoResponseTimer = false
+      renderBar(makeSession([commandApproval]))
+      elapse(7 * 24 * 60 * 60 * 1000)
+      expect(screen.queryByTestId(TestId.toolCall.actionBarCountdown)).toBeNull()
+      expect(currentGenerationService.stopPausedToolCall).not.toHaveBeenCalled()
+      expect(currentGenerationService.continuePausedToolCall).not.toHaveBeenCalled()
+      fireEvent.click(screen.getByTestId(TestId.toolCall.approve))
+      expect(currentGenerationService.continuePausedToolCall).toHaveBeenCalledWith(
+        'session-1',
+        'msg-1',
+        commandApproval.toolCallId
+      )
+    })
+
+    it.each(['user_exec', 'delete_files'])(
+      'auto-allows %s once with the custom duration and saves no grant',
+      (toolName) => {
+        settings.smartApprovalPolicy = { autoResponseTimer: true, timeoutSeconds: 2, approveOnTimeout: true }
+        const part = pausedPart({ ...commandApproval, toolName })
+        renderBar(makeSession([part]))
+        elapse(1999)
+        expect(currentGenerationService.continuePausedToolCall).not.toHaveBeenCalled()
+        elapse(1)
+        expect(currentGenerationService.continuePausedToolCall).toHaveBeenCalledWith(
+          'session-1',
+          'msg-1',
+          part.toolCallId
+        )
+        expect(currentGenerationService.stopPausedToolCall).not.toHaveBeenCalled()
+        expect(rememberToolApproval).not.toHaveBeenCalled()
+      }
+    )
+
+    it('cancels a running countdown when disabled and starts a fresh countdown when re-enabled', () => {
+      settings.smartApprovalPolicy.timeoutSeconds = 2
+      const session = makeSession([commandApproval])
+      const view = renderBar(session)
+      elapse(1000)
+      settings.smartApprovalPolicy.autoResponseTimer = false
+      view.rerender(<PendingActionBar session={session} />)
+      elapse(7 * 24 * 60 * 60 * 1000)
+      expect(currentGenerationService.stopPausedToolCall).not.toHaveBeenCalled()
+      settings.smartApprovalPolicy.autoResponseTimer = true
+      view.rerender(<PendingActionBar session={session} />)
+      elapse(1999)
+      expect(currentGenerationService.stopPausedToolCall).not.toHaveBeenCalled()
+      elapse(1)
+      expect(currentGenerationService.stopPausedToolCall).toHaveBeenCalledOnce()
+    })
+
+    it('uses the configured default for deletion, then denies without executing or remembering', () => {
       const deletion = pausedPart({
         toolName: 'delete_files',
         toolCallId: 'delete-a',
@@ -1014,9 +1071,7 @@ describe('PendingActionBar', () => {
         },
       })
       renderBar(makeSession([deletion]))
-      elapse(APPROVAL_RESPONSE_TIMEOUT_MS)
-      expect(currentGenerationService.stopPausedToolCall).not.toHaveBeenCalled()
-      elapse(DELETE_APPROVAL_RESPONSE_TIMEOUT_MS - APPROVAL_RESPONSE_TIMEOUT_MS - 1)
+      elapse(DELETE_APPROVAL_RESPONSE_TIMEOUT_MS - 1)
       expect(currentGenerationService.stopPausedToolCall).not.toHaveBeenCalled()
       elapse(1)
       expect(currentGenerationService.stopPausedToolCall).toHaveBeenCalledWith('session-1', 'msg-1', 'delete-a', {
@@ -1049,7 +1104,7 @@ describe('PendingActionBar', () => {
           approvalPolicy: 'once',
         },
       }),
-    ])('keeps the 45-second denial for $toolCallId', (part) => {
+    ])('denies after the default 180 seconds for $toolCallId', (part) => {
       renderBar(makeSession([part]))
       elapse(APPROVAL_RESPONSE_TIMEOUT_MS - 1)
       expect(currentGenerationService.stopPausedToolCall).not.toHaveBeenCalled()

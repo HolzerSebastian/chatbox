@@ -1,11 +1,16 @@
+import {
+  MAX_APPROVAL_TIMEOUT_SECONDS,
+  resolveSmartApprovalPolicy,
+  type SmartApprovalPolicy,
+} from '@chatbox/core/domain/settings'
 import { Button, Group, NumberInput, Text } from '@mantine/core'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { getLogger } from '@/lib/utils'
 import { revokePersistentApprovals } from '@/packages/remembered-approvals'
 import { useSettingsStore } from '@/stores/settingsStore'
 import * as toastActions from '@/stores/toastActions'
-import { SettingRow, SettingsSection } from './SettingsLayout'
+import { SettingRow, SettingSwitchRow, SettingsSection } from './SettingsLayout'
 
 const log = getLogger('approval-policy')
 const MAX_APPROVAL_DAYS = Math.floor(Number.MAX_SAFE_INTEGER / 86_400_000)
@@ -15,6 +20,26 @@ export function ApprovalPolicySection() {
   const [days, setDays] = useState<string | number>(30)
   const [pending, setPending] = useState<'all' | 'older' | null>(null)
   const count = useSettingsStore((state) => Object.keys(state.approvalRules?.allow ?? {}).length)
+  const rawPolicy = useSettingsStore((state) => state.smartApprovalPolicy)
+  const setSettings = useSettingsStore((state) => state.setSettings)
+  const policy = resolveSmartApprovalPolicy(rawPolicy)
+  const [seconds, setSeconds] = useState<string | number>(policy.timeoutSeconds)
+  useEffect(() => setSeconds(policy.timeoutSeconds), [policy.timeoutSeconds])
+  function updatePolicy(update: Partial<SmartApprovalPolicy>) {
+    setSettings({ smartApprovalPolicy: { ...policy, ...update } })
+  }
+  function commitSeconds() {
+    if (
+      typeof seconds === 'number' &&
+      Number.isSafeInteger(seconds) &&
+      seconds >= 1 &&
+      seconds <= MAX_APPROVAL_TIMEOUT_SECONDS
+    ) {
+      updatePolicy({ timeoutSeconds: seconds })
+    } else {
+      setSeconds(policy.timeoutSeconds)
+    }
+  }
   const validDays = typeof days === 'number' && Number.isSafeInteger(days) && days >= 1 && days <= MAX_APPROVAL_DAYS
 
   async function revoke(kind: 'all' | 'older') {
@@ -92,6 +117,58 @@ export function ApprovalPolicySection() {
           </Group>
         }
       />
+      <div className="m-3 overflow-hidden rounded-lg bg-chatbox-background-secondary">
+        <Text size="sm" fw={500} px="md" pt="md">
+          {t('Smart Approval Policy')}
+        </Text>
+        {/* biome-ignore lint/nursery/useUniqueElementIds: Setting ids are stable settings-search anchors, not DOM ids. */}
+        <SettingSwitchRow
+          id="approval-auto-response-timer"
+          label={t('Approval Auto-Response Timer')}
+          description={t(
+            'When disabled, requests wait for your answer indefinitely. Waiting for approval consumes no model tokens.'
+          )}
+          checked={policy.autoResponseTimer}
+          onChange={(autoResponseTimer) => updatePolicy({ autoResponseTimer })}
+        />
+        {/* biome-ignore lint/nursery/useUniqueElementIds: Setting ids are stable settings-search anchors, not DOM ids. */}
+        <SettingRow
+          id="approval-response-timeout"
+          label={t('Timeout for Auto-Response')}
+          description={t(
+            'Seconds before an unanswered approval receives the automatic response. Applies to all approval requests, including deletion.'
+          )}
+          control={
+            <NumberInput
+              aria-label={t('Timeout for Auto-Response') || undefined}
+              value={seconds}
+              onChange={setSeconds}
+              onBlur={commitSeconds}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter') event.currentTarget.blur()
+              }}
+              min={1}
+              max={MAX_APPROVAL_TIMEOUT_SECONDS}
+              allowDecimal={false}
+              allowNegative={false}
+              disabled={!policy.autoResponseTimer}
+              suffix={` ${t('seconds')}`}
+              w={150}
+            />
+          }
+        />
+        {/* biome-ignore lint/nursery/useUniqueElementIds: Setting ids are stable settings-search anchors, not DOM ids. */}
+        <SettingSwitchRow
+          id="approve-on-timeout"
+          label={t('Approve on Timeout')}
+          description={t(
+            'Automatically choose Allow Once when the timer expires, including for deletion. Otherwise, choose Deny. No persistent approval is saved.'
+          )}
+          checked={policy.approveOnTimeout}
+          disabled={!policy.autoResponseTimer}
+          onChange={(approveOnTimeout) => updatePolicy({ approveOnTimeout })}
+        />
+      </div>
     </SettingsSection>
   )
 }

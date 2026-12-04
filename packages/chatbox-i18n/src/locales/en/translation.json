@@ -2115,5 +2115,14 @@
   "This request will consume {{count}} image quota.": "This request will consume {{count}} image quota.",
   "This request will use {{quota}} image quota first, then charge {{images}} × {{points}} points/image = {{total}} points. Approving confirms this charge.": "This request will use {{quota}} image quota first, then charge {{images}} × {{points}} points/image = {{total}} points. Approving confirms this charge.",
   "This request will use {{quota}} image quota first, then charge {{images}} × {{points}} points/image = {{total}} points. Already allowed to use compute points.": "This request will use {{quota}} image quota first, then charge {{images}} × {{points}} points/image = {{total}} points. Already allowed to use compute points.",
-  "This request will use compute points: {{images}} × {{points}} points/image = {{total}} points. Already allowed to use compute points.": "This request will use compute points: {{images}} × {{points}} points/image = {{total}} points. Already allowed to use compute points."
+  "This request will use compute points: {{images}} × {{points}} points/image = {{total}} points. Already allowed to use compute points.": "This request will use compute points: {{images}} × {{points}} points/image = {{total}} points. Already allowed to use compute points.",
+  "Smart Approval Policy": "Smart Approval Policy",
+  "Approval Auto-Response Timer": "Approval Auto-Response Timer",
+  "Timeout for Auto-Response": "Timeout for Auto-Response",
+  "Approve on Timeout": "Approve on Timeout",
+  "Approval Policy settings": "Approval Policy settings",
+  "When disabled, requests wait for your answer indefinitely. Waiting for approval consumes no model tokens.": "When disabled, requests wait for your answer indefinitely. Waiting for approval consumes no model tokens.",
+  "Seconds before an unanswered approval receives the automatic response. Applies to all approval requests, including deletion.": "Seconds before an unanswered approval receives the automatic response. Applies to all approval requests, including deletion.",
+  "Automatically choose Allow Once when the timer expires, including for deletion. Otherwise, choose Deny. No persistent approval is saved.": "Automatically choose Allow Once when the timer expires, including for deletion. Otherwise, choose Deny. No persistent approval is saved.",
+  "Auto-allow once in {{count}}s": "Auto-allow once in {{count}}s"
 }

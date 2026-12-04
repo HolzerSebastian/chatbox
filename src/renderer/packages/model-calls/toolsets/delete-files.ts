@@ -64,15 +64,27 @@ export function buildDeleteFilesTool(context: DeletionContext): ToolSet[string] 
       options.abortSignal?.throwIfAborted()
       if (approval.approved === true && approval.approvalDetails?.type === 'file_deletion') {
         const result = await remove({ ...request, approvalToken: approval.approvalDetails.approvalToken })
-        // After restart, expiry or a changed target, obtain a new preview and ask again.
+        // Expired capabilities are refreshed below; changed targets still need a new review.
         if (result.success || result.errorCode !== 'STALE_APPROVAL') return result
       }
       const preview = await prepare(request)
       options.abortSignal?.throwIfAborted()
       if (!preview.success) return preview
+      const reviewed =
+        approval.approved === true && approval.approvalDetails?.type === 'file_deletion'
+          ? approval.approvalDetails
+          : undefined
+      if (
+        reviewed?.version &&
+        reviewed.version === preview.version &&
+        JSON.stringify(reviewed.targets) === JSON.stringify(preview.targets)
+      ) {
+        return remove({ ...request, approvalToken: preview.approvalToken })
+      }
       const details: FileDeletionApprovalDetails = {
         type: 'file_deletion',
         approvalToken: preview.approvalToken,
+        version: preview.version,
         targets: preview.targets,
       }
       return requestAppActionApproval(

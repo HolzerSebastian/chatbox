@@ -1,8 +1,8 @@
+import { resolveSmartApprovalPolicy } from '@chatbox/core/domain/settings'
 import {
   type ApprovalDenyReason,
   type ApprovalPauseReason,
   canRememberToolApproval,
-  getApprovalResponseTimeout,
   listPendingPauseInteractions,
   type PendingPauseInteraction,
 } from '@chatbox/core/message-approval'
@@ -50,7 +50,7 @@ import { rememberToolApproval } from '@/packages/remembered-approvals'
 import { buildChatboxUrl, getChatboxAIModelList } from '@/packages/remote'
 import { pulsePendingActionBar, revealPausedStep, usePendingActionBarPulseToken } from '@/stores/approvalAttentionStore'
 import { useSessionSettings } from '@/stores/session/session-settings'
-import { useSettingsStore } from '@/stores/settingsStore'
+import { settingsStore, useSettingsStore } from '@/stores/settingsStore'
 import * as toastActions from '@/stores/toastActions'
 import { FileEditPreview } from './FileEditPreview'
 import {
@@ -422,10 +422,10 @@ const PendingProgress: FC<{ current: number; total: number }> = ({ current, tota
   </Group>
 )
 
-type ApprovalCountdown = { remainingMs: number; paused: boolean }
+type ApprovalCountdown = { remainingMs: number; paused: boolean; approveOnTimeout: boolean }
 
 /**
- * Time left before an unanswered approval is denied. Counts only while `running`
+ * Time left before an unanswered approval receives its automatic response. Counts only while `running`
  * and restarts at the full timeout whenever `key` (the displayed decision) changes.
  */
 function useApprovalCountdown(
@@ -436,6 +436,9 @@ function useApprovalCountdown(
 ): number {
   const [state, setState] = useState({ key, timeoutMs, remainingMs: timeoutMs })
   const remainingMs = state.key === key && state.timeoutMs === timeoutMs ? state.remainingMs : timeoutMs
+  useEffect(() => {
+    setState({ key, timeoutMs, remainingMs: timeoutMs })
+  }, [key, timeoutMs])
 
   useEffect(() => {
     if (!running) return
@@ -460,6 +463,9 @@ function useApprovalCountdown(
   onExpireRef.current = onExpire
   const expiredKeyRef = useRef<string | undefined>(undefined)
   useEffect(() => {
+    expiredKeyRef.current = undefined
+  }, [key])
+  useEffect(() => {
     if (!running || remainingMs > 0 || expiredKeyRef.current === key) return
     expiredKeyRef.current = key
     onExpireRef.current()
@@ -481,7 +487,9 @@ const CountdownHint: FC<{ countdown: ApprovalCountdown }> = ({ countdown }) => {
   if (countdown.remainingMs > APPROVAL_COUNTDOWN_URGENT_MS) return null
   return (
     <Text data-testid={TestId.toolCall.actionBarCountdown} size="xs" c="chatbox-error" className="tabular-nums">
-      {t('Auto-deny in {{count}}s', { count: Math.ceil(countdown.remainingMs / 1000) })}
+      {t(countdown.approveOnTimeout ? 'Auto-allow once in {{count}}s' : 'Auto-deny in {{count}}s', {
+        count: Math.ceil(countdown.remainingMs / 1000),
+      })}
     </Text>
   )
 }
@@ -605,6 +613,8 @@ const PendingActionBarContent: FC<PendingActionContentProps> = ({ sessionId, mes
   const currentKey = current ? getInteractionKey(current) : undefined
   const licenseKey = useSettingsStore((state) => state.licenseKey ?? '')
   const language = useSettingsStore((state) => state.language)
+  const rawApprovalPolicy = useSettingsStore((state) => state.smartApprovalPolicy)
+  const approvalPolicy = resolveSmartApprovalPolicy(rawApprovalPolicy)
   const imageDetails = current?.kind === 'approval' ? getImageGenerationDetails(current.pauseReason) : undefined
   const needsImageQuota = imageDetails?.provider === 'chatbox-ai'
   const imageQuota = useQuery({
@@ -719,17 +729,19 @@ const PendingActionBarContent: FC<PendingActionContentProps> = ({ sessionId, mes
   const [expandedExplanationKey, setExpandedExplanationKey] = useState<string | null>(null)
   const isExplanationExpanded = currentKey !== undefined && expandedExplanationKey === currentKey
   const isActing = acting?.interactionKey === currentKey
-  const hasCountdown = current?.kind === 'approval'
-  const approvalTimeoutMs = getApprovalResponseTimeout(
-    currentPart?.type === 'tool-call' ? currentPart.toolName : undefined,
-    current?.kind === 'approval' ? current.pauseReason : undefined
-  )
+  const hasCountdown = current?.kind === 'approval' && approvalPolicy.autoResponseTimer
+  const approvalTimeoutMs = approvalPolicy.timeoutSeconds * 1000
+  const countdownKey = JSON.stringify([currentKey, approvalPolicy])
   const countdownRemainingMs = useApprovalCountdown(
-    currentKey,
+    countdownKey,
     hasCountdown && !isExplanationExpanded && !isActing && !imageQuotaUnavailable,
     approvalTimeoutMs,
     () => {
-      if (current?.kind === 'approval') runAction(current, 'deny', 'timeout')
+      const latestPolicy = resolveSmartApprovalPolicy(settingsStore.getState().smartApprovalPolicy)
+      if (JSON.stringify(latestPolicy) !== JSON.stringify(approvalPolicy)) return
+      if (current?.kind === 'approval' && approvalPolicy.autoResponseTimer) {
+        runAction(current, approvalPolicy.approveOnTimeout ? 'approve' : 'deny', 'timeout')
+      }
     }
   )
 
@@ -782,7 +794,7 @@ const PendingActionBarContent: FC<PendingActionContentProps> = ({ sessionId, mes
               source: { type: 'chatbox_cli', sessionId, toolCallId: interaction.toolCallId },
             },
             licenseKey,
-            alwaysAllowPoints,
+            denyReason === 'timeout' ? false : alwaysAllowPoints,
             continueGeneration
           )
         : continueGeneration()
@@ -879,7 +891,15 @@ const PendingActionBarContent: FC<PendingActionContentProps> = ({ sessionId, mes
             episode.total > 1 ? { current: Math.min(episode.done + 1, episode.total), total: episode.total } : null
           }
           progressKey={episode.done}
-          countdown={hasCountdown ? { remainingMs: countdownRemainingMs, paused: isExplanationExpanded } : null}
+          countdown={
+            hasCountdown
+              ? {
+                  remainingMs: countdownRemainingMs,
+                  paused: isExplanationExpanded,
+                  approveOnTimeout: approvalPolicy.approveOnTimeout,
+                }
+              : null
+          }
           onView={() => void revealPausedStep(sessionId, current.messageId, current.toolCallId)}
         />
         {current.kind === 'approval' ? (

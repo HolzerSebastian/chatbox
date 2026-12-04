@@ -12,6 +12,10 @@ export type FileDeletionTarget = z.infer<typeof FileDeletionTargetSchema>
 export const FileDeletionApprovalDetailsSchema = z.object({
   type: z.literal('file_deletion'),
   approvalToken: z.string().min(1),
+  version: z
+    .string()
+    .regex(/^[a-f0-9]{64}$/)
+    .optional(),
   targets: z.array(FileDeletionTargetSchema).min(1).max(MAX_DELETION_TARGETS),
 })
 export type FileDeletionApprovalDetails = z.infer<typeof FileDeletionApprovalDetailsSchema>
@@ -29,6 +33,6 @@ export interface FileDeletionError {
   failedPaths?: { path: string; error: string }[]
 }
 export type FileDeletionPreview =
-  | { success: true; approvalToken: string; targets: FileDeletionTarget[] }
+  | { success: true; approvalToken: string; version: string; targets: FileDeletionTarget[] }
   | FileDeletionError
 export type FileDeletionResult = { success: true; deletedPaths: string[] } | FileDeletionError

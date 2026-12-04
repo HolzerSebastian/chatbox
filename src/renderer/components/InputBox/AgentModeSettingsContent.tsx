@@ -4,7 +4,9 @@ import { IconCheck, IconFile, IconFolder, IconX } from '@tabler/icons-react'
 import { PlusIcon } from 'lucide-react'
 import type { FC } from 'react'
 import { useTranslation } from 'react-i18next'
+import { settingsHighlightStore } from '@/components/settings/SettingsLayout'
 import { AppTooltip as Tooltip } from '@/components/ui/tooltip'
+import { navigateToSettings } from '@/modals/settings-navigation'
 import { getDirectoryName } from './useAgentModeSettingsState'
 
 // Shared option rows between the Work Mode panel's Code Execution sub-page and the
@@ -13,7 +15,8 @@ export const CommandApprovalOptions: FC<{
   mode: CommandApprovalMode
   disabled?: boolean
   onSelect: (mode: CommandApprovalMode) => void
-}> = ({ mode, disabled = false, onSelect }) => {
+  onClose?: () => void
+}> = ({ mode, disabled = false, onSelect, onClose }) => {
   const { t } = useTranslation()
   return (
     <>
@@ -66,6 +69,20 @@ export const CommandApprovalOptions: FC<{
           <Text size="xs" c="chatbox-secondary" className="leading-snug">
             {t('Automatically approve safe commands and ask when uncertain.')}
           </Text>
+          <Button
+            size="compact-xs"
+            variant="subtle"
+            mt={4}
+            className="self-start"
+            onClick={(event) => {
+              event.stopPropagation()
+              onClose?.()
+              navigateToSettings('/agent')
+              settingsHighlightStore.getState().highlight('approval-auto-response-timer')
+            }}
+          >
+            {t('Approval Policy settings')}
+          </Button>
         </Stack>
         {mode === 'smart' && <IconCheck size={14} className="text-[var(--chatbox-tint-brand)] shrink-0" />}
       </Flex>

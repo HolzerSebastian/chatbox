@@ -814,6 +814,7 @@ const AgentModePanel = forwardRef<AgentModePanelHandle, AgentModePanelProps>(fun
           <SubPanelHeader title={t('Code Execution')} disabled={workModeCapabilitiesDisabled} />
           <Divider my={4} />
           <CommandApprovalOptions
+            onClose={onClose}
             mode={commandApprovalMode}
             disabled={workModeCapabilitiesDisabled}
             onSelect={(mode) => void updateCommandApprovalMode(mode)}

@@ -1,4 +1,3 @@
-import { decodeSessionTree } from '../session/session-tree/decode'
 import type { AttachmentPolicy } from '@shared/context/attachments'
 import type { ChatStreamOptions, ModelInterface, ModelStreamPart } from '@shared/models/types'
 import { sandboxAttachmentIdentity, sandboxAttachmentRelPath } from '@shared/sandbox/attachment-path'
@@ -6,7 +5,6 @@ import type { Config, Message, MessageFile, Session, SessionSettings, Settings }
 import { uploadedFilePath } from '@shared/uploaded-file-tools'
 import { jsonSchema, type ModelMessage, type ToolSet, tool } from 'ai'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { InMemorySessionRepository } from '../testing/InMemorySessionRepository'
 import type { CompactionSessionPort } from '../application/context/CompactionService'
 import { CompactionService } from '../application/context/CompactionService'
 import { createGenerationSegmentSplitWriter } from '../application/session/generation-segment-split'
@@ -14,12 +12,15 @@ import { RowBackedSessionRepository } from '../application/session/RowBackedSess
 import { StreamingWriteCoordinator } from '../application/session/streaming-write-coordinator'
 import type { CompactionBudget } from '../application/token-estimation/math'
 import { selectTokenEstimationContext } from '../application/token-estimation/TokenEstimationService'
-import { contextPathFacts } from '../session/context-path-facts'
 import { contextSession, contextSnapshot } from '../persistence/session-context-read.test-support'
 import { SessionRowConflictError } from '../ports/session-row-store'
+import { contextPathFacts } from '../session/context-path-facts'
+import { decodeSessionTree } from '../session/session-tree/decode'
 import { generationStreamFixture } from '../testing/generation-stream'
 import { InMemorySessionRecordStore } from '../testing/InMemorySessionRecordStore'
+import { InMemorySessionRepository } from '../testing/InMemorySessionRepository'
 import { InMemorySessionRowStore } from '../testing/InMemorySessionRowStore'
+import { BasicGenerationPreparation } from './BasicGenerationPreparation'
 import {
   type GenerationCompactionPort,
   type GenerationCoordinationPort,
@@ -30,7 +31,6 @@ import {
   type GenerationSessionPort,
   type GenerationSteeringPort,
 } from './GenerationService'
-import { BasicGenerationPreparation } from './BasicGenerationPreparation'
 import {
   resetSessionGenerationLocksForTests,
   trySessionGenerationLock,
@@ -2949,6 +2949,7 @@ describe('GenerationService', () => {
   })
 
   it('retains paused runtime state and a structured tool approval reason', async () => {
+    const modelRequests = vi.spyOn(harness.model, 'chatStream')
     harness.setStreamFactory(() =>
       stream(
         [
@@ -2991,6 +2992,17 @@ describe('GenerationService', () => {
       messageId: 'assistant-1',
       phase: 'paused',
     })
+    const requestsBeforeWait = modelRequests.mock.calls.length
+    expect(requestsBeforeWait).toBeGreaterThan(0)
+    harness.setNow(7 * 24 * 60 * 60 * 1000)
+    await Promise.resolve()
+    expect(modelRequests).toHaveBeenCalledTimes(requestsBeforeWait)
+    const execute = vi.fn(async () => ({ stdout: '/workspace' }))
+    harness.setTools({ user_exec: { execute } } as unknown as ToolSet)
+    harness.setStreamFactory(() => stream([{ type: 'text-delta', text: 'Resumed' } as ModelStreamPart<ToolSet>]))
+    await harness.service.continuePausedToolCall('session-1', 'assistant-1', 'tool-1')
+    expect(execute).toHaveBeenCalledOnce()
+    expect(modelRequests.mock.calls.length).toBeGreaterThan(requestsBeforeWait)
   })
 
   it('uses host time for the periodic checkpoint boundary', async () => {
@@ -3333,13 +3345,13 @@ describe('GenerationService', () => {
           success: false,
           exitCode: null,
           stdout: '',
-          stderr: 'Command not run. Automatically denied: no user response within 45 seconds.',
+          stderr: 'Command not run. Automatically denied: the approval response timer expired.',
         },
       }),
       expect.objectContaining({
         toolCallId: 'tool-2',
         state: 'error',
-        result: { error: 'Automatically denied: no user response within 45 seconds.' },
+        result: { error: 'Automatically denied: the approval response timer expired.' },
       }),
       expect.objectContaining({ toolCallId: 'tool-3', state: 'paused' }),
     ])

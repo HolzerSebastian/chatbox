@@ -42,6 +42,14 @@ const imported = {
 }
 
 describe('backup settings commit', () => {
+  it('restores approval timer settings with persistent grants on a new host', async () => {
+    const host = setup()
+    const smartApprovalPolicy = { autoResponseTimer: false, timeoutSeconds: 360, approveOnTimeout: true }
+    const approvalRules = { v: 2, allow: { ['a'.repeat(64)]: 1234 } }
+    await commitBackupSettings({ ...imported, smartApprovalPolicy, approvalRules }, host)
+    expect(host.settings.getSettings()).toMatchObject({ smartApprovalPolicy, approvalRules })
+    expect(host.read()).toMatchObject({ smartApprovalPolicy, approvalRules })
+  })
   it('keeps imported providers when a startup update runs while conversations are still importing', async () => {
     vi.useFakeTimers()
     const host = setup()

@@ -32,6 +32,7 @@ beforeEach(() => {
   mocks.prepare.mockReset().mockResolvedValue({
     success: true,
     approvalToken: 'native-token',
+    version: 'a'.repeat(64),
     targets: [
       { path: 'C:/test/a.txt', type: 'file', files: 1, folders: 0, bytes: 1 },
       { path: 'C:/test/folder', type: 'folder', files: 2, folders: 2, bytes: 10 },
@@ -89,14 +90,51 @@ describe('delete_files tool', () => {
     expect(mocks.remove).not.toHaveBeenCalled()
   })
 
-  it('asks again when an approval expired, was replayed or the targets changed', async () => {
+  it('asks again when the targets changed since the reviewed preview', async () => {
     const value = tool()
     const paused = await pause(value)
     mocks.remove.mockResolvedValueOnce({ success: false, errorCode: 'STALE_APPROVAL', error: 'Changed' })
     const details = paused.pauseReason?.type === 'app_action_approval' ? paused.pauseReason.details : undefined
+    const oldPreview = await mocks.prepare()
+    if (!oldPreview.success) throw new Error('Missing preview')
+    mocks.prepare.mockResolvedValue({ ...oldPreview, version: 'b'.repeat(64) })
+    mocks.prepare.mockClear()
     const next = await pause(value, input, { ...options, approved: true, approvalDetails: details } as typeof options)
     expect(next.pauseReason).toMatchObject({ approvalPolicy: 'once' })
-    expect(mocks.prepare).toHaveBeenCalledTimes(2)
+    expect(mocks.prepare).toHaveBeenCalledTimes(1)
+  })
+
+  it('refreshes an expired native token for unchanged targets without a second approval', async () => {
+    const value = tool()
+    const paused = await pause(value)
+    const details = paused.pauseReason?.type === 'app_action_approval' ? paused.pauseReason.details : undefined
+    mocks.remove.mockResolvedValueOnce({ success: false, errorCode: 'STALE_APPROVAL', error: 'Expired' })
+    const preview = await mocks.prepare()
+    if (!preview.success) throw new Error('Missing preview')
+    mocks.prepare.mockResolvedValue({ ...preview, approvalToken: 'fresh-token' })
+    await expect(
+      value.execute!(input, { ...options, approved: true, approvalDetails: details } as typeof options)
+    ).resolves.toEqual({ success: true, deletedPaths: input.paths })
+    expect(mocks.remove).toHaveBeenLastCalledWith({
+      paths: input.paths,
+      sessionId: 'chat-a',
+      toolCallId: options.toolCallId,
+      approvalToken: 'fresh-token',
+    })
+  })
+
+  it('requires another review for legacy approvals without a snapshot fingerprint', async () => {
+    const value = tool()
+    const paused = await pause(value)
+    const details = paused.pauseReason?.type === 'app_action_approval' ? paused.pauseReason.details : undefined
+    if (details?.type !== 'file_deletion') throw new Error('Missing deletion details')
+    mocks.remove.mockResolvedValueOnce({ success: false, errorCode: 'STALE_APPROVAL', error: 'Expired' })
+    await pause(value, input, {
+      ...options,
+      approved: true,
+      approvalDetails: { ...details, version: undefined },
+    } as typeof options)
+    expect(mocks.remove).toHaveBeenCalledOnce()
   })
 
   it('rejects fabricated user requests before preparing or deleting files', async () => {
