@@ -9,7 +9,7 @@ import { AdaptiveModal } from '@/components/common/AdaptiveModal'
 import { currentSessionIdAtom } from '@/stores/atoms'
 import { exportSessionChat } from '@/stores/session/export'
 
-const ExportChat = NiceModal.create(() => {
+const ExportChat = NiceModal.create(({ sessionId }: { sessionId?: string }) => {
   const modal = useModal()
   const { t } = useTranslation()
   const [scope, setScope] = useState<ExportChatScope>('all_threads')
@@ -17,16 +17,17 @@ const ExportChat = NiceModal.create(() => {
   const [includeAllBranches, setIncludeAllBranches] = useState(false)
 
   const currentSessionId = useAtomValue(currentSessionIdAtom)
+  const exportSessionId = sessionId ?? currentSessionId
   const closeModal = () => {
     setIncludeAllBranches(false)
     modal.resolve()
     modal.hide()
   }
   const onExport = () => {
-    if (!currentSessionId) {
+    if (!exportSessionId) {
       return
     }
-    void exportSessionChat(currentSessionId, scope, format, includeAllBranches)
+    void exportSessionChat(exportSessionId, scope, format, includeAllBranches)
     closeModal()
   }
 

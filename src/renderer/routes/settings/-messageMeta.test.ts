@@ -1,7 +1,11 @@
+import { createDefaultSettings } from '@chatbox/core/domain/settings'
 import { describe, expect, test } from 'vitest'
 import { getMessageMetaUpdate, getSelectedMessageMeta } from './-messageMeta'
 
 describe('Message info chips', () => {
+  test('selects only Time for new installations', () => {
+    expect(getSelectedMessageMeta(createDefaultSettings())).toEqual(['showMessageTimestamp'])
+  })
   test('select unset items by the defaults messages use', () => {
     expect(getSelectedMessageMeta({})).toEqual(['showModelName', 'showTokenUsed'])
     expect(getSelectedMessageMeta({ showModelName: false, showMessageTimestamp: true })).toEqual([

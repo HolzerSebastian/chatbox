@@ -228,7 +228,7 @@ export default function Sidebar() {
               gap="xs"
               miw={0}
               flex={1}
-              onClick={() => navigate({ to: '/about' })}
+              onClick={() => navigate({ to: '/' })}
               className="cursor-pointer"
             >
               <Image src={icon} w={20} h={20} />
@@ -262,7 +262,7 @@ export default function Sidebar() {
             onClick={handleCreateNewPictureSession}
           />
           <SidebarNavRow
-            label={t('My Copilots')}
+            label={t('My AI-Assistants')}
             icon={IconMessageChatbot}
             onClick={() => {
               navigate({ to: '/copilots' })

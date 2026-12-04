@@ -50,7 +50,7 @@ function CopilotSearch() {
     <Stack px="sm" py="xl" gap="lg" className="max-w-7xl">
       {filteredMyCopilots.length > 0 && (
         <Stack gap="md">
-          <Text>{t('My Created & Added Copilots')}</Text>
+          <Text>{t('My Created & Added AI-Assistants')}</Text>
 
           <Grid gutter="xs" align="stretch">
             {filteredMyCopilots.map((copilot) => (

@@ -28,7 +28,7 @@ export function RouteComponent() {
   // Determine current page title
   const getSubPageTitle = () => {
     if (isFeatured) return t('Chatbox Featured')
-    if (isMy) return t('My Created & Added Copilots')
+    if (isMy) return t('My Created & Added AI-Assistants')
     if (isSearch) return t('Search')
     return null
   }
@@ -70,7 +70,7 @@ export function RouteComponent() {
           c={subPageTitle ? 'chatbox-secondary' : 'chatbox-primary'}
           onClick={subPageTitle ? handleRootClick : undefined}
         >
-          {t('My Copilots')}
+          {t('My AI-Assistants')}
         </Text>
 
         {subPageTitle && (
@@ -87,7 +87,7 @@ export function RouteComponent() {
 
       {
         <Text size="lg" fw={600} className="md:hidden">
-          {subPageTitle || t('My Copilots')}
+          {subPageTitle || t('My AI-Assistants')}
         </Text>
       }
     </>

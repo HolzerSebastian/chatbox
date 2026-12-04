@@ -500,6 +500,9 @@ const _Message: FC<Props> = (props) => {
   // Units like "tokens", "words", "tkn", "s" are intentionally kept as hardcoded English
   // because they are technical/universal abbreviations that remain readable across all locales.
   const tips: { label: string; tooltip?: string }[] = []
+  if (showMessageTimestamp && msg.timestamp !== undefined) {
+    tips.push({ label: formatMessageTimestamp(msg.timestamp) })
+  }
   if (msg.role === 'assistant' && header.meta.model) {
     tips.push({ label: header.meta.model, tooltip: [header.name, header.detail].filter(Boolean).join(' · ') })
   }
@@ -537,10 +540,6 @@ const _Message: FC<Props> = (props) => {
   }
 
   const finishTip = getMessageFinishTip(msg, t)
-
-  if (showMessageTimestamp && msg.timestamp !== undefined) {
-    tips.push({ label: formatMessageTimestamp(msg.timestamp) })
-  }
 
   const trackWithSessionName = useCallback(
     async (event: string) => {
