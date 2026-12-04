@@ -275,7 +275,7 @@ export function CopilotDetailModal({ opened, onClose, type, copilot, onUse }: Co
                 onClose()
               }}
             >
-              {t('Add to My Copilots')}
+              {t('Add to My AI-Assistants')}
             </Button>
           )}
           <Button

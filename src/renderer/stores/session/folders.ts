@@ -2,7 +2,36 @@ import { directoryFolderName, findDirectoryFolder, normalizeWorkingDirectory } f
 import type { SessionFolder } from '@shared/types'
 import { v4 as uuidv4 } from 'uuid'
 import { rendererApplication } from '@/app/renderer-application'
+import platform from '@/platform'
 import { uiStore } from '../uiStore'
+
+/** Includes directories of all filed chats, even those outside the sidebar's loaded page. */
+export async function openSessionFolderDirectories(folder: SessionFolder): Promise<void> {
+  const openFolder = platform.openFolder?.bind(platform)
+  if (!openFolder) throw new Error('Opening project folders is not supported on this platform')
+  const sessions = await rendererApplication.sessions.listAllSessionsMeta()
+  const headers = await Promise.all(
+    sessions
+      .filter((session) => session.folderId === folder.id)
+      .map((session) => rendererApplication.sessions.getSessionHeader(session.id))
+  )
+  const directories = new Set(
+    [
+      ...(folder.workingDirectory ? [folder.workingDirectory] : []),
+      ...headers.flatMap((read) => read?.header.settings?.workingDirectories ?? []),
+    ]
+      .map(normalizeWorkingDirectory)
+      .filter(Boolean)
+  )
+  if (directories.size === 0) throw new Error('No working directories are linked to this project')
+  const results = await Promise.allSettled([...directories].map((directory) => openFolder(directory)))
+  const failures = results.filter((result): result is PromiseRejectedResult => result.status === 'rejected')
+  if (failures.length > 0)
+    throw new AggregateError(
+      failures.map((failure) => failure.reason),
+      'Failed to open project folders'
+    )
+}
 
 /**
  * Creates a project. With `workingDirectory`, Work Mode chats in that directory

@@ -262,7 +262,7 @@ export default function Sidebar() {
             onClick={handleCreateNewPictureSession}
           />
           <SidebarNavRow
-            label={t('My Copilots')}
+            label={t('My AI-Assistants')}
             icon={IconMessageChatbot}
             onClick={() => {
               navigate({ to: '/copilots' })
