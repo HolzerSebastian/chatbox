@@ -529,7 +529,7 @@ const PendingActionBarContent: FC<PendingActionContentProps> = ({ sessionId, mes
   const needsImageQuota = imageDetails?.provider === 'chatbox-ai'
   const imageQuota = useQuery({
     queryKey: ['work-image-approval-quota', sessionId, currentKey, licenseKey],
-    enabled: needsImageQuota,
+    enabled: false,
     queryFn: async ({ signal }): Promise<ImageApprovalQuota> => {
       if (!licenseKey) throw new Error('Missing license')
       const detail = await refreshImageLicense(licenseKey, signal)
@@ -549,7 +549,8 @@ const PendingActionBarContent: FC<PendingActionContentProps> = ({ sessionId, mes
     },
     staleTime: 0,
     gcTime: 0,
-    refetchOnMount: 'always',
+    refetchOnMount: false,
+    refetchOnReconnect: false,
     refetchOnWindowFocus: false,
     retry: false,
   })
@@ -744,7 +745,7 @@ const PendingActionBarContent: FC<PendingActionContentProps> = ({ sessionId, mes
       )}
       style={INPUT_SURFACE_STYLE}
     >
-      {hasCountdown && <CountdownLine key={currentKey} remainingMs={countdownRemainingMs} />}
+      {hasCountdown && <CountdownLine key={`countdown:${currentKey}`} remainingMs={countdownRemainingMs} />}
 
       {resolveFlash && (
         <Box
@@ -799,11 +800,13 @@ const PendingActionBarContent: FC<PendingActionContentProps> = ({ sessionId, mes
             <Text size="xs" c="chatbox-secondary" role="status">
               {imageQuota.isFetching
                 ? t('Loading license details...')
-                : t('Unable to check image billing. Please try again.')}
+                : imageQuota.isError
+                  ? t('Unable to check image billing. Please try again.')
+                  : 'Check image cost before approving.'}
             </Text>
             {!imageQuota.isFetching && (
               <Button variant="subtle" size="compact-xs" onClick={() => void imageQuota.refetch()}>
-                {t('Retry')}
+                {imageQuota.isError ? t('Retry') : 'Check image cost'}
               </Button>
             )}
           </Group>

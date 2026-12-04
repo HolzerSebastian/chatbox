@@ -1,11 +1,10 @@
 import { Box, Button, Flex, Progress, Text } from '@mantine/core'
-import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import {
   formatComputePointsRemainingRatio,
   getComputePointsRemainingRatio,
 } from '@/packages/chatbox-cli/compute-points'
-import { buildChatboxUrl, getLicenseDetailRealtime } from '@/packages/remote'
+import { buildChatboxUrl } from '@/packages/remote'
 import platform from '@/platform'
 import { useLanguage, useSettingsStore } from '@/stores/settingsStore'
 import { uiStore, useUIStore } from '@/stores/uiStore'
@@ -19,18 +18,9 @@ export function SidebarLowQuotaReminder() {
   const licenseKey = useSettingsStore((state) => state.licenseKey)
   const dismissedPeriod = useUIStore((state) => state.lowQuotaReminderDismissedPeriod)
 
-  const { data: detail } = useQuery({
-    queryKey: ['sidebar-low-quota', licenseKey],
-    queryFn: async () => (await getLicenseDetailRealtime({ licenseKey: licenseKey ?? '' })).data,
-    enabled: !!licenseKey,
-    staleTime: 30_000,
-    // Use the reminder threshold for frequent quota refreshes.
-    refetchInterval: (query) =>
-      query.state.data && getComputePointsRemainingRatio(query.state.data) <= LOW_QUOTA_RATIO ? 30_000 : 8 * 60_000,
-    refetchOnWindowFocus: 'always',
-  })
+  const detail = useSettingsStore((state) => state.licenseDetail)
 
-  if (!detail || detail.expansion_pack_limit - detail.expansion_pack_usage > 0) return null
+  if (!licenseKey || !detail || detail.expansion_pack_limit - detail.expansion_pack_usage > 0) return null
   const ratio = getComputePointsRemainingRatio(detail)
   // A new quota period gets a fresh reminder.
   const period = `${licenseKey}:${detail.token_refreshed_time}`

@@ -408,7 +408,12 @@ export const SkillsSection: FC = () => {
 
         <Flex align="center" gap="xs">
           {isTranslating && <Loader size="xs" />}
-          <Switch size="xs" label={t('Translate')} checked={translationEnabled} onChange={() => toggleTranslation()} />
+          <Switch
+            size="xs"
+            label="Translate online (Microsoft)"
+            checked={translationEnabled}
+            onChange={() => toggleTranslation()}
+          />
         </Flex>
       </Flex>
 
@@ -583,7 +588,11 @@ export const SkillsSection: FC = () => {
         }}
       />
 
-      <SkillsSpotlight installedSkills={skills.filter((s) => !s.isBuiltin)} onInstallComplete={fetchSkills} />
+      <SkillsSpotlight
+        translate={translationEnabled}
+        installedSkills={skills.filter((s) => !s.isBuiltin)}
+        onInstallComplete={fetchSkills}
+      />
     </>
   )
 }

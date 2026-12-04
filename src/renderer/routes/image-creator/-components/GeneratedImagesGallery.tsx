@@ -1,3 +1,4 @@
+import { isRemoteResource } from '@/utils/remote-resource'
 import { ActionIcon, Button, Flex, Image, Paper, Skeleton, Text } from '@mantine/core'
 import { IconDownload, IconMaximize, IconMessageReport, IconPhoto, IconPhotoOff } from '@tabler/icons-react'
 import { useQuery } from '@tanstack/react-query'
@@ -123,7 +124,20 @@ function calculateDisplaySize(width: number, height: number): { displayWidth: nu
   return { displayWidth: Math.round(displayWidth), displayHeight: Math.round(displayHeight) }
 }
 
-function GeneratedImageGalleryItem({
+function GeneratedImageGalleryItem(props: GeneratedImageGalleryItemProps) {
+  const [requested, setRequested] = useState<string>()
+  const key = props.keyOrUrl + '\n' + (props.thumbnailUrl ?? '')
+  if ((isRemoteResource(props.keyOrUrl) || isRemoteResource(props.thumbnailUrl)) && requested !== key) {
+    return (
+      <Button variant="default" onClick={() => setRequested(key)}>
+        Load external image
+      </Button>
+    )
+  }
+  return <LoadedGeneratedImageGalleryItem {...props} />
+}
+
+function LoadedGeneratedImageGalleryItem({
   keyOrUrl,
   thumbnailUrl,
   onUseAsReference,

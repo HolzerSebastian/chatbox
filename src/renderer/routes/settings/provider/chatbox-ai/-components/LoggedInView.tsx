@@ -91,7 +91,7 @@ export const LoggedInView = forwardRef<HTMLDivElement, LoggedInViewProps>(
       queryFn: initialAccountData ? () => Promise.resolve(initialAccountData.userProfile) : getUserProfile,
       staleTime: 0, // 数据立即过期，总是刷新
       gcTime: 24 * 60 * 60 * 1000, // 缓存保留24小时
-      refetchOnWindowFocus: true,
+      refetchOnWindowFocus: false,
       placeholderData: (previousData) => previousData, // 使用之前的数据作为占位符
       enabled: !initialAccountData,
       initialData: initialAccountData?.userProfile,
@@ -102,7 +102,7 @@ export const LoggedInView = forwardRef<HTMLDivElement, LoggedInViewProps>(
       queryFn: initialAccountData ? () => Promise.resolve(initialAccountData.licenses) : listLicensesByUser,
       staleTime: 0, // 数据立即过期，总是刷新
       gcTime: 24 * 60 * 60 * 1000, // 缓存保留24小时
-      refetchOnWindowFocus: true,
+      refetchOnWindowFocus: false,
       placeholderData: (previousData) => previousData, // 使用之前的数据作为占位符
       enabled: !initialAccountData,
       initialData: initialAccountData?.licenses,
@@ -126,7 +126,7 @@ export const LoggedInView = forwardRef<HTMLDivElement, LoggedInViewProps>(
       enabled: !!selectedLicenseKey && !activationError && !initialAccountData,
       staleTime: 0, // 数据立即过期，总是刷新
       gcTime: 24 * 60 * 60 * 1000, // 缓存保留24小时
-      refetchOnWindowFocus: true,
+      refetchOnWindowFocus: false,
       initialData: initialAccountData?.licenseDetailResponse,
     })
 

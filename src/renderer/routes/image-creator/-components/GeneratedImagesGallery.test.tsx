@@ -27,14 +27,16 @@ const original = 'https://example.com/original.png'
 const thumbnail = 'https://example.com/thumbnail.png'
 let client: QueryClient
 
-function show(images = [original], thumbnails?: string[]) {
-  return render(
+function show(images = [original], thumbnails?: string[], loadExternal = true) {
+  const view = render(
     <MantineProvider>
       <QueryClientProvider client={client}>
         <GeneratedImagesGallery images={images} thumbnails={thumbnails} onUseAsReference={() => undefined} />
       </QueryClientProvider>
     </MantineProvider>
   )
+  if (loadExternal) for (const button of screen.queryAllByText('Load external image')) fireEvent.click(button)
+  return view
 }
 
 beforeEach(() => {
@@ -128,4 +130,14 @@ describe('GeneratedImagesGallery', () => {
     await screen.findByText('Image generated, but failed to load')
     expect(screen.getByRole('button', { name: 'Reload image' })).toBeTruthy()
   })
+})
+
+it('does not load remote historical images or thumbnails until explicitly requested', async () => {
+  mocks.load.mockResolvedValue({ width: 100, height: 100 })
+  show([original], [thumbnail], false)
+  expect(mocks.load).not.toHaveBeenCalled()
+  expect(screen.queryByRole('img')).toBeNull()
+  fireEvent.click(screen.getByText('Load external image'))
+  await screen.findByRole('img')
+  expect(mocks.load).toHaveBeenCalled()
 })

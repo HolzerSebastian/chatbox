@@ -34,6 +34,23 @@ vi.mock('../util', () => ({
 
 let ragDb: typeof import('./db')
 
+test('startup cleanup prevents a queued attachment from resuming without an explicit retry', async () => {
+  const id = await ragDb.createSessionAttachment({
+    sessionId: 'startup-pending',
+    messageId: 'pending-message',
+    attachmentStorageKey: 'local-key',
+    filename: 'private.md',
+    mimeType: 'text/markdown',
+    fileSize: 10,
+    tokenEstimate: 5,
+  })
+  expect((await ragDb.getSessionAttachment(id))?.status).toBe('pending')
+  await ragDb.cleanupInterruptedIndexingAttachments()
+  expect((await ragDb.getSessionAttachment(id))?.status).toBe('failed')
+  await ragDb.retrySessionAttachment(id)
+  expect((await ragDb.getSessionAttachment(id))?.status).toBe('pending')
+})
+
 beforeAll(async () => {
   fs.mkdirSync(testDir, { recursive: true })
   ragDb = await import('./db')

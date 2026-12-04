@@ -1,6 +1,7 @@
 import { Box } from '@mui/material'
 import type { MouseEvent } from 'react'
 import ReactMarkdown from 'react-markdown'
+import { OnDemandImage } from './OnDemandImage'
 
 const NOTIFICATION_ASSET_ORIGIN = 'https://assets.chatboxai.app'
 const NOTIFICATION_ASSET_PATH = '/notifications/'
@@ -136,8 +137,7 @@ export default function NotificationMarkdown({
               </a>
             )
           },
-          img: ({ alt, src }) =>
-            isNotificationAssetUrl(src) ? <img alt={alt ?? ''} loading="lazy" src={src} /> : null,
+          img: ({ alt, src }) => (isNotificationAssetUrl(src) ? <OnDemandImage alt={alt ?? ''} src={src} /> : null),
         }}
         skipHtml
         unwrapDisallowed={false}

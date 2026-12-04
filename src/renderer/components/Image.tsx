@@ -1,3 +1,4 @@
+import { OnDemandImage } from './OnDemandImage'
 import BrokenImageOutlinedIcon from '@mui/icons-material/BrokenImageOutlined'
 import CircularProgressIcon from '@mui/material/CircularProgress'
 import { useQuery } from '@tanstack/react-query'
@@ -55,7 +56,13 @@ export function Img(props: {
   className?: string
   onClick?: (e: React.MouseEvent<HTMLImageElement>) => void
 }) {
-  return <img src={props.src} className={`max-w-full max-h-full ${props.className || ''}`} onClick={props.onClick} />
+  return (
+    <OnDemandImage
+      src={props.src}
+      className={`max-w-full max-h-full ${props.className || ''}`}
+      onClick={props.onClick}
+    />
+  )
 }
 
 export function handleImageInputAndSave(

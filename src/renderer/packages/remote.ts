@@ -122,7 +122,9 @@ export function getChatboxOrigin() {
 }
 
 export function buildChatboxUrl(path: string) {
-  return new URL(path, getChatboxOrigin()).toString()
+  const url = new URL(path, getChatboxOrigin())
+  for (const key of Array.from(url.searchParams.keys())) if (key.startsWith('utm_')) url.searchParams.delete(key)
+  return url.toString()
 }
 
 const getChatboxHeaders = async () => {

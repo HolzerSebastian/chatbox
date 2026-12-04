@@ -1,3 +1,4 @@
+import { OnDemandImage } from '../OnDemandImage'
 import { Flex, Image } from '@mantine/core'
 import type { MessagePicture } from '@shared/types'
 import { useQuery } from '@tanstack/react-query'
@@ -56,12 +57,14 @@ export const PictureGallery = memo(({ pictures, compact, onReport }: PictureGall
               height={1024}
             >
               {({ ref, open }) => (
-                <Image
+                <OnDemandImage
                   src={picture.url}
-                  h={imageHeight}
-                  w="auto"
-                  fit="contain"
-                  radius="md"
+                  style={{
+                    height: imageHeight,
+                    width: 'auto',
+                    objectFit: 'contain',
+                    borderRadius: 'var(--mantine-radius-md)',
+                  }}
                   ref={ref}
                   onClick={open}
                   className="cursor-pointer"

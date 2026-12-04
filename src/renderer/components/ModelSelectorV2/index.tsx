@@ -28,6 +28,7 @@ import { GLASS_HOST_CLASS } from '@/lib/glass-surface'
 import { collapsedProvidersAtom } from '@/stores/atoms/uiAtoms'
 import { useSettingsStore } from '@/stores/settingsStore'
 import { useUIStore } from '@/stores/uiStore'
+import { useAuthInfoStore } from '@/stores/authInfoStore'
 import { ScalableIcon } from '../common/ScalableIcon'
 import { ChatboxProviderRows } from './ChatboxProviderRows'
 import { buildChatboxAIGroupViews, modelMatchesSearch } from './chatboxCatalog'
@@ -72,7 +73,10 @@ export const ModelSelectorV2 = forwardRef<HTMLDivElement, ModelSelectorV2Props>(
     const { t } = useTranslation()
     const isMobile = useIsSmallScreen()
     const { providers, favoritedModels, favoriteModel, unfavoriteModel, isFavoritedModel } = useProviders()
-    const { chatboxAIModelList, chatboxAIModels } = useChatboxAIModels()
+    const isLoggedIn = useAuthInfoStore((state) => Boolean(state.accessToken && state.refreshToken))
+    const hasLicenseKey = useSettingsStore((state) => Boolean(state.licenseKey?.trim()))
+    const showChatboxAI = isLoggedIn || hasLicenseKey
+    const { chatboxAIModelList, chatboxAIModels, refetch: refetchChatboxAIModels } = useChatboxAIModels()
     const proTrial = useChatboxAIProTrial(chatboxAIModelList?.license)
     const favoritedModelsSetting = useSettingsStore((state) => state.favoritedModels)
     const chatboxAIExcludedModels = useSettingsStore(
@@ -93,9 +97,8 @@ export const ModelSelectorV2 = forwardRef<HTMLDivElement, ModelSelectorV2Props>(
 
     const handleDropdownOpen = useCallback(() => {
       onDropdownOpen?.()
-      if (pageName) {
-      }
-    }, [onDropdownOpen, pageName, selectedModelId])
+      if (showChatboxAI && selectedProviderId === ModelProviderEnum.ChatboxAI) void refetchChatboxAIModels()
+    }, [onDropdownOpen, showChatboxAI, selectedProviderId, refetchChatboxAIModels])
 
     const combobox = useCombobox({
       onDropdownOpen: handleDropdownOpen,
@@ -275,12 +278,14 @@ export const ModelSelectorV2 = forwardRef<HTMLDivElement, ModelSelectorV2Props>(
 
     const handleMobileOpenChange = (open: boolean) => {
       setMobileOpen(open)
+      if (open && showChatboxAI && selectedProviderId === ModelProviderEnum.ChatboxAI) void refetchChatboxAIModels()
       if (open && pageName) {
       }
       blurActiveElement()
     }
 
     const toggleProvider = (providerId: string) => {
+      if (providerId === ModelProviderEnum.ChatboxAI && collapsedProviders[providerId]) void refetchChatboxAIModels()
       setCollapsedProviders((prev) => ({ ...prev, [providerId]: !prev[providerId] }))
     }
 

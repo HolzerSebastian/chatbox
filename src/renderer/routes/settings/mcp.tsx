@@ -7,10 +7,8 @@ import { BuiltinServersSection } from '@/components/settings/mcp/BuiltinServersS
 import CustomServersSection from '@/components/settings/mcp/CustomServersSection'
 import { parseServerFromJson } from '@/components/settings/mcp/utils'
 import { SettingsPage } from '@/components/settings/SettingsLayout'
-import { prepareMobileMCPTools } from '@/packages/mcp/mobile-tools'
 import type { MCPServerConfig } from '@/packages/mcp/types'
 import platform from '@/platform'
-import { settingsStore } from '@/stores/settingsStore'
 import { decodeBase64 } from '@/utils/base64'
 
 const searchSchema = z.object({
@@ -27,18 +25,6 @@ export function RouteComponent() {
   const navigate = useNavigate()
   const searchParams = Route.useSearch()
   const [installConfig, setInstallConfig] = useState<MCPServerConfig | undefined>(undefined)
-
-  useEffect(() => {
-    if (platform.type !== 'mobile') return
-    const controller = new AbortController()
-    void prepareMobileMCPTools({
-      enabled: true,
-      model: { isSupportToolUse: () => true },
-      settings: settingsStore.getState(),
-      signal: controller.signal,
-    }).catch(() => undefined)
-    return () => controller.abort()
-  }, [])
 
   // Handle install parameter from search params
   useEffect(() => {

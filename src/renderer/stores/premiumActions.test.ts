@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, renderHook, cleanup } from '@testing-library/react'
+import { renderHook, cleanup } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 type TestSettingsState = {
@@ -308,17 +308,9 @@ describe('license activation commit', () => {
 })
 
 afterEach(cleanup)
-it('ignores invalid validation for a replaced license', async () => {
+it('does not validate saved licenses merely because a component mounts', async () => {
   resetSettings({ licenseKey: 'old', licenseInstances: { old: 'old-instance' } })
-  let complete!: (value: { valid: boolean }) => void
-  remoteMocks.validateLicense.mockImplementationOnce(
-    () =>
-      new Promise((resolve) => {
-        complete = resolve
-      })
-  )
-  renderHook(() => useAutoValidate())
-  resetSettings({ licenseKey: 'new', licenseInstances: { new: 'new-instance' } })
-  await act(async () => complete({ valid: false }))
-  expect(stateControls.current).toMatchObject({ licenseKey: 'new', licenseInstances: { new: 'new-instance' } })
+  const { result } = renderHook(() => useAutoValidate())
+  expect(result.current).toBe(true)
+  expect(remoteMocks.validateLicense).not.toHaveBeenCalled()
 })

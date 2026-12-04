@@ -1,3 +1,4 @@
+import { isRemoteResource } from '@/utils/remote-resource'
 import NiceModal from '@ebay/nice-modal-react'
 import {
   Button,
@@ -65,7 +66,6 @@ function getSessionIdFromPathname(pathname: string): string | null {
 }
 
 import { initOnboardingStore, onboardingStore } from '@/stores/onboardingStore'
-import * as premiumActions from '@/stores/premiumActions'
 import * as settingActions from '@/stores/settingActions'
 import { initSettingsStore, settingsStore, useLanguage, useSettingsStore, useTheme } from '@/stores/settingsStore'
 import { add as addToast } from '@/stores/toastActions'
@@ -101,7 +101,11 @@ function useChatWallpaperUrl(): string | undefined {
   const storedImageUrl = useMemo(() => (effectiveKey && blob ? blobToDataUrl(blob) : undefined), [effectiveKey, blob])
 
   if (!isRootPage && !isSessionPage) return undefined
-  return session?.backgroundImage?.type === 'url' ? session.backgroundImage.url || undefined : storedImageUrl
+  return session?.backgroundImage?.type === 'url'
+    ? isRemoteResource(session.backgroundImage.url)
+      ? undefined
+      : session.backgroundImage.url || undefined
+    : storedImageUrl
 }
 
 function BackgroundImageOverlay({ imageUrl }: { imageUrl: string }) {
@@ -441,7 +445,6 @@ function Root() {
 export const Route = createRootRoute({
   component: () => {
     useI18nEffect()
-    premiumActions.useAutoValidate() // 每次启动都执行 license 检查，防止用户在lemonsqueezy管理页面中取消了当前设备的激活
     useSystemLanguageWhenInit()
     useShortcut()
     const theme = useAppTheme()

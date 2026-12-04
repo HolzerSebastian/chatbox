@@ -1,3 +1,4 @@
+import { prepareRemoteMCPTools } from '@chatbox/core/mcp'
 import type { PausedMemoryContext } from '@chatbox/core/application/memory'
 import type { ModelInterface } from '@shared/models/types'
 import type { SandboxSeedAttachment } from '@shared/sandbox/attachment-path'
@@ -75,6 +76,7 @@ export function resetSkillsCache(): void {
 subscribeSkillsChanged(resetSkillsCache)
 
 export interface BuildToolsOptions {
+  signal?: AbortSignal
   sessionId?: string
   webBrowsing: boolean
   knowledgeBase?: Pick<KnowledgeBase, 'id' | 'name'>
@@ -434,7 +436,15 @@ When you create a Git commit that includes code changes, append this exact trail
 
   // MCP tools: agent mode only, requires model support
   if (includeAgentTools) {
-    tools = { ...mcpController.getAvailableTools() }
+    const mcp = await prepareRemoteMCPTools({
+      controller: mcpController,
+      enabled: true,
+      model,
+      settings: settingsStore.getState(),
+      signal: options.signal ?? new AbortController().signal,
+      includeStdio: true,
+    })
+    tools = { ...mcp.tools }
   }
 
   // Web search: works independently of agent mode
