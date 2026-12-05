@@ -275,9 +275,7 @@ export async function svgToPngBase64(svgBase64: string, options: SvgRasterizeOpt
             }
           }
         }
-      } catch (e) {
-        console.error(e)
-      }
+      } catch (e) {}
       // console.log('img.width', img.width, 'img.height', img.height)
       // console.log('width', width, 'height', height)
 

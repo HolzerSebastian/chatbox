@@ -44,7 +44,7 @@ import { nonSessionStorageKey } from '@/storage/non-session-key'
 import { StorageKeyGenerator } from '@/storage/StoreStorage'
 import { authInfoStore } from '@/stores/authInfoStore'
 import { getChatboxAIParserAccountError } from '@/utils/file-parse-error'
-import { reportError } from '@/utils/sentry'
+
 import * as defaults from '../../shared/defaults'
 import { SESSION_ATTACHMENT_RAG_LOG_PREFIX } from '../../shared/session-attachment-rag/logging'
 import { createMessage, type Message, SessionSettingsSchema, TOKEN_CACHE_KEYS } from '../../shared/types'
@@ -197,21 +197,6 @@ async function reportFilePreprocessFailure(
   extraTags?: Record<string, string | number>
 ): Promise<void> {
   const storageTags = failure.code === FILE_STORAGE_QUOTA_EXCEEDED_ERROR ? await getStorageEstimateTags() : {}
-  reportError(createSafeReportedError(failure.originalError, failure.code), {
-    domain: 'file-attachment',
-    operation: 'preprocess-file',
-    priority: 'high',
-    tags: {
-      error_type: getSafeErrorType(failure.originalError),
-      file_extension: getSafeFileExtension(file.name),
-      file_size_bucket: getFileSizeBucket(file.size),
-      platform_type: platform.type,
-      preprocess_stage: failure.stage,
-      user_error_code: failure.code,
-      ...storageTags,
-      ...extraTags,
-    },
-  })
 }
 
 function normalizeFilePreprocessFailure(error: unknown, stage: FilePreprocessStage): FilePreprocessFailure | undefined {
@@ -287,7 +272,6 @@ function hasParsedText(content: string): boolean {
 }
 
 type LocalParserFallbackOptions = {
-  allowChatboxAIFallback?: boolean
   forceChatboxAIFallback?: boolean
 }
 
@@ -296,7 +280,7 @@ function canFallbackToChatboxAI(): boolean {
 }
 
 function isChatboxAIFallbackAllowed(options: LocalParserFallbackOptions): boolean {
-  return Boolean(options.forceChatboxAIFallback) || options.allowChatboxAIFallback !== false
+  return options.forceChatboxAIFallback === true
 }
 
 function requireChatboxAIParserLicense(): never {
@@ -356,13 +340,10 @@ async function canUseSessionAttachmentRag(): Promise<boolean> {
     return false
   }
 
-  const value = !!(await remote.getSessionRagConfig({ licenseKey: licenseKey || undefined }).catch(() => undefined))
-    ?.capabilities?.session_attachment_embedding
-  log.debug(
-    `${SESSION_ATTACHMENT_RAG_LOG_PREFIX} Capability fetched: embedding=${value}, hasLicense=${Boolean(licenseKey)}, platform=${platform.type}`
-  )
-  sessionRagCapabilityCache = { key: capabilityCacheKey, value }
-  return value
+  // A license does not authorize uploading draft attachments for embedding.
+  // Retrieval requires a model the user explicitly configured.
+  sessionRagCapabilityCache = { key: capabilityCacheKey, value: false }
+  return false
 }
 
 /**
@@ -595,9 +576,7 @@ async function parsePickedAsset(
 
   if (isTextFile) {
     log.debug(`Text file detected, using local parser: ${asset.name}`)
-    return parseFileWithLocalFallback(file, {
-      allowChatboxAIFallback: options.source !== 'pasted-text',
-    })
+    return parseFileWithLocalFallback(file)
   }
 
   const parserConfig = getEffectiveDocumentParserConfig()
@@ -829,7 +808,6 @@ async function preprocessLinkAccepted(
   error?: string
 }> {
   try {
-    const isPro = settingActions.isPro()
     const uniqKey = StorageKeyGenerator.linkUniqKey(url)
 
     // 检查是否已经处理过这个链接
@@ -860,40 +838,8 @@ async function preprocessLinkAccepted(
       }
     }
 
-    if (isPro) {
-      // ChatboxAI 方案：使用远程解析
-      const licenseKey = settingActions.getLicenseKey()
-      const parsed = await remote.parseUserLinkPro({ licenseKey: licenseKey || '', url })
-
-      // 获取解析后的内容
-      const content = (await storage.getBlob(parsed.storageKey).catch(() => '')) || ''
-
-      // 将内容存储到唯一键下
-      if (content) {
-        await storage.setBlob(uniqKey, content)
-      }
-
-      // Calculate token counts including preview metadata
-      const { lineCount, byteLength, tokenCountMap } = content
-        ? computePreviewMetadata(content)
-        : { lineCount: undefined, byteLength: undefined, tokenCountMap: {} }
-
-      // Store token map for future use
-      if (content) {
-        await storage.setItem(nonSessionStorageKey(`${uniqKey}_tokenMap`), tokenCountMap)
-      }
-
-      return {
-        url,
-        title: parsed.title,
-        content,
-        storageKey: uniqKey,
-        tokenCountMap,
-        lineCount,
-        byteLength,
-      }
-    } else {
-      // 本地方案：解析链接内容
+    {
+      // Attaching a URL requests that page, never a Chatbox upload based on saved account state.
       const { key, title } = await localParser.parseUrl(url)
       const content = (await storage.getBlob(key).catch(() => '')) || ''
 

@@ -1,3 +1,4 @@
+import { isRemoteResource } from '@/utils/remote-resource'
 import NiceModal from '@ebay/nice-modal-react'
 import {
   Button,
@@ -20,7 +21,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { currentBlobStorage } from '@/adapters/CurrentBlobStorage'
 import { JK_PAGE_NAMES } from '@/analytics/jk-events'
-import { trackPageView } from '@/analytics/page-view'
+
 import { createPageViewVisitGate } from '@/analytics/page-view-visit-gate'
 import { AppProviders } from '@/components/AppProviders'
 import { ErrorBoundary } from '@/components/common/ErrorBoundary'
@@ -44,7 +45,7 @@ import SettingsModal from '@/modals/Settings'
 import { navigateToSettings } from '@/modals/settings-navigation'
 import { prefetchModelRegistry } from '@/packages/model-registry'
 import { getOS } from '@/packages/navigator'
-import * as remote from '@/packages/remote'
+
 import { sessionStartupRecovery, useSessionStartupLoadTarget } from '@/packages/session-startup-recovery'
 import ClientNotificationWindow from '@/pages/ClientNotificationWindow'
 import PictureDialog from '@/pages/PictureDialog'
@@ -65,7 +66,6 @@ function getSessionIdFromPathname(pathname: string): string | null {
 }
 
 import { initOnboardingStore, onboardingStore } from '@/stores/onboardingStore'
-import * as premiumActions from '@/stores/premiumActions'
 import * as settingActions from '@/stores/settingActions'
 import { initSettingsStore, settingsStore, useLanguage, useSettingsStore, useTheme } from '@/stores/settingsStore'
 import { add as addToast } from '@/stores/toastActions'
@@ -101,7 +101,11 @@ function useChatWallpaperUrl(): string | undefined {
   const storedImageUrl = useMemo(() => (effectiveKey && blob ? blobToDataUrl(blob) : undefined), [effectiveKey, blob])
 
   if (!isRootPage && !isSessionPage) return undefined
-  return session?.backgroundImage?.type === 'url' ? session.backgroundImage.url || undefined : storedImageUrl
+  return session?.backgroundImage?.type === 'url'
+    ? isRemoteResource(session.backgroundImage.url)
+      ? undefined
+      : session.backgroundImage.url || undefined
+    : storedImageUrl
 }
 
 function BackgroundImageOverlay({ imageUrl }: { imageUrl: string }) {
@@ -173,13 +177,7 @@ function Root() {
       await Promise.all([initSettingsStore(), initOnboardingStore()])
       void prefetchModelRegistry()
 
-      const syncRemoteConfig = async () => {
-        const remoteConfig = await remote
-          .getRemoteConfig('setting_chatboxai_first')
-          .catch(() => ({ setting_chatboxai_first: false }) as RemoteConfig)
-        setRemoteConfig(async (prev) => ({ ...(await prev), ...remoteConfig }))
-        return remoteConfig
-      }
+      const syncRemoteConfig = async () => ({ setting_chatboxai_first: false }) as RemoteConfig
 
       const launchOptions = getRendererDevLaunchOptions()
       const skipOnboarding = shouldSkipOnboardingGuide(launchOptions)
@@ -334,8 +332,6 @@ function Root() {
     }
 
     if (!pageName || !shouldTrackPageView) return
-
-    void trackPageView(pageName, pageViewSessionLoadTarget ?? undefined)
   }, [location.pathname, pageViewSessionLoadTarget, settingsSearch])
 
   const { needRoomForMacWindowControls } = useNeedRoomForWinControls()
@@ -449,7 +445,6 @@ function Root() {
 export const Route = createRootRoute({
   component: () => {
     useI18nEffect()
-    premiumActions.useAutoValidate() // 每次启动都执行 license 检查，防止用户在lemonsqueezy管理页面中取消了当前设备的激活
     useSystemLanguageWhenInit()
     useShortcut()
     const theme = useAppTheme()

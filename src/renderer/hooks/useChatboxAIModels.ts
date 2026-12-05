@@ -27,7 +27,9 @@ export function useRefreshChatboxAIModelsOnLicenseChange(
       predicate: (query) => query.queryKey[0] === CHATBOX_AI_MODELS_QUERY_KEY && query.queryKey[2] === licenseKey,
     }
     // Discard requests started before the new entitlement was observed, including the first catalog load.
-    void queryClient.cancelQueries(filters).then(() => queryClient.invalidateQueries(filters))
+    void queryClient
+      .cancelQueries(filters)
+      .then(() => queryClient.invalidateQueries({ ...filters, refetchType: 'none' }))
   }, [queryClient, activeLicenseKey, licenseKey, entitlement])
 }
 
@@ -63,7 +65,7 @@ function modelListToProviderModels(modelList: ChatboxAIModelList | null): Provid
   )
 }
 
-const useChatboxAIModels = () => {
+const useChatboxAIModels = (enabled = false) => {
   const language = useLanguage()
   const { providerSettings: chatboxAISettings, setProviderSettings } = useProviderSettings(ModelProviderEnum.ChatboxAI)
   const licenseKey = useSettingsStore((state) => state.licenseKey)
@@ -78,7 +80,6 @@ const useChatboxAIModels = () => {
           language,
         }),
         getChatboxAIModelList({ licenseKey, language }).catch((error) => {
-          console.error('[Chatbox AI model_list] failed', error)
           return null
         }),
       ])
@@ -102,14 +103,13 @@ const useChatboxAIModels = () => {
         modelList,
       }
     },
-    staleTime: 3600 * 1000,
-    refetchOnWindowFocus: 'always',
-    // Refetch once an unexpired Pro trial ends so advanced models lock again without a restart.
-    refetchInterval: (query) => {
-      const delay = Date.parse(query.state.data?.modelList?.license.proTrial?.expiresAt ?? '') - Date.now()
-      // Timers past the 32-bit limit fire immediately; the slack lands the refetch after expiry.
-      return delay > 0 ? Math.min(delay + 1000, 2_147_483_647) : false
-    },
+    enabled,
+    retry: false,
+    staleTime: Infinity,
+    refetchOnMount: false,
+    refetchOnReconnect: false,
+    refetchOnWindowFocus: false,
+    refetchInterval: false,
   })
 
   const allChatboxAIModels = useMemo(

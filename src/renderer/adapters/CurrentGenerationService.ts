@@ -12,11 +12,7 @@ import { workModelDisclosure } from '@shared/mobile-work/model-disclosure'
 import type { Message, SessionPromptContextSnapshot, SessionSettings } from '@shared/types'
 import type { ModelDependencies } from '@shared/types/adapters'
 import { combineMemoryStateTokens } from '@shared/types/agent-persona'
-import {
-  trackAgentModePauseAction,
-  trackAgentModeSuggested,
-  trackWorkModeSuggestionDecision,
-} from '@/analytics/agent-mode'
+import { trackAgentModePauseAction, trackAgentModeSuggested } from '@/analytics/agent-mode'
 import { rendererApplication } from '@/app/renderer-application'
 import { languageNameMap } from '@/i18n/locales'
 import { getLogger } from '@/lib/utils'
@@ -187,6 +183,7 @@ async function buildToolsForPausedToolCall(
       : undefined
 
   const { tools } = await buildToolsForSession(model, {
+    signal,
     sessionId: session.id,
     webBrowsing,
     knowledgeBase,
@@ -390,9 +387,7 @@ const dependencies: GenerationServiceDependencies<ModelDependencies> = {
     event: (name, params) => trackEvent(name, params),
     trackGenerate: (sessionId, settings, globalSettings, sessionType, options) =>
       trackGenerateEvent(sessionId, settings, globalSettings, sessionType, options),
-    trackSuggestionDecision(context, suggested, fileCount) {
-      trackWorkModeSuggestionDecision({ ...context, mode: 'chat_mode' }, suggested, fileCount)
-    },
+    trackSuggestionDecision(context, suggested, fileCount) {},
     trackAgentModeSuggested: (context) => trackAgentModeSuggested(context),
     trackPauseAction: (options) => trackAgentModePauseAction(options),
     captureException: (error, context) => captureAgentModeException(error, context),

@@ -19,7 +19,7 @@ import { toastError } from '@/packages/toast'
 import platform from '@/platform'
 import { useAuthInfoStore } from '@/stores/authInfoStore'
 import { useSettingsStore } from '@/stores/settingsStore'
-import { trackEvent } from '@/utils/track'
+
 import { ScalableIcon } from '../common/ScalableIcon'
 import KnowledgeBaseDocuments from './KnowledgeBaseDocuments'
 import {
@@ -140,6 +140,7 @@ const KnowledgeBasePage: React.FC = () => {
     vision: string
     rerank: string
   } | null>(null)
+  const [loadingChatboxModels, setLoadingChatboxModels] = useState(false)
 
   const canUseChatboxAIProvider = useMemo(() => {
     return !!(chatboxAIModels && licenseKey)
@@ -295,27 +296,24 @@ const KnowledgeBasePage: React.FC = () => {
         const arch = await platform.getArch()
         const isWin32Arm64 = platformName === 'win32' && arch === 'arm64'
         setIsUnsupportedPlatform(isWin32Arm64)
-      } catch (error) {
-        console.error('Failed to check platform compatibility:', error)
-      }
+      } catch (error) {}
     }
     void checkPlatform()
   }, [])
 
-  // Fetch Chatbox AI models configuration
-  useEffect(() => {
-    const fetchChatboxAIModels = async () => {
-      try {
-        const config = await remote.getRemoteConfig('knowledge_base_models')
-        if (config.knowledge_base_models) {
-          setChatboxAIModels(config.knowledge_base_models)
-        }
-      } catch (error) {
-        toastError(t('Failed to fetch Chatbox AI models config, Error: {{error}}', { error: error }))
+  const fetchChatboxAIModels = async () => {
+    setLoadingChatboxModels(true)
+    try {
+      const config = await remote.getRemoteConfig('knowledge_base_models')
+      if (config.knowledge_base_models) {
+        setChatboxAIModels(config.knowledge_base_models)
       }
+    } catch (error) {
+      toastError(t('Failed to fetch Chatbox AI models config, Error: {{error}}', { error: error }))
+    } finally {
+      setLoadingChatboxModels(false)
     }
-    void fetchChatboxAIModels()
-  }, [t])
+  }
 
   const createKb = async () => {
     if (!newKbName) return
@@ -350,13 +348,6 @@ const KnowledgeBasePage: React.FC = () => {
         visionModel: visionModel,
         documentParser: documentParser,
         providerMode: newProviderMode,
-      })
-
-      trackEvent('knowledge_base_created', {
-        provider_mode: newProviderMode,
-        document_parser: documentParser?.type || 'global',
-        has_rerank_model: Boolean(rerankModel),
-        has_vision_model: Boolean(visionModel),
       })
 
       // Reset form
@@ -405,9 +396,7 @@ const KnowledgeBasePage: React.FC = () => {
       setDeleteConfirmKb(null)
       setEditKb(null) // Close edit modal if it's open
       await fetchKbList()
-    } catch (error) {
-      console.error('Failed to delete knowledge base:', error)
-    }
+    } catch (error) {}
   }
 
   return (
@@ -444,6 +433,11 @@ const KnowledgeBasePage: React.FC = () => {
       <Modal opened={showCreate} onClose={() => setShowCreate(false)} title={t('Create Knowledge Base')} centered>
         <Stack gap="md">
           <KnowledgeBaseNameInput value={newKbName} onChange={setNewKbName} autoFocus />
+          {licenseKey && (
+            <Button variant="subtle" loading={loadingChatboxModels} onClick={() => void fetchChatboxAIModels()}>
+              Load Chatbox AI models online
+            </Button>
+          )}
 
           <KnowledgeBaseProviderModeSelect
             value={newProviderMode}

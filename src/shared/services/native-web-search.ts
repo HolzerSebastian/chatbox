@@ -306,7 +306,7 @@ async function searchNativeQuerit(
   if (payload.error_code !== 200) {
     // Keep the renderer's diagnostic: an HTTP 200 with a business error_code
     // (e.g. invalid/expired key) otherwise yields zero results with no trace.
-    console.error('Querit search API error:', payload.error_code, payload.error)
+
     return []
   }
   if (!payload.results?.result || !Array.isArray(payload.results.result)) {

@@ -18,7 +18,7 @@ describe('reportError', () => {
     vi.clearAllMocks()
   })
 
-  test('adds stable classification and bounded context', () => {
+  test('does not collect exceptions, classification or context', () => {
     const error = new Error('boom')
 
     reportError(error, {
@@ -30,21 +30,15 @@ describe('reportError', () => {
       tags: { provider: 'openai' },
     })
 
-    expect(captureException).toHaveBeenCalledWith(error)
-    expect(setTag).toHaveBeenCalledWith('error_domain', 'session')
-    expect(setTag).toHaveBeenCalledWith('error_operation', 'generation')
-    expect(setTag).toHaveBeenCalledWith('error_priority', 'high')
-    expect(setTag).toHaveBeenCalledWith('error_handled', 'false')
-    expect(setTag).toHaveBeenCalledWith('provider', 'openai')
-    expect(setExtra).toHaveBeenCalledWith('retryCount', 2)
+    expect(captureException).not.toHaveBeenCalled()
+    expect(setTag).not.toHaveBeenCalled()
+    expect(setExtra).not.toHaveBeenCalled()
   })
 
-  test('normalizes non-Error values', () => {
+  test('does not report non-Error values at startup', () => {
     reportError('failed', { domain: 'application', operation: 'startup' })
 
-    expect(captureException).toHaveBeenCalledWith(
-      expect.objectContaining({ name: 'NonErrorException', message: 'Non-Error exception (string)' })
-    )
+    expect(captureException).not.toHaveBeenCalled()
   })
 
   test('does not forward fields from provider error objects', () => {
@@ -58,9 +52,7 @@ describe('reportError', () => {
       { domain: 'ai-generation', operation: 'send_message' }
     )
 
-    const captured = captureException.mock.calls[0][0]
-    expect(captured).toBeInstanceOf(Error)
-    expect(captured.message).toBe('Non-Error exception (object; type=server_error; code=server_shutdown)')
-    expect(captured.message).not.toMatch(/private|secret|\[object Object\]/)
+    expect(captureException).not.toHaveBeenCalled()
+    expect(setExtra).not.toHaveBeenCalled()
   })
 })

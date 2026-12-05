@@ -1,5 +1,5 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
-import log from 'electron-log/main'
+import { disabledLogger as log } from '../../../shared/utils/disabled-logger'
 import type { DeviceCodeOAuthProvider } from '../types'
 
 const QWEN_BASE_URL = 'https://chat.qwen.ai'

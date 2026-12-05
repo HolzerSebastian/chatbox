@@ -1,5 +1,5 @@
 import type { BrowserWindow } from 'electron'
-import log from 'electron-log/main'
+import { disabledLogger as log } from '../shared/utils/disabled-logger'
 
 export function handleDeepLink(mainWindow: BrowserWindow, link: string) {
   const normalizedLink = link.replace(/^chatbox-dev:\/\//, 'chatbox://')

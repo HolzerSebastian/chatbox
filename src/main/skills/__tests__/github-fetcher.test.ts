@@ -318,6 +318,20 @@ describe('github-fetcher', () => {
   })
 
   describe('downloadSkillFiles', () => {
+    it('rejects a hostile Windows path before fetching or writing it, without an alternate download fallback', async () => {
+      const targetDir = fs.mkdtempSync(path.join(process.cwd(), 'skill-download-security-'))
+      mockFetch.mockResolvedValueOnce(
+        makeResponse({ tree: [{ path: 'skills/demo/..\\..\\outside.txt', type: 'blob' }], truncated: false })
+      )
+      try {
+        await expect(downloadSkillFiles('owner', 'repo', 'skills/demo', targetDir)).rejects.toThrow('Unsafe path')
+        expect(mockFetch).toHaveBeenCalledOnce()
+        expect(fs.readdirSync(targetDir)).toEqual([])
+      } finally {
+        fs.rmSync(targetDir, { recursive: true, force: true })
+      }
+    })
+
     it('downloads a skill directory using one tree API request instead of recursive contents requests', async () => {
       const targetDir = fs.mkdtempSync(path.join(os.tmpdir(), 'chatbox-skill-test-'))
 

@@ -1,5 +1,5 @@
 import type { SessionRowStorePort } from '@chatbox/core/ports'
-import { type AnalyticsEventParams, GOOGLE_ANALYTICS_MEASUREMENT_ID } from '@shared/analytics'
+import { type AnalyticsEventParams } from '@shared/analytics'
 import * as defaults from '@shared/defaults'
 import type { Config, Settings, ShortcutSetting } from '@shared/types'
 import localforage from 'localforage'
@@ -14,7 +14,6 @@ import type { KnowledgeBaseController } from './knowledge-base/interface'
 import type { SessionAttachmentRagController } from './session-attachment-rag/interface'
 import { IndexedDBStorage } from './storages'
 import WebExporter from './web_exporter'
-import webLogger from './web_logger'
 import { parseFileLocallyInBrowser } from './web_platform_utils'
 
 export default class WebPlatform extends IndexedDBStorage implements Platform {
@@ -29,7 +28,6 @@ export default class WebPlatform extends IndexedDBStorage implements Platform {
 
   constructor() {
     super()
-    webLogger.init().catch((e) => console.error('Failed to init web logger:', e))
   }
 
   public async getVersion(): Promise<string> {
@@ -127,37 +125,20 @@ export default class WebPlatform extends IndexedDBStorage implements Platform {
     return localforage.keys()
   }
 
-  public async initTracking() {
-    const conf = await this.getConfig()
-    window.gtag('config', GOOGLE_ANALYTICS_MEASUREMENT_ID, {
-      app_name: 'chatbox',
-      user_id: conf.uuid,
-      client_id: conf.uuid,
-      app_version: await this.getVersion(),
-      chatbox_platform_type: 'web',
-      chatbox_platform: await this.getPlatform(),
-      app_platform: await this.getPlatform(),
-    })
-  }
-  public trackingEvent(name: string, params: AnalyticsEventParams) {
-    window.gtag('event', name, params)
-  }
+  public async initTracking() {}
+  public trackingEvent(name: string, params: AnalyticsEventParams) {}
 
   public async shouldShowAboutDialogWhenStartUp(): Promise<boolean> {
     return false
   }
 
-  public async appLog(level: string, message: string): Promise<void> {
-    webLogger.log(level, message)
-  }
+  public async appLog(level: string, message: string): Promise<void> {}
 
   public async exportLogs(): Promise<string> {
-    return webLogger.exportLogs()
+    return ''
   }
 
-  public async clearLogs(): Promise<void> {
-    return webLogger.clearLogs()
-  }
+  public async clearLogs(): Promise<void> {}
 
   public async ensureAutoLaunch(enable: boolean) {
     return
@@ -190,7 +171,7 @@ export default class WebPlatform extends IndexedDBStorage implements Platform {
   }
 
   installUpdate(): Promise<void> {
-    throw new Error('Method not implemented.')
+    throw new Error('Software updates are disabled in this build')
   }
 
   public getKnowledgeBaseController(): KnowledgeBaseController {

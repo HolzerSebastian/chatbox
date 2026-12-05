@@ -1,5 +1,6 @@
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
+import { request } from 'node:http'
 import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
@@ -14,7 +15,11 @@ vi.mock('../util', () => ({
   getLogger: () => ({ info: vi.fn(), debug: vi.fn(), warn: vi.fn(), error: vi.fn() }),
 }))
 
-import { createSandboxHtmlPreviewUrl, stopSandboxHtmlPreviewServer } from './preview-server'
+import {
+  createSandboxHtmlPreviewUrl,
+  isSandboxPreviewNavigationAllowed,
+  stopSandboxHtmlPreviewServer,
+} from './preview-server'
 
 const testDirs: string[] = []
 
@@ -60,7 +65,7 @@ describe('sandbox preview server', () => {
     const html = await fetch(preview.url || '').then((res) => res.text())
 
     expect(html).toContain('/sandbox/')
-    expect(html).toContain('/report/chart_data.js')
+    expect(html).toContain(new URL('chart_data.js', preview.url).pathname)
   })
 
   it('uses the sandbox referer directory for root-relative runtime requests', async () => {
@@ -85,5 +90,45 @@ describe('sandbox preview server', () => {
     const preview = await createSandboxHtmlPreviewUrl(outside)
 
     expect(preview.success).toBe(false)
+  })
+
+  it('requires a scoped token and rejects cross-origin requests, rebinding hosts and uploads', async () => {
+    const dir = await createSandboxDir()
+    await writeFile(path.join(dir, 'index.html'), '<html>private preview</html>')
+    const preview = await createSandboxHtmlPreviewUrl(path.join(dir, 'index.html'))
+    const url = new URL(preview.url!)
+    expect(url.pathname).toMatch(/^\/sandbox\/[a-f0-9]{48}\/index.html$/)
+    expect((await fetch(new URL('/sandbox/index.html', url))).status).toBe(404)
+    expect((await fetch(url, { headers: { origin: 'https://evil.example' } })).status).toBe(403)
+    const reboundStatus = await new Promise<number>((resolve, reject) => {
+      const req = request(url, { headers: { Host: 'evil.example' } }, (res) => {
+        res.resume()
+        resolve(res.statusCode!)
+      })
+      req.on('error', reject)
+      req.end()
+    })
+    expect(reboundStatus).toBe(403)
+    expect((await fetch(url, { method: 'POST', body: 'upload' })).status).toBe(403)
+    const response = await fetch(url)
+    expect(response.headers.get('content-security-policy')).toContain("connect-src 'self'")
+    expect(response.headers.get('content-security-policy')).toContain("form-action 'none'")
+    expect(isSandboxPreviewNavigationAllowed(url.href, 'https://evil.example/?data=private')).toBe(false)
+    expect(isSandboxPreviewNavigationAllowed(url.href, new URL('chart.js', url).href)).toBe(true)
+    expect(isSandboxPreviewNavigationAllowed('', url.href)).toBe(true)
+  })
+
+  it('does not serve another preview directory or permit a forged referer', async () => {
+    const dir = await createSandboxDir()
+    await mkdir(path.join(dir, 'public'))
+    await writeFile(path.join(dir, 'secret.txt'), 'private file')
+    await writeFile(path.join(dir, 'public', 'index.html'), '<html></html>')
+    const preview = await createSandboxHtmlPreviewUrl(path.join(dir, 'public', 'index.html'))
+    const url = new URL(preview.url!)
+    const prefix = url.pathname.slice(0, url.pathname.lastIndexOf('/') + 1)
+    expect((await fetch(`${url.origin}${prefix}%2e%2e%2fsecret.txt`)).status).toBe(404)
+    expect(
+      (await fetch(new URL('/secret.txt', url), { headers: { referer: `https://evil.example${url.pathname}` } })).status
+    ).toBe(404)
   })
 })

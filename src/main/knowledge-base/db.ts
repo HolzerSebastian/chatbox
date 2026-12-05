@@ -1,9 +1,10 @@
+import { noopLogger } from '@mastra/core/logger'
 import fs from 'node:fs'
 import path from 'node:path'
 import type { Client } from '@libsql/client'
 import { LibSQLVector } from '@mastra/libsql'
 import { app } from 'electron'
-import { sentry } from '../adapters/sentry'
+
 import { getLogger } from '../util'
 
 const log = getLogger('knowledge-base:db')
@@ -112,6 +113,7 @@ export async function initializeDatabase() {
     vectorStore = new LibSQLVector({
       connectionUrl: `file:${dbPath}`,
     })
+    vectorStore.__setLogger(noopLogger)
     // 这里不再创建新的 client，因为多个 client 同时操作一个 db 文件会导致数据损坏
     // biome-ignore lint/suspicious/noExplicitAny: access internal property
     db = (vectorStore as any).turso
@@ -121,13 +123,7 @@ export async function initializeDatabase() {
     await cleanupProcessingFiles()
   } catch (error) {
     log.error('[DB] Failed to initialize database system:', error)
-    sentry.withScope((scope) => {
-      scope.setTag('component', 'knowledge-base-db')
-      scope.setTag('operation', 'vector_store_initialization')
-      scope.setTag('arch', process.arch)
-      scope.setExtra('dbPath', dbPath)
-      sentry.captureException(error)
-    })
+
     throw error
   }
 }
@@ -165,12 +161,7 @@ export function parseSQLiteTimestamp(sqliteTimestamp: string): number {
     return timestamp
   } catch (error) {
     log.error(`[DB] Failed to parse SQLite timestamp: ${sqliteTimestamp}`, error)
-    sentry.withScope((scope) => {
-      scope.setTag('component', 'knowledge-base-db')
-      scope.setTag('operation', 'timestamp_parsing')
-      scope.setExtra('sqliteTimestamp', sqliteTimestamp)
-      sentry.captureException(error)
-    })
+
     // Return current timestamp as fallback
     return Date.now()
   }
@@ -199,22 +190,10 @@ export async function withTransaction<T>(
       log.debug(`[DB] Transaction ${transactionId} rolled back`)
     } catch (rollbackError) {
       log.error(`[DB] Failed to rollback transaction ${transactionId}:`, rollbackError)
-      sentry.withScope((scope) => {
-        scope.setTag('component', 'knowledge-base-db')
-        scope.setTag('operation', 'transaction_rollback')
-        scope.setExtra('transactionId', transactionId)
-        sentry.captureException(rollbackError)
-      })
     }
 
     // Report transaction failures to Sentry for critical operations
     if (options?.shouldReportError?.(error) ?? true) {
-      sentry.withScope((scope) => {
-        scope.setTag('component', 'knowledge-base-db')
-        scope.setTag('operation', 'transaction_failure')
-        scope.setExtra('transactionId', transactionId)
-        sentry.captureException(error)
-      })
     }
 
     throw error
@@ -226,8 +205,8 @@ async function cleanupProcessingFiles() {
   try {
     log.debug('[DB] Cleaning up processing files from previous session...')
     const result = await db.execute({
-      sql: 'UPDATE kb_file SET status = ?, processing_started_at = NULL WHERE status = ?',
-      args: ['paused', 'processing'],
+      sql: 'UPDATE kb_file SET status = ?, processing_started_at = NULL WHERE status IN (?, ?)',
+      args: ['paused', 'processing', 'pending'],
     })
     const affectedRows = result.rowsAffected || 0
     if (affectedRows > 0) {
@@ -235,11 +214,7 @@ async function cleanupProcessingFiles() {
     }
   } catch (err) {
     log.error('[DB] Failed to cleanup processing files:', err)
-    sentry.withScope((scope) => {
-      scope.setTag('component', 'knowledge-base-db')
-      scope.setTag('operation', 'cleanup_processing_files')
-      sentry.captureException(err)
-    })
+    throw err
   }
 }
 

@@ -36,7 +36,6 @@ const ProTrialClaim = NiceModal.create(() => {
       await claimProTrial(licenseKey)
       setClaimed(true)
     } catch (error) {
-      console.error('Failed to claim Pro trial:', error)
       setFailed(true)
     } finally {
       setClaiming(false)

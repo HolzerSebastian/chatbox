@@ -6,7 +6,6 @@ const providerRegistry = new Map<string, ProviderDefinition>()
 
 export function defineProvider(definition: ProviderDefinitionInput): ProviderDefinition {
   if (providerRegistry.has(definition.id)) {
-    console.warn(`Provider "${definition.id}" is already registered. Overwriting.`)
   }
   providerRegistry.set(definition.id, definition)
   return definition

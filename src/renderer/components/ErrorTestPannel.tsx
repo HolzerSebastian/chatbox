@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import { useState } from 'react'
 
 // 组件内部的错误测试工具
 export function ErrorTestPanel() {
@@ -20,9 +20,7 @@ export function ErrorTestPanel() {
     Promise.reject(new Error('Test unhandled promise rejection - this error is intentional'))
   }
 
-  const testConsoleError = () => {
-    console.error('Test console error: cannot read properties of undefined (testing)')
-  }
+  const testConsoleError = () => {}
 
   return (
     <div className="p-4 border rounded-lg bg-gray-50 dark:bg-gray-800">

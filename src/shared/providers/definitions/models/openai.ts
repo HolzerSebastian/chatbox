@@ -54,10 +54,7 @@ export default class OpenAI extends AbstractAISDKModel {
       return this.options.extraHeaders
     }
     if (this.options.apiHost.includes('openrouter.ai')) {
-      return {
-        'HTTP-Referer': 'https://chatboxai.app',
-        'X-Title': 'Chatbox AI',
-      }
+      return {}
     }
     if (this.options.apiHost.includes('aihubmix.com')) {
       return {
@@ -126,7 +123,6 @@ export default class OpenAI extends AbstractAISDKModel {
       this.dependencies
     ).catch((error) => {
       if (this.options.listModelsFallback) {
-        console.warn(`[OpenAI] Failed to fetch remote models for ${this.options.apiHost}, using fallback.`, error)
         return this.options.listModelsFallback
       }
       throw error

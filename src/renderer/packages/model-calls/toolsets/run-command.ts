@@ -3,7 +3,7 @@ import type { CommandApprovalMode, RunCommandShell } from '@shared/types/command
 import type { UserExecApprovalSource } from '@shared/types/user-exec'
 import { validatedToolSchema } from '@shared/validated-tool-schema'
 import type { ToolSet } from 'ai'
-import { trackAgentModeFullAccessBypass } from '@/analytics/agent-mode'
+
 import { skillsController } from '@/packages/skills/controller'
 import { CommandEscalationApprovalPausedError, UserExecApprovalPausedError } from '@/packages/user-exec-approval'
 import platform from '@/platform'
@@ -345,7 +345,6 @@ ${executionGuidance}
         }
 
         if (!alreadyApproved && fullAccess) {
-          trackAgentModeFullAccessBypass({ tool: 'run_command' })
         }
         throwIfAborted(toolOptions.abortSignal)
         hostExecutionStarted = true

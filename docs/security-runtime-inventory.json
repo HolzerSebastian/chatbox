@@ -1,0 +1,881 @@
+{
+  "scope": "Selected locally installed runtime loaders/binaries and tracked HEAD binary assets. Hashes are fingerprints, not independent source or signature verification. No native/WASM decompilation or remote query was performed.",
+  "runtime": [
+    {
+      "file": "node_modules/electron/dist/electron.exe",
+      "kind": "native executable",
+      "trigger": "Electron application runtime",
+      "bytes": 201233408,
+      "sha256": "588bd82e36ad1acdae4615b6336284e420704389864f54ef2d10ea66c1a3cde0"
+    },
+    {
+      "file": "node_modules/electron/dist/libEGL.dll",
+      "kind": "native library",
+      "trigger": "Electron/Chromium graphics or media runtime",
+      "bytes": 493056,
+      "sha256": "e55fb10fb929b28446583ebc5afa89fc647bafc2eebf3b12e6a0adf91a7bb202"
+    },
+    {
+      "file": "node_modules/electron/dist/libGLESv2.dll",
+      "kind": "native library",
+      "trigger": "Electron/Chromium graphics or media runtime",
+      "bytes": 8019968,
+      "sha256": "2289eb00380b7f143d81df224d5bb412dec9b5eb6002b5213518e295ae8256b2"
+    },
+    {
+      "file": "node_modules/electron/dist/ffmpeg.dll",
+      "kind": "native library",
+      "trigger": "Electron/Chromium graphics or media runtime",
+      "bytes": 3001344,
+      "sha256": "99fbd8bd11696e24479d22e29b490c7e96c7d9875ab4392ff12307ddfb5a9503"
+    },
+    {
+      "file": "node_modules/@libsql/win32-x64-msvc/index.node",
+      "kind": "native database module",
+      "trigger": "local knowledge-base/session database initialization",
+      "bytes": 8869376,
+      "sha256": "3c21711f7f23f7d4f088e5cf581098cf753fb93ebcd22cb4200a1f05d36a178f"
+    },
+    {
+      "file": "node_modules/@shikijs/engine-oniguruma/dist/wasm-inlined.mjs",
+      "kind": "JavaScript containing encoded WebAssembly",
+      "trigger": "Shiki syntax highlighting initialization",
+      "bytes": 622442,
+      "sha256": "39a43f044abd46544a20151fe88c4c898df1a0bf496ca111b56460b16e730be2"
+    },
+    {
+      "file": "node_modules/@jitl/quickjs-singlefile-browser-release-sync/dist/emscripten-module.browser-XIKQQPVU.mjs",
+      "kind": "minified loader containing encoded WebAssembly",
+      "trigger": "user-requested mobile local code execution",
+      "bytes": 828489,
+      "sha256": "49c171aa6ee9c782f40229c95cdfaeb282b6740dd8eea4cc8e655986276a766a"
+    },
+    {
+      "file": "node_modules/@jitl/quickjs-singlefile-browser-release-sync/dist/emscripten-module.browser.mjs",
+      "kind": "minified loader containing encoded WebAssembly",
+      "trigger": "user-requested mobile local code execution",
+      "bytes": 589792,
+      "sha256": "87a860137228c270aec26d601e5cc7756a30bb5620d3bea3c577ff490d766337"
+    },
+    {
+      "file": "src/shared/mobile-work/generated/worker-source.ts",
+      "kind": "generated JavaScript source string with bundled WASM",
+      "trigger": "isolated mobile execution iframe/worker",
+      "bytes": 3281928,
+      "sha256": "2495b65069081c1dc3efb41aa30575dfef3a26286db3977c77462aebb95d0ae7"
+    },
+    {
+      "file": "src/main/mcp/shell-env.cjs",
+      "kind": "readable vendored JavaScript bundle",
+      "trigger": "explicit stdio MCP connection",
+      "bytes": 60609,
+      "sha256": "76895ed6bfe85945e82de7fc5efcb287bf89f98f794480fa8f0ed499eef77b4c"
+    }
+  ],
+  "trackedBinaryAssets": [
+    {
+      "file": ".erb/img/erb-logo.png",
+      "kind": "binary asset",
+      "bytes": 28783,
+      "sha256": "21f61ed963dcc951199667c91522589f8369d293a641e452655918ad548be00b"
+    },
+    {
+      "file": "assets/icon-raw.png",
+      "kind": "binary asset",
+      "bytes": 1100777,
+      "sha256": "960c05d895f765584e7f410fe637d0d391d1ac27112d5411b52fb18e4ef92227"
+    },
+    {
+      "file": "assets/icon.icns",
+      "kind": "binary asset",
+      "bytes": 145443,
+      "sha256": "ff5c4cd73b4179ac9c3ce034699971399c280e6cc0e6ada1507b5748e70b10fa"
+    },
+    {
+      "file": "assets/icon.ico",
+      "kind": "binary asset",
+      "bytes": 381142,
+      "sha256": "41de6366abb3a1f88c688084a2a9b2bc7365be9ca06b70e1b5373fb1c2905683"
+    },
+    {
+      "file": "assets/icon.png",
+      "kind": "binary asset",
+      "bytes": 71410,
+      "sha256": "6c6b490a6a54d46ffb7bcc750eb13b133511a4acef551854f7bcedc926f6ea5c"
+    },
+    {
+      "file": "assets/iconTemplate.png",
+      "kind": "binary asset",
+      "bytes": 6430,
+      "sha256": "66d5474fe6dacd981237453c5108b5182abab092b0952c4e879f95d2a9c9f6a0"
+    },
+    {
+      "file": "assets/iconTemplate@2x.png",
+      "kind": "binary asset",
+      "bytes": 7621,
+      "sha256": "917653110a09d01d9d241c6da2b70bec95f9475f8641b6955c3b4c8429dd81d8"
+    },
+    {
+      "file": "assets/iconTemplateRaw.png",
+      "kind": "binary asset",
+      "bytes": 39522,
+      "sha256": "0ed95d502904f75fca08136e3b576ac58f38fbf78fbfa056324c2a391ae9599c"
+    },
+    {
+      "file": "assets/iconTemplateRawPreview.png",
+      "kind": "binary asset",
+      "bytes": 22060,
+      "sha256": "5cdf9ae2b1662a45761e2bde86ea1270a91c816a99821f4501235f5690662830"
+    },
+    {
+      "file": "assets/icons/1024x1024.png",
+      "kind": "binary asset",
+      "bytes": 103409,
+      "sha256": "7e95de12a3bffcda6d3181cb72cbe97a3bb1d1313fa6ece0c29c842f975264bb"
+    },
+    {
+      "file": "assets/icons/128x128.png",
+      "kind": "binary asset",
+      "bytes": 7430,
+      "sha256": "b4c3b0af4bb61c786c00785808624c95eed82a1cce346c1f236da2547c77baf2"
+    },
+    {
+      "file": "assets/icons/16x16.png",
+      "kind": "binary asset",
+      "bytes": 1321,
+      "sha256": "6cc6df785682eeab7bf1728e14b01414cf9db48fcb619ba6f1c7fd9a95b53bf6"
+    },
+    {
+      "file": "assets/icons/24x24.png",
+      "kind": "binary asset",
+      "bytes": 1575,
+      "sha256": "51ca45dbeadf37cb31f1154ad888114a40a6a1d6adc90fcbcd4413c4c38d551e"
+    },
+    {
+      "file": "assets/icons/256x256.png",
+      "kind": "binary asset",
+      "bytes": 16201,
+      "sha256": "a929e64842266e746f3ce62eeb827f526e1772cd24ae883c6b5c03427533d544"
+    },
+    {
+      "file": "assets/icons/32x32.png",
+      "kind": "binary asset",
+      "bytes": 1981,
+      "sha256": "88589b78648a9b501cfa7e142a28b34aee08697babcdc434b54f30fa707c15a4"
+    },
+    {
+      "file": "assets/icons/48x48.png",
+      "kind": "binary asset",
+      "bytes": 2689,
+      "sha256": "1c00bf2aa1fecf380a56c8f0edce9024e807cada2e07cd2b20748f54ff7c2d06"
+    },
+    {
+      "file": "assets/icons/512x512.png",
+      "kind": "binary asset",
+      "bytes": 37956,
+      "sha256": "3be72c6499e4994084f201019dd0746cdd903ec41a0878e1491af756e1629ae2"
+    },
+    {
+      "file": "assets/icons/64x64.png",
+      "kind": "binary asset",
+      "bytes": 3672,
+      "sha256": "bec819e00d5d671b8a5dec26f71fa115acb0c8f7efcc0d5ac31aa3dc0cd9ec66"
+    },
+    {
+      "file": "assets/icons/96x96.png",
+      "kind": "binary asset",
+      "bytes": 5598,
+      "sha256": "e8a814b79bd776df99a191fbe9330e5eef70e45528fb965a7a199a33b45a54c1"
+    },
+    {
+      "file": "doc/statics/android.png",
+      "kind": "binary asset",
+      "bytes": 13121,
+      "sha256": "603cef55ddeeb754eb06b2d554159358d73ed3aef7d0355c8a40db0aa5f6c8ff"
+    },
+    {
+      "file": "doc/statics/app_store.webp",
+      "kind": "binary asset",
+      "bytes": 4020,
+      "sha256": "ce563c19f76a5665dd43f46f5fdc59fc2418da24b0a63d7f016f2f411cad0172"
+    },
+    {
+      "file": "doc/statics/demo.png",
+      "kind": "binary asset",
+      "bytes": 1530263,
+      "sha256": "6a5dcc626d178f6080d6975a1a48d0dcf9a007cccb451f6aa316b7f8d4101f4a"
+    },
+    {
+      "file": "doc/statics/demo2.png",
+      "kind": "binary asset",
+      "bytes": 651639,
+      "sha256": "92da735ca5dc91d7d39a7edb5a733142c31d90781289be1d42076dda239b070b"
+    },
+    {
+      "file": "doc/statics/demo3.gif",
+      "kind": "binary asset",
+      "bytes": 1328674,
+      "sha256": "5ff02f93c745c7fbcac7f3dd80c2290ed2110e97cddf374221a0f1e32a986879"
+    },
+    {
+      "file": "doc/statics/demo_desktop_1.jpg",
+      "kind": "binary asset",
+      "bytes": 554167,
+      "sha256": "bfc55e5b9637f8c28a7d13ffd6eea30ba734de7b11ea21e567d26099cf83a812"
+    },
+    {
+      "file": "doc/statics/demo_desktop_2.jpg",
+      "kind": "binary asset",
+      "bytes": 320301,
+      "sha256": "c6a282764ae4eb0dd58662a66b86f396946974731fae9dda6e3b74efb81e3837"
+    },
+    {
+      "file": "doc/statics/demo_desktop_3.jpg",
+      "kind": "binary asset",
+      "bytes": 171669,
+      "sha256": "1e9a7e36902bf8ddc584ccad3fed4964459b576897ac919025d4215f78b68dc4"
+    },
+    {
+      "file": "doc/statics/google_play.png",
+      "kind": "binary asset",
+      "bytes": 17102,
+      "sha256": "7f913b5b2999e5c9e845a78d2385c7ff045d28d82ef4fc8e053bef93c8fcc65d"
+    },
+    {
+      "file": "doc/statics/google_play.webp",
+      "kind": "binary asset",
+      "bytes": 3659,
+      "sha256": "3c6260140506c94dd89fbd12ca5e61a2eb3a815a09afc8b11216a5095dc50939"
+    },
+    {
+      "file": "doc/statics/icon.png",
+      "kind": "binary asset",
+      "bytes": 54181,
+      "sha256": "d431ac4e90fbf077b824e8d3242f88c6ab8b7c88e12557f59eec08f5b88a6acf"
+    },
+    {
+      "file": "doc/statics/linux.png",
+      "kind": "binary asset",
+      "bytes": 51038,
+      "sha256": "fdb866b3df4063f7099c5dd63432ea4ab9680f1e16731e7b2a6a885358dee67f"
+    },
+    {
+      "file": "doc/statics/mac.png",
+      "kind": "binary asset",
+      "bytes": 5774,
+      "sha256": "b9874a9d2687074f9c22a8d2276339b90388c8dfcacd5a4f1f87a563fcbfc8ed"
+    },
+    {
+      "file": "doc/statics/snapshot2.png",
+      "kind": "binary asset",
+      "bytes": 294006,
+      "sha256": "6b25b508bb8300492a5f8525850140dcacb989764d527dec18219247fee68a43"
+    },
+    {
+      "file": "doc/statics/snapshot4.png",
+      "kind": "binary asset",
+      "bytes": 167657,
+      "sha256": "c74c5e4cf608c15f259f59cc0d0fa57dd02969b176e53b035ffc80c92469848b"
+    },
+    {
+      "file": "doc/statics/snapshot_dark.png",
+      "kind": "binary asset",
+      "bytes": 502369,
+      "sha256": "a73eadaf3f603c1b6db23e2687880a59db6b413e7491702a69f992f9b4498373"
+    },
+    {
+      "file": "doc/statics/snapshot_light.png",
+      "kind": "binary asset",
+      "bytes": 409082,
+      "sha256": "6a0b68afdb46dc5a3b44de4061b4012e7c84d9c994caed3bbd75a10ed1fbbc2c"
+    },
+    {
+      "file": "doc/statics/windows.png",
+      "kind": "binary asset",
+      "bytes": 6043,
+      "sha256": "7d3af22a2118236d8f5f3e8ea99b96ff5f3217490e61d7bafaea58c1b84ac660"
+    },
+    {
+      "file": "icons/icon-128.webp",
+      "kind": "binary asset",
+      "bytes": 20733,
+      "sha256": "057e71607527d710fa2566d8eb64961c83d1100c33627b3d5c04117bd3c5a34b"
+    },
+    {
+      "file": "icons/icon-192.webp",
+      "kind": "binary asset",
+      "bytes": 40585,
+      "sha256": "d6393c087927f7790f086501e8dfb985b985e2da4a5afdd488635bce8d44934f"
+    },
+    {
+      "file": "icons/icon-256.webp",
+      "kind": "binary asset",
+      "bytes": 66040,
+      "sha256": "5398cc62a444e70fe1a1ee5c2fd66016a59b446ca830f2a614b71898758d6c8b"
+    },
+    {
+      "file": "icons/icon-48.webp",
+      "kind": "binary asset",
+      "bytes": 4490,
+      "sha256": "c5c21ad1e2387e8f108286898c3417d9c508a9f46f0b6b0183cdb8c03a5f9ed0"
+    },
+    {
+      "file": "icons/icon-512.webp",
+      "kind": "binary asset",
+      "bytes": 221965,
+      "sha256": "eebe885c7a8c137c5dbddace3f9efad21e4f3423418def68f928da515d4ba20d"
+    },
+    {
+      "file": "icons/icon-72.webp",
+      "kind": "binary asset",
+      "bytes": 8262,
+      "sha256": "ed7858c05ef3e3b7d588159fa7be6276d366060a826a86ed18923328a9f9adf4"
+    },
+    {
+      "file": "icons/icon-96.webp",
+      "kind": "binary asset",
+      "bytes": 13125,
+      "sha256": "0d8ae34b85dff6799fd9ba3dec88a2d014e65e0555420c2cfbdc8cf0b9bbc72c"
+    },
+    {
+      "file": "packages/chatbox-core/src/testing/fixtures/published-backups/v2-released-missing-settings/sessions/released-v1235-session/resources/resource-000002.png",
+      "kind": "binary asset",
+      "bytes": 68,
+      "sha256": "d79ef991a7581a3d7708a726bf5aba8b43fa1b075185268bb89d88781592fc6e"
+    },
+    {
+      "file": "packages/chatbox-core/src/testing/fixtures/published-backups/v2-released/sessions/released-v1235-session/resources/resource-000002.png",
+      "kind": "binary asset",
+      "bytes": 68,
+      "sha256": "d79ef991a7581a3d7708a726bf5aba8b43fa1b075185268bb89d88781592fc6e"
+    },
+    {
+      "file": "resources/icon-background.png",
+      "kind": "binary asset",
+      "bytes": 533041,
+      "sha256": "a85e37efc849a3365f87872dc99016545d48931f757e8e273f81a2155554f21a"
+    },
+    {
+      "file": "resources/icon-flat-gradient.png",
+      "kind": "binary asset",
+      "bytes": 153691,
+      "sha256": "8ba93816204f3a7655ecadd30349d7fc80dd0ab7f299b25b904956f03f9857ed"
+    },
+    {
+      "file": "resources/icon-foreground.png",
+      "kind": "binary asset",
+      "bytes": 533041,
+      "sha256": "a85e37efc849a3365f87872dc99016545d48931f757e8e273f81a2155554f21a"
+    },
+    {
+      "file": "resources/icon-only.png",
+      "kind": "binary asset",
+      "bytes": 533041,
+      "sha256": "a85e37efc849a3365f87872dc99016545d48931f757e8e273f81a2155554f21a"
+    },
+    {
+      "file": "resources/icon-sculpted.png",
+      "kind": "binary asset",
+      "bytes": 680112,
+      "sha256": "a778997e5e7668cfefdcffe804a631f88e2e4f1388cf5b16411f19b335739a21"
+    },
+    {
+      "file": "resources/splash-dark.png",
+      "kind": "binary asset",
+      "bytes": 583209,
+      "sha256": "28dc2bded345b73622e0d6955d6e8d46bc5d43ad4ee2976f73227e405efa747f"
+    },
+    {
+      "file": "resources/splash.png",
+      "kind": "binary asset",
+      "bytes": 583209,
+      "sha256": "28dc2bded345b73622e0d6955d6e8d46bc5d43ad4ee2976f73227e405efa747f"
+    },
+    {
+      "file": "src/renderer/favicon.ico",
+      "kind": "binary asset",
+      "bytes": 62002,
+      "sha256": "4787b869ea3c071f740a74a3f5c78b3e0452dc6c385e00a1a970764238a46bf9"
+    },
+    {
+      "file": "src/renderer/static/app-icons/default.png",
+      "kind": "binary asset",
+      "bytes": 13036,
+      "sha256": "30e4892b9fe8f9b898ddba153005af73d61267ae450868f9213825fec56713df"
+    },
+    {
+      "file": "src/renderer/static/app-icons/flat-gradient.png",
+      "kind": "binary asset",
+      "bytes": 153691,
+      "sha256": "8ba93816204f3a7655ecadd30349d7fc80dd0ab7f299b25b904956f03f9857ed"
+    },
+    {
+      "file": "src/renderer/static/app-icons/sculpted.png",
+      "kind": "binary asset",
+      "bytes": 680112,
+      "sha256": "a778997e5e7668cfefdcffe804a631f88e2e4f1388cf5b16411f19b335739a21"
+    },
+    {
+      "file": "src/renderer/static/favicon.png",
+      "kind": "binary asset",
+      "bytes": 1981,
+      "sha256": "88589b78648a9b501cfa7e142a28b34aee08697babcdc434b54f30fa707c15a4"
+    },
+    {
+      "file": "src/renderer/static/fonts/Cairo-Bold.ttf",
+      "kind": "binary asset",
+      "bytes": 94656,
+      "sha256": "443f8f45f5ded2d8b8222f6945f3d6d7a7df7b4442a942ce0639d2781d309ca3"
+    },
+    {
+      "file": "src/renderer/static/fonts/Cairo-Regular.ttf",
+      "kind": "binary asset",
+      "bytes": 94484,
+      "sha256": "7560e24bb16a57b5085b1efe01956c4d6e7ae9cbf0efbc9767efa4738d8b965b"
+    },
+    {
+      "file": "src/renderer/static/guide/guide-redirect-loading.gif",
+      "kind": "binary asset",
+      "bytes": 366461,
+      "sha256": "5455c084e2558a8f8c07a33d83bb4accb7f5c368cc4309932d1c2c19604b2ffb"
+    },
+    {
+      "file": "src/renderer/static/icon.png",
+      "kind": "binary asset",
+      "bytes": 103409,
+      "sha256": "7e95de12a3bffcda6d3181cb72cbe97a3bb1d1313fa6ece0c29c842f975264bb"
+    },
+    {
+      "file": "src/renderer/static/icons/icons8-c-48.png",
+      "kind": "binary asset",
+      "bytes": 2372,
+      "sha256": "fa6d8684bd48b6c5929a19de89f7a87b3785ffdd9dbf25b61efb86881ac78084"
+    },
+    {
+      "file": "src/renderer/static/icons/icons8-c-sharp-48.png",
+      "kind": "binary asset",
+      "bytes": 1422,
+      "sha256": "f953908f3930f07f48e5c80f50762c9a87f174667722e8425683dd91c62ba290"
+    },
+    {
+      "file": "src/renderer/static/icons/icons8-cpp-48.png",
+      "kind": "binary asset",
+      "bytes": 2161,
+      "sha256": "8854d576d4e0dff774437bd20913123532c5c2a2f84bbcd4fce311303f2d91ba"
+    },
+    {
+      "file": "src/renderer/static/icons/icons8-css-48.png",
+      "kind": "binary asset",
+      "bytes": 837,
+      "sha256": "e1a6052aa469102ce5415800bc7841248a294eaa355ab401e5bef4e7c554ff48"
+    },
+    {
+      "file": "src/renderer/static/icons/icons8-csv-48.png",
+      "kind": "binary asset",
+      "bytes": 646,
+      "sha256": "afc1f996ceb92fcfaed2ebbf824ed8008691369a61ee1ad065bc05bac8535e7d"
+    },
+    {
+      "file": "src/renderer/static/icons/icons8-golang-48.png",
+      "kind": "binary asset",
+      "bytes": 1060,
+      "sha256": "a1d5af2f76fd2daab2003c18be660632d0f1d04fe5cde0ba732928d7de2aa62b"
+    },
+    {
+      "file": "src/renderer/static/icons/icons8-html-48.png",
+      "kind": "binary asset",
+      "bytes": 470,
+      "sha256": "c823f14d74782b754b2009e05d389fd532cff568663e13849eb6e740e49e3476"
+    },
+    {
+      "file": "src/renderer/static/icons/icons8-java-48.png",
+      "kind": "binary asset",
+      "bytes": 1506,
+      "sha256": "bf5a8cfcf5f9acff6d03fd9c796bb3927ec5893bf4f331316bc1064f4c4d65f3"
+    },
+    {
+      "file": "src/renderer/static/icons/icons8-javascript-48.png",
+      "kind": "binary asset",
+      "bytes": 630,
+      "sha256": "1ac2b91e3568217365e2226f9734aac8f14a219987165c7e3654d763a4f8d843"
+    },
+    {
+      "file": "src/renderer/static/icons/icons8-json-48.png",
+      "kind": "binary asset",
+      "bytes": 677,
+      "sha256": "1f6b33bc3d470f9576fa394ab3421d5b7f615eadd8032ed3c5c20ce884d5d47e"
+    },
+    {
+      "file": "src/renderer/static/icons/icons8-markdown-48.png",
+      "kind": "binary asset",
+      "bytes": 629,
+      "sha256": "ac8e3a25132ef2b121ba75989a75f38852ff311f90ea97c8f181c33a9f6b5594"
+    },
+    {
+      "file": "src/renderer/static/icons/icons8-pdf-48.png",
+      "kind": "binary asset",
+      "bytes": 523,
+      "sha256": "c31b80ba8bff433107e868f488ccf2a4587da743869fc78212fe3c7f6775314c"
+    },
+    {
+      "file": "src/renderer/static/icons/icons8-php-48.png",
+      "kind": "binary asset",
+      "bytes": 314,
+      "sha256": "264a0f9263cb0060aadd62c21aa46e7fbbbd85aa2298a363249b7b7e5b7280e4"
+    },
+    {
+      "file": "src/renderer/static/icons/icons8-ppt-48.png",
+      "kind": "binary asset",
+      "bytes": 471,
+      "sha256": "22378259cd54aa7af969b2a8877c0812c844e45dcff328b628e7cea6b2dcc496"
+    },
+    {
+      "file": "src/renderer/static/icons/icons8-python-48.png",
+      "kind": "binary asset",
+      "bytes": 871,
+      "sha256": "1b071fca1982c235166f1a956b13ae960d7e311b491acef4a5465a1bbd77a3da"
+    },
+    {
+      "file": "src/renderer/static/icons/icons8-ruby-48.png",
+      "kind": "binary asset",
+      "bytes": 1304,
+      "sha256": "c468b3c7b3ff1c546d01a6ca558f8acb13a0634280876af1b252992b97af1ac5"
+    },
+    {
+      "file": "src/renderer/static/icons/icons8-rust-48.png",
+      "kind": "binary asset",
+      "bytes": 1258,
+      "sha256": "8744e4587151e6dbd6fee7460eda5b35e21fb02d0fd6dbf231fba4c81d042926"
+    },
+    {
+      "file": "src/renderer/static/icons/icons8-shell-48.png",
+      "kind": "binary asset",
+      "bytes": 393,
+      "sha256": "27a718414251daf0f37c7c17018569f0dd89f7db724226912c90b7e86be24af6"
+    },
+    {
+      "file": "src/renderer/static/icons/icons8-swift-48.png",
+      "kind": "binary asset",
+      "bytes": 959,
+      "sha256": "b7d01ee435393dc7f7fc0bda6a7df8739299c7228cfe6aba5e8bd56a181f5d26"
+    },
+    {
+      "file": "src/renderer/static/icons/icons8-typescript-48.png",
+      "kind": "binary asset",
+      "bytes": 629,
+      "sha256": "eb7f59fafed461378be9b0c08018f176814b236989252ea9af88a206b8e93db1"
+    },
+    {
+      "file": "src/renderer/static/icons/icons8-word-file-48.png",
+      "kind": "binary asset",
+      "bytes": 639,
+      "sha256": "1ddcd0c40aac38b4fe293506ca70bfc9c257a639c2debc35f1dc703ed0773b65"
+    },
+    {
+      "file": "src/renderer/static/icons/icons8-xls-48.png",
+      "kind": "binary asset",
+      "bytes": 542,
+      "sha256": "244e66232f8ad37d3ea8366c1bfa798e7d549f967b13cc2ce149f8efa2cabca6"
+    },
+    {
+      "file": "src/renderer/static/icons/icons8-xml-48.png",
+      "kind": "binary asset",
+      "bytes": 559,
+      "sha256": "9d9808757ffa6b0f4d1b6148c5700ce944dcdacbd3efffe921b026cd85fce0b5"
+    },
+    {
+      "file": "src/renderer/static/icons/providers/azure.png",
+      "kind": "binary asset",
+      "bytes": 1704,
+      "sha256": "172442622ad17a7cf61255dd7fb819f6faf07181d27434b27585c7349703cd0f"
+    },
+    {
+      "file": "src/renderer/static/icons/providers/chatbox-ai.png",
+      "kind": "binary asset",
+      "bytes": 2737,
+      "sha256": "d3aa7bc5937358e1e7a6a793d28262eff7afae89887fb8228e9ab8ba4d8668f3"
+    },
+    {
+      "file": "src/renderer/static/icons/providers/chatglm-6b.png",
+      "kind": "binary asset",
+      "bytes": 3223,
+      "sha256": "b524bc28c531652ef68cc6095c825e71cd37ef9be3fcf699e656b7dfa061bc9f"
+    },
+    {
+      "file": "src/renderer/static/icons/providers/claude.png",
+      "kind": "binary asset",
+      "bytes": 3601,
+      "sha256": "6e77726d09e75cf9932b3d13597f0c27d6d15ec791a9e6fbd179a98dbd0d9ae7"
+    },
+    {
+      "file": "src/renderer/static/icons/providers/deepseek.png",
+      "kind": "binary asset",
+      "bytes": 3184,
+      "sha256": "fff9933a00e3cdf62dc59624103098bad64cba003afb963e19953cb58db4f812"
+    },
+    {
+      "file": "src/renderer/static/icons/providers/gemini.png",
+      "kind": "binary asset",
+      "bytes": 2350,
+      "sha256": "d5c474a55252caed27981fa72267962d85de0e7a0758c22354f4ec5a0658da61"
+    },
+    {
+      "file": "src/renderer/static/icons/providers/groq.png",
+      "kind": "binary asset",
+      "bytes": 1780,
+      "sha256": "ef8417f341ab5ad9491db6b26340f1a0d941c28be9300fcdafae29f434076cc5"
+    },
+    {
+      "file": "src/renderer/static/icons/providers/lm-studio.png",
+      "kind": "binary asset",
+      "bytes": 2705,
+      "sha256": "aab4d6cc3381e42bcb11540eef602cd0bc7bd1242f34940c274a1ffde827ff36"
+    },
+    {
+      "file": "src/renderer/static/icons/providers/minimax.png",
+      "kind": "binary asset",
+      "bytes": 1850,
+      "sha256": "e4fcb2b642e07efc7f11900bf1213ccbf4019ddb829abe9d77073ce33042c41b"
+    },
+    {
+      "file": "src/renderer/static/icons/providers/mistral-ai.png",
+      "kind": "binary asset",
+      "bytes": 50711,
+      "sha256": "6935774ea479bc531e1a9d7b35430296697d1c2025f9df70c5cd19c9bed3d09e"
+    },
+    {
+      "file": "src/renderer/static/icons/providers/ollama.png",
+      "kind": "binary asset",
+      "bytes": 2844,
+      "sha256": "6dd34b02cfe3263b27409b81b18e4f07e91f697d6728df74e759b865d8ca65e7"
+    },
+    {
+      "file": "src/renderer/static/icons/providers/openai-responses.png",
+      "kind": "binary asset",
+      "bytes": 2349,
+      "sha256": "9e09a5e2ddfee3c6bed4f11a1586e84e9bff2c5bc67a51408e1d0265103842ae"
+    },
+    {
+      "file": "src/renderer/static/icons/providers/openai.png",
+      "kind": "binary asset",
+      "bytes": 2349,
+      "sha256": "9e09a5e2ddfee3c6bed4f11a1586e84e9bff2c5bc67a51408e1d0265103842ae"
+    },
+    {
+      "file": "src/renderer/static/icons/providers/openrouter.png",
+      "kind": "binary asset",
+      "bytes": 1802,
+      "sha256": "8c54eea33600675b5991fc3409ac24d4eb0110453f9c36ed955c0c1bb1b299bb"
+    },
+    {
+      "file": "src/renderer/static/icons/providers/perplexity.png",
+      "kind": "binary asset",
+      "bytes": 1885,
+      "sha256": "441f2759b954950606b163ff00fc552208a59c954200c4f9a80e60544e8b142f"
+    },
+    {
+      "file": "src/renderer/static/icons/providers/qwen.png",
+      "kind": "binary asset",
+      "bytes": 2580,
+      "sha256": "6ae1baaefb83591bc47051c46a033e1c8111881832ddcd17ede0281d5fa267cf"
+    },
+    {
+      "file": "src/renderer/static/icons/providers/siliconflow.png",
+      "kind": "binary asset",
+      "bytes": 2038,
+      "sha256": "c3da0b5b78a04d9e016a56d81fdfad63b8e12117b61d7d95d4dffc4100d6f00e"
+    },
+    {
+      "file": "src/renderer/static/icons/providers/volcengine.png",
+      "kind": "binary asset",
+      "bytes": 2783,
+      "sha256": "8de13140654078986f7765117d3f2d9f47928b0ecd21331539816405e0c5566a"
+    },
+    {
+      "file": "src/renderer/static/icons/providers/xAI.png",
+      "kind": "binary asset",
+      "bytes": 1754,
+      "sha256": "9d9d67a3fc4c70d65e9059591625f01cb8138c3298c606ee1c151f8d30429ab5"
+    },
+    {
+      "file": "src/renderer/static/icons/providers/xiaomi.png",
+      "kind": "binary asset",
+      "bytes": 4084,
+      "sha256": "587c650c5194e450a36febab7b79e07461b5f3e79f6195147ea037fe5a8250dd"
+    },
+    {
+      "file": "src/renderer/static/images/errors/err-icon-red.png",
+      "kind": "binary asset",
+      "bytes": 3681,
+      "sha256": "ddc46ff5653995ea7c913898b9843350abb24ca36debe41cddb034cd3ba82892"
+    },
+    {
+      "file": "src/renderer/static/images/errors/img-fail-placeholder.png",
+      "kind": "binary asset",
+      "bytes": 46921,
+      "sha256": "b9d6711a2c083505e69c6a0f13f2e519b3d834e5bf8d9b1f466cd636e0dc6f2c"
+    },
+    {
+      "file": "src/renderer/static/images/errors/info-icon-red.png",
+      "kind": "binary asset",
+      "bytes": 3630,
+      "sha256": "dda4226709b2a3a53fc6351f435dceb642cbc2567d9f03875d4634aae356e827"
+    },
+    {
+      "file": "src/renderer/static/images/notifications/default-dark.png",
+      "kind": "binary asset",
+      "bytes": 119833,
+      "sha256": "3fcca5084ad82ce93d960ca049531577ae35b1b011a91447793d96e169865464"
+    },
+    {
+      "file": "src/renderer/static/images/notifications/default-light.png",
+      "kind": "binary asset",
+      "bytes": 116705,
+      "sha256": "0623933611ece9d92fafa5eb8f032c2abd24de7c73b041992fca8294a96b66e1"
+    },
+    {
+      "file": "src/renderer/static/logos/airtable.png",
+      "kind": "binary asset",
+      "bytes": 6409,
+      "sha256": "91a88dd2106eb085b8f1634d4bb368aeed83aab43d4913babbc8f50a31c8bd4e"
+    },
+    {
+      "file": "src/renderer/static/logos/applescript.png",
+      "kind": "binary asset",
+      "bytes": 39112,
+      "sha256": "d849c6e55a61ae53de675102fa90c1b2b4a3d0df9d9a8f04c23b319a4064a657"
+    },
+    {
+      "file": "src/renderer/static/logos/bigquery.png",
+      "kind": "binary asset",
+      "bytes": 10428,
+      "sha256": "555acf8d67843756233923fd469585b34ddac644177a2556380261699a7a0ecf"
+    },
+    {
+      "file": "src/renderer/static/logos/chroma.png",
+      "kind": "binary asset",
+      "bytes": 4960,
+      "sha256": "b0e78cade260bb07bcfa3563ec2539b3c664e621c4f54fbbe232d93b6da1536c"
+    },
+    {
+      "file": "src/renderer/static/logos/clickup.png",
+      "kind": "binary asset",
+      "bytes": 10420,
+      "sha256": "06fbaa89d455472f64ad1d9c210b2e707a30164358655659c5402e5fa1bc3385"
+    },
+    {
+      "file": "src/renderer/static/logos/context-7.png",
+      "kind": "binary asset",
+      "bytes": 1370,
+      "sha256": "64595f93ed7708ae6c62703312ef511bf7afbf2d2a106cecd8a74fff80b47561"
+    },
+    {
+      "file": "src/renderer/static/logos/e2b.png",
+      "kind": "binary asset",
+      "bytes": 7268,
+      "sha256": "bc252fedfb0e0bee381aad701ed483efe1e6a80763129cc01d6c01a30a34dd83"
+    },
+    {
+      "file": "src/renderer/static/logos/elevenlabs.png",
+      "kind": "binary asset",
+      "bytes": 610,
+      "sha256": "5c9317922ea7e6bb0df4e750e4a1605eef63b0d2afad7644c8e3fc532fa5a8a2"
+    },
+    {
+      "file": "src/renderer/static/logos/exa.png",
+      "kind": "binary asset",
+      "bytes": 23788,
+      "sha256": "2d053dd399d7a97a6fe0e0575bd009f0225282c8f8f3646df63d9467c56a34d9"
+    },
+    {
+      "file": "src/renderer/static/logos/ghost.png",
+      "kind": "binary asset",
+      "bytes": 44537,
+      "sha256": "d26db07ebf56db8c9ec227af637ce55cc885360b7f00148c2b73e24abaf980bd"
+    },
+    {
+      "file": "src/renderer/static/logos/heroku.png",
+      "kind": "binary asset",
+      "bytes": 1593,
+      "sha256": "4edf2b6f0218e15646e1b0f15a54164cbb65f0c9b60c8644b5ccf067d8df9dd6"
+    },
+    {
+      "file": "src/renderer/static/logos/iterm.png",
+      "kind": "binary asset",
+      "bytes": 9129,
+      "sha256": "7bade751ec0fda2d0f56cfe9a0d7e1548564e309069ec60fce1a03deac9092e9"
+    },
+    {
+      "file": "src/renderer/static/logos/lightdash.png",
+      "kind": "binary asset",
+      "bytes": 4376,
+      "sha256": "4f1cc0323193ab3dbb89c58a48739dc7519e0a536e2cdb9921ad255ec07f1bf7"
+    },
+    {
+      "file": "src/renderer/static/logos/monday.png",
+      "kind": "binary asset",
+      "bytes": 9617,
+      "sha256": "4bbcd4ac990a65704aedaa5bcb008d1dd68c987774cb15e4ebc5638288735d47"
+    },
+    {
+      "file": "src/renderer/static/logos/paddle.png",
+      "kind": "binary asset",
+      "bytes": 5407,
+      "sha256": "3d4641afe1d733d0c61db1be496b57f4cc385d6c574a76a94406e16f7e4d7da7"
+    },
+    {
+      "file": "src/renderer/static/logos/polar.png",
+      "kind": "binary asset",
+      "bytes": 16054,
+      "sha256": "ff25788504b7476ea1cdf215f06ec116ebd8605f1fb3ad69adc6f040dfbddad6"
+    },
+    {
+      "file": "src/renderer/static/logos/pydantic.png",
+      "kind": "binary asset",
+      "bytes": 10757,
+      "sha256": "d86295e60de26d96aa5ce34281d090931ec4aa3eabaaeeb1c3e5617894d81ada"
+    },
+    {
+      "file": "src/renderer/static/logos/sentry.png",
+      "kind": "binary asset",
+      "bytes": 13942,
+      "sha256": "08d2679c694e39a7ddb7e6f401205924f56f0663442aa9aff169e6773a9d2d3f"
+    },
+    {
+      "file": "src/renderer/static/logos/square.png",
+      "kind": "binary asset",
+      "bytes": 9942,
+      "sha256": "a81d4071a4e77ad271c9c814ec440a46217a5e1a2295f70507b39726ac0269ef"
+    },
+    {
+      "file": "src/renderer/static/logos/tavily.png",
+      "kind": "binary asset",
+      "bytes": 6103,
+      "sha256": "8f61d0d8fd46ea747f600f0c16b53be69aa5bbce9dc4b5646c00c3b5f545be8e"
+    },
+    {
+      "file": "src/renderer/static/logos/xero.png",
+      "kind": "binary asset",
+      "bytes": 11877,
+      "sha256": "890941392ad454202dd30d5c328b62368326107f1afd452b03ebc5f6c94a2022"
+    },
+    {
+      "file": "src/renderer/static/wechat_qrcode.png",
+      "kind": "binary asset",
+      "bytes": 39007,
+      "sha256": "73e11d5d62dc3d09e873fd9774faf10ab37b31828f93e130e90a359d6f064755"
+    },
+    {
+      "file": "team-sharing/demo_http.png",
+      "kind": "binary asset",
+      "bytes": 871222,
+      "sha256": "bfbc3da115b73c989723c9f5db909dd5b39a45bf573550e0f31ef0f64c411dc6"
+    },
+    {
+      "file": "team-sharing/demo_https.png",
+      "kind": "binary asset",
+      "bytes": 790549,
+      "sha256": "cbdf138ebe83ad205b8b4365e1d803705264472947481a8c167ff8ee62e0cf96"
+    }
+  ]
+}

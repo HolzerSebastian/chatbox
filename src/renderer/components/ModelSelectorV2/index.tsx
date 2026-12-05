@@ -1,5 +1,5 @@
 import NiceModal from '@ebay/nice-modal-react'
-import { Combobox, Flex, SegmentedControl, Stack, Text, TextInput, useCombobox } from '@mantine/core'
+import { Button, Combobox, Flex, SegmentedControl, Stack, Text, TextInput, useCombobox } from '@mantine/core'
 import { TestId } from '@shared/automation/testids'
 import { ModelProviderEnum } from '@shared/types'
 import { IconSearch } from '@tabler/icons-react'
@@ -20,12 +20,7 @@ import {
 } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Drawer } from 'vaul'
-import {
-  trackListModelClick,
-  trackProTrialClaimClick,
-  trackSelectModelClick,
-  trackUpgradeModelClick,
-} from '@/analytics/model-selection'
+
 import useChatboxAIModels from '@/hooks/useChatboxAIModels'
 import { useProviders } from '@/hooks/useProviders'
 import { useIsSmallScreen } from '@/hooks/useScreenChange'
@@ -33,6 +28,7 @@ import { GLASS_HOST_CLASS } from '@/lib/glass-surface'
 import { collapsedProvidersAtom } from '@/stores/atoms/uiAtoms'
 import { useSettingsStore } from '@/stores/settingsStore'
 import { useUIStore } from '@/stores/uiStore'
+import { useAuthInfoStore } from '@/stores/authInfoStore'
 import { ScalableIcon } from '../common/ScalableIcon'
 import { ChatboxProviderRows } from './ChatboxProviderRows'
 import { buildChatboxAIGroupViews, modelMatchesSearch } from './chatboxCatalog'
@@ -77,7 +73,10 @@ export const ModelSelectorV2 = forwardRef<HTMLDivElement, ModelSelectorV2Props>(
     const { t } = useTranslation()
     const isMobile = useIsSmallScreen()
     const { providers, favoritedModels, favoriteModel, unfavoriteModel, isFavoritedModel } = useProviders()
-    const { chatboxAIModelList, chatboxAIModels } = useChatboxAIModels()
+    const isLoggedIn = useAuthInfoStore((state) => Boolean(state.accessToken && state.refreshToken))
+    const hasLicenseKey = useSettingsStore((state) => Boolean(state.licenseKey?.trim()))
+    const showChatboxAI = isLoggedIn || hasLicenseKey
+    const { chatboxAIModelList, chatboxAIModels, refetch: refetchChatboxAIModels } = useChatboxAIModels()
     const proTrial = useChatboxAIProTrial(chatboxAIModelList?.license)
     const favoritedModelsSetting = useSettingsStore((state) => state.favoritedModels)
     const chatboxAIExcludedModels = useSettingsStore(
@@ -98,10 +97,7 @@ export const ModelSelectorV2 = forwardRef<HTMLDivElement, ModelSelectorV2Props>(
 
     const handleDropdownOpen = useCallback(() => {
       onDropdownOpen?.()
-      if (pageName) {
-        trackListModelClick(pageName, selectedModelId)
-      }
-    }, [onDropdownOpen, pageName, selectedModelId])
+    }, [onDropdownOpen])
 
     const combobox = useCombobox({
       onDropdownOpen: handleDropdownOpen,
@@ -250,7 +246,6 @@ export const ModelSelectorV2 = forwardRef<HTMLDivElement, ModelSelectorV2Props>(
       setMobileOpen(false)
       setMobileDetail(null)
       if (pageName && providerId && modelId) {
-        trackSelectModelClick(pageName, modelId, 'success')
       }
       onSelect?.(providerId, modelId)
     }
@@ -262,13 +257,13 @@ export const ModelSelectorV2 = forwardRef<HTMLDivElement, ModelSelectorV2Props>(
       combobox.closeDropdown()
       setMobileOpen(false)
       setMobileDetail(null)
-      if (pageName) trackProTrialClaimClick(pageName, position, modelId)
+      if (pageName) {
+      }
       void NiceModal.show('pro-trial-claim').catch(() => undefined)
     }
 
     const handleDisabledSelect = (modelId: string) => {
       if (pageName) {
-        trackSelectModelClick(pageName, modelId, 'failed')
       }
     }
 
@@ -282,9 +277,6 @@ export const ModelSelectorV2 = forwardRef<HTMLDivElement, ModelSelectorV2Props>(
 
     const handleMobileOpenChange = (open: boolean) => {
       setMobileOpen(open)
-      if (open && pageName) {
-        trackListModelClick(pageName, selectedModelId)
-      }
       blurActiveElement()
     }
 
@@ -325,6 +317,11 @@ export const ModelSelectorV2 = forwardRef<HTMLDivElement, ModelSelectorV2Props>(
         className="border-0 border-t border-solid border-chatbox-border-primary"
       >
         <ScalableIcon icon={IconSearch} size={16} className="text-chatbox-tint-tertiary" />
+        {showChatboxAI && (
+          <Button size="compact-xs" variant="subtle" onClick={() => void refetchChatboxAIModels()}>
+            Refresh Chatbox models
+          </Button>
+        )}
         <TextInput
           data-testid={TestId.model.searchInput}
           value={search}
@@ -644,7 +641,8 @@ export const ModelSelectorV2 = forwardRef<HTMLDivElement, ModelSelectorV2Props>(
                       upgradeLink={chatboxAIModelList?.links?.upgrade}
                       onClose={() => setMobileDetail(null)}
                       onUpgradeClick={() => {
-                        if (pageName) trackUpgradeModelClick(pageName, 'upgrade_modal', mobileDetail.modelId)
+                        if (pageName) {
+                        }
                         proTrial.reportUpgradeClick(mobileDetail.modelId)
                       }}
                       onClaimProTrial={
@@ -710,7 +708,8 @@ export const ModelSelectorV2 = forwardRef<HTMLDivElement, ModelSelectorV2Props>(
                 pricingLink={desktopDetail.pricingLink}
                 upgradeLink={desktopDetail.upgradeLink}
                 onUpgradeClick={() => {
-                  if (pageName) trackUpgradeModelClick(pageName, 'upgrade_modal', desktopDetail.model.modelId)
+                  if (pageName) {
+                  }
                   proTrial.reportUpgradeClick(desktopDetail.model.modelId)
                 }}
                 onClaimProTrial={

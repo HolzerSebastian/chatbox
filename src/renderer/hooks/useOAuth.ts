@@ -1,5 +1,5 @@
 import type { DeviceFlowStartResult, OAuthProviderInfo, OAuthResult, OAuthStartResult } from '@shared/oauth'
-import { isOAuthExpired, OAuthIpcChannels } from '@shared/oauth'
+import { OAuthIpcChannels } from '@shared/oauth'
 import { useCallback, useEffect, useRef } from 'react'
 import platform from '@/platform'
 import { useProviderSettings } from '@/stores/settingsStore'
@@ -147,7 +147,6 @@ export function useOAuth(
       if (result.success && result.credentials) {
         setTokenProviderSettings({ oauth: result.credentials })
       } else {
-        console.error(`[OAuth] Token refresh failed for ${oauthProviderId}:`, result.error)
         setTokenProviderSettings({
           oauth: undefined,
         })
@@ -156,7 +155,6 @@ export function useOAuth(
         })
       }
     } catch (error) {
-      console.error(`[OAuth] Token refresh error for ${oauthProviderId}:`, error)
     } finally {
       refreshingRef.current = false
     }
@@ -169,28 +167,7 @@ export function useOAuth(
     tokenProviderSettings?.oauth,
   ])
 
-  // Auto-refresh expired tokens
-  useEffect(() => {
-    if (!isDesktop || !isOAuthActive || !tokenProviderSettings?.oauth) return
-
-    if (isOAuthExpired(tokenProviderSettings)) {
-      refreshToken()
-      return
-    }
-
-    const expiresAt = tokenProviderSettings.oauth.expiresAt
-    if (!expiresAt) return
-
-    const timeUntilExpiry = expiresAt - Date.now()
-    if (timeUntilExpiry <= 0) {
-      refreshToken()
-      return
-    }
-
-    const refreshIn = Math.max(timeUntilExpiry - 2 * 60 * 1000, 0)
-    const timer = setTimeout(refreshToken, refreshIn)
-    return () => clearTimeout(timer)
-  }, [isDesktop, isOAuthActive, refreshToken, tokenProviderSettings?.oauth?.expiresAt])
+  // Credentials refresh only on explicit refresh or a provider request.
 
   return {
     isDesktop,

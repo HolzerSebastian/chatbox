@@ -13,9 +13,9 @@ export { ModelProviderType } from '../../types/provider'
 
 /**
  * Document parser service type
- * - none: No parsing service, only supports basic text files (legacy mobile/web setting)
+ * - none: No parsing service, only supports basic text files (mobile/web default)
  * - local: Local parsing using built-in libraries (desktop default)
- * - chatbox-ai: Local-first parsing with Chatbox cloud fallback (mobile/web default)
+ * - chatbox-ai: Explicitly selected local-first parsing with Chatbox cloud fallback
  * - mineru: Third-party MinerU parsing service (desktop only)
  * - deepseek: DeepSeek OCR, authenticated with the DeepSeek model provider API key
  */
@@ -613,7 +613,7 @@ export const SettingsSchema = GlobalSessionSettingsSchema.extend({
   pauseOnToolCallLimit: z.boolean().default(true),
 
   autoLaunch: z.boolean().default(false),
-  autoUpdate: z.boolean().default(true), // 是否自动检查更新
+  autoUpdate: z.boolean().default(false), // Legacy backup key; this build has no software updater.
   betaUpdate: z.boolean().default(false), // 是否自动检查 beta 更新
 
   shortcuts: ShortcutSettingSchema,

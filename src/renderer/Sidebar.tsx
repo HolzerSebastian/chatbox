@@ -7,7 +7,6 @@ import {
   IconDownload,
   IconHelpCircle,
   IconInfoCircle,
-  IconLayoutSidebarLeftCollapse,
   IconMessageChatbot,
   IconPhotoPlus,
   IconPlus,
@@ -35,7 +34,7 @@ import { FORCE_ENABLE_DEV_PAGES } from './dev/devToolsConfig'
 import { useIsSmallScreen, useSidebarWidth } from './hooks/useScreenChange'
 import useVersion from './hooks/useVersion'
 import { navigateToSettings } from './modals/settings-navigation'
-import { trackingEvent } from './packages/event'
+
 import { buildChatboxUrl } from './packages/remote'
 import platform from './platform'
 import { getSidebarModalSx } from './sidebar-drawer'
@@ -56,9 +55,7 @@ function setIosTextInteractionEnabled(enabled: boolean) {
     return
   }
 
-  void ChatboxWebView.setTextInteractionEnabled({ enabled }).catch((error: unknown) => {
-    console.warn('Failed to update iOS text interaction:', error)
-  })
+  void ChatboxWebView.setTextInteractionEnabled({ enabled }).catch((error: unknown) => {})
 }
 
 export default function Sidebar() {
@@ -108,7 +105,6 @@ export default function Sidebar() {
     if (isSmallScreen) {
       setShowSidebar(false)
     }
-    trackingEvent('create_new_conversation', { event_category: 'user' })
   }, [navigate, setShowSidebar, isSmallScreen])
 
   const handleCreateNewPictureSession = useCallback(() => {
@@ -116,7 +112,6 @@ export default function Sidebar() {
     if (isSmallScreen) {
       setShowSidebar(false)
     }
-    trackingEvent('open_image_creator', { event_category: 'user' })
   }, [isSmallScreen, setShowSidebar, navigate])
 
   const handleDownloadApp = useCallback(() => {
@@ -126,7 +121,6 @@ export default function Sidebar() {
     if (isSmallScreen) {
       setShowSidebar(false)
     }
-    trackingEvent('download_app', { event_category: 'user' })
   }, [isSmallScreen, language, setShowSidebar])
 
   const handleResizeStart = useCallback(

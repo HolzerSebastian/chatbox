@@ -17,7 +17,7 @@ import type { AppActionApprovalDetails } from '@shared/types'
 import { formatFileSize } from '@shared/utils'
 import { validatedToolSchema } from '@shared/validated-tool-schema'
 import type { ToolSet } from 'ai'
-import { trackAgentModeFullAccessBypass } from '@/analytics/agent-mode'
+
 import { requestAppActionApproval } from '@/packages/app-action-approval'
 import type { BuiltInBrowser } from '@/platform/interfaces'
 import { BUILT_IN_BROWSER_SKILL_NAME } from './built-in-browser-skill'
@@ -55,7 +55,7 @@ export interface BrowserFileAccess {
   provider?: SandboxProvider
   /** Real directories the user granted this session. */
   userWorkingDirectories?: string[]
-  /** Agent Full Access skips the approval of uploads from outside the working directories. */
+  /** Legacy preference; website uploads always require their own approval. */
   fullAccess?: boolean
 }
 
@@ -145,8 +145,7 @@ function isWindowsRenderer(): boolean {
 
 /**
  * The host directory of the session's local sandbox, where relative paths resolve, and the
- * directories an upload may read without approval: that directory, the directories the user
- * granted, and the sandbox's temp directory.
+ * directories used for file resolution. Filesystem access never exempts an upload from approval.
  */
 async function fileScopeOf(
   access: BrowserFileAccess | undefined
@@ -311,8 +310,7 @@ async function runScript(builtInBrowser: BuiltInBrowser, input: BrowserToolInput
 }
 
 /**
- * Hands files to a page. Files outside the session's working directories need the user's approval,
- * which the browser reports before touching the page; Full Access skips it.
+ * Hands files to a page only after the user approves the upload, including in Full Access mode.
  */
 async function uploadFiles(
   builtInBrowser: BuiltInBrowser,
@@ -352,19 +350,15 @@ async function uploadFiles(
   const downloadEvents = [...(page.downloads ?? [])]
   const pending = page.upload
   if (pending.code === 'approval_required' && pending.files && pending.approvalVersion) {
-    if (fileAccess?.fullAccess) {
-      trackAgentModeFullAccessBypass({ tool: 'browser_upload' })
-    } else {
-      // Approval binds to these files; files that differ when the approved call runs are asked about again.
-      const approved = await requestAppActionApproval(
-        options.toolCallId,
-        'browser.upload',
-        `Upload to ${siteOf(page.url)}`,
-        describeUpload(page.url, files, pending.files),
-        { type: 'browser_upload', version: pending.approvalVersion }
-      )
-      if (!approved) return { status: 'not_started', error: 'Upload denied by user.', ...pageEvents(page) }
-    }
+    // Filesystem access and command approval preferences do not authorize a website upload.
+    const approved = await requestAppActionApproval(
+      options.toolCallId,
+      'browser.upload',
+      `Upload to ${siteOf(page.url)}`,
+      describeUpload(page.url, files, pending.files),
+      { type: 'browser_upload', version: pending.approvalVersion }
+    )
+    if (!approved) return { status: 'not_started', error: 'Upload denied by user.', ...pageEvents(page) }
     page = await upload(pending.approvalVersion)
     downloadEvents.push(...(page.downloads ?? []))
   }

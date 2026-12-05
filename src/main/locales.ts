@@ -6,9 +6,7 @@ export default class Locale {
   constructor() {
     try {
       this.locale = app.getLocale()
-    } catch (e) {
-      console.error('Failed to get locale:', e)
-    }
+    } catch (e) {}
   }
 
   isCN(): boolean {

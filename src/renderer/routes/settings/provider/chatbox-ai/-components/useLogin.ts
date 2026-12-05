@@ -115,7 +115,6 @@ export function useLogin({ language, onLoginSuccess }: UseLoginParams) {
         return false
       }
 
-      console.error('Failed to send login code:', error)
       setLoginError(
         timedOut
           ? {
@@ -174,7 +173,6 @@ export function useLogin({ language, onLoginSuccess }: UseLoginParams) {
         return false
       }
 
-      console.error('Failed to verify login code:', error)
       setLoginError(getLoginCodeVerificationErrorPresentation(error, t))
       setLoginState('error')
       return false

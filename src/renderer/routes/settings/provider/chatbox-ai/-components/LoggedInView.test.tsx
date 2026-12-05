@@ -100,6 +100,9 @@ function mount(licenses: UserLicense[], onShowLicenseSelectionModal = vi.fn(), a
   return onShowLicenseSelectionModal
 }
 beforeEach(() => {
+  vi.mocked(getUserProfile).mockReset()
+  vi.mocked(listLicensesByUser).mockReset()
+  vi.mocked(getLicenseDetailForInspection).mockReset()
   mocks.settings = {
     licenseKey: 'expired',
     licenseActivationMethod: 'login',
@@ -109,15 +112,62 @@ beforeEach(() => {
   mocks.activate.mockReset().mockResolvedValue({ valid: true })
 })
 afterEach(cleanup)
-it('automatically activates the only usable license instead of an expired remembered key', async () => {
-  const modal = mount([license('expired', 'active', '2020-01-01'), license('valid', 'inactive')])
+it('does not activate a license merely by opening a screen with cached account data', () => {
+  mount([license('expired', 'expired'), license('valid')])
+  expect(mocks.activate).not.toHaveBeenCalled()
+})
+it('does not request account or license data on mount, focus or reconnect', async () => {
+  const client = new QueryClient()
+  render(
+    <MantineProvider>
+      <QueryClientProvider client={client}>
+        <LoggedInView language="en" onLogout={() => {}} onSwitchToLicenseKey={() => {}} />
+      </QueryClientProvider>
+    </MantineProvider>
+  )
+  await act(async () => {
+    client.getQueryCache().onFocus()
+    client.getQueryCache().onOnline()
+  })
+  expect(getUserProfile).not.toHaveBeenCalled()
+  expect(listLicensesByUser).not.toHaveBeenCalled()
+  expect(getLicenseDetailForInspection).not.toHaveBeenCalled()
+  expect(mocks.activate).not.toHaveBeenCalled()
+  cleanup()
+  client.clear()
+})
+
+it('does not refresh requested account details again on focus or reconnect', async () => {
+  vi.mocked(getUserProfile).mockResolvedValue({ email: 'user@example.com', id: 'user', created_at: '' })
+  vi.mocked(listLicensesByUser).mockResolvedValue([])
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  render(
+    <MantineProvider>
+      <QueryClientProvider client={client}>
+        <LoggedInView language="en" onLogout={() => {}} onSwitchToLicenseKey={() => {}} />
+      </QueryClientProvider>
+    </MantineProvider>
+  )
+  fireEvent.click(screen.getByText('Load account details online'))
+  await waitFor(() => expect(getUserProfile).toHaveBeenCalledOnce())
+  await waitFor(() => expect(listLicensesByUser).toHaveBeenCalledOnce())
+  await act(async () => {
+    client.getQueryCache().onFocus()
+    client.getQueryCache().onOnline()
+  })
+  expect(getUserProfile).toHaveBeenCalledOnce()
+  expect(listLicensesByUser).toHaveBeenCalledOnce()
+  client.clear()
+})
+it('activates the only usable license after an explicit login', async () => {
+  const modal = mount([license('expired', 'active', '2020-01-01'), license('valid', 'inactive')], vi.fn(), true)
   await waitFor(() =>
     expect(mocks.activate).toHaveBeenCalledExactlyOnceWith('valid', 'login', { accountEmail: 'user@example.com' })
   )
   expect(modal).not.toHaveBeenCalled()
 })
 it('offers only eligible licenses when multiple choices remain', () => {
-  const modal = mount([license('expired', 'expired'), license('one'), license('two')])
+  const modal = mount([license('expired', 'expired'), license('one'), license('two')], vi.fn(), true)
   expect(modal).toHaveBeenCalledOnce()
   expect(modal.mock.calls[0][0].licenses.map((item: UserLicense) => item.key)).toEqual(['one', 'two'])
 })
@@ -128,7 +178,7 @@ it('keeps the current activated usable license', () => {
   expect(mocks.activate).not.toHaveBeenCalled()
 })
 
-it('refreshes the active model catalog when the account detail query receives a same-key upgrade', async () => {
+it('loads account details on request and marks catalog stale without refreshing it after an upgrade', async () => {
   mocks.settings.licenseKey = 'valid'
   mocks.settings.licenseInstances = { valid: 'instance' }
   vi.mocked(getUserProfile).mockResolvedValue({ email: 'user@example.com', id: 'user', created_at: '' })
@@ -154,6 +204,8 @@ it('refreshes the active model catalog when the account detail query receives a 
     </MantineProvider>
   )
   try {
+    expect(getDetail).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'Load account details online' }))
     await waitFor(() => expect(getDetail).toHaveBeenCalledWith({ licenseKey: 'valid' }))
     await waitFor(() => expect(observer.getCurrentResult().data?.license.plan).toBe('free'))
     serverPlan = 'pro'
@@ -163,7 +215,8 @@ it('refreshes the active model catalog when the account detail query receives a 
     await act(async () => {
       await client.refetchQueries({ queryKey: ['licenseInspection', 'user@example.com', 'valid'] })
     })
-    await waitFor(() => expect(observer.getCurrentResult().data?.license.plan).toBe('pro'))
+    await waitFor(() => expect(client.getQueryState(['chatbox-ai-models', 'en', 'valid'])?.isInvalidated).toBe(true))
+    expect(observer.getCurrentResult().data?.license.plan).toBe('free')
     expect(mocks.activate).not.toHaveBeenCalled()
   } finally {
     view.unmount()
@@ -178,40 +231,42 @@ it('does not activate invalid licenses when no usable key remains', () => {
 })
 it('uses the valid remembered key among multiple licenses', async () => {
   mocks.settings.lastSelectedLicenseByUser = { 'user@example.com': 'two' }
-  const modal = mount([license('expired', 'expired'), license('one'), license('two')])
+  const modal = mount([license('expired', 'expired'), license('one'), license('two')], vi.fn(), true)
   await waitFor(() =>
     expect(mocks.activate).toHaveBeenCalledExactlyOnceWith('two', 'login', { accountEmail: 'user@example.com' })
   )
   expect(modal).not.toHaveBeenCalled()
 })
-it('falls back to a usable key when the selection dialog is canceled', async () => {
-  const modal = mount([license('expired', 'expired'), license('one'), license('two')])
+it('does not activate a license when the selection dialog is canceled', async () => {
+  const modal = mount([license('expired', 'expired'), license('one'), license('two')], vi.fn(), true)
   modal.mock.calls[0][0].onCancel()
-  await waitFor(() =>
-    expect(mocks.activate).toHaveBeenCalledExactlyOnceWith('one', 'login', { accountEmail: 'user@example.com' })
-  )
+  expect(mocks.activate).not.toHaveBeenCalled()
 })
 
 it('automatically activates an expired license with expansion points', async () => {
   mocks.settings = { licenseInstances: {} }
-  const modal = mount([
-    {
-      ...license('expansion', 'expired', '2020-01-01'),
-      quota_packs: [
-        {
-          id: 1,
-          license_key: 'expansion',
-          product_name: 'Expansion Pack',
-          quantity: 1,
-          current_period_start: null,
-          status: 'active',
-          quota_limit: 100,
-          quota_usage: 20,
-          current_period_end: '2099-01-01',
-        },
-      ],
-    },
-  ])
+  const modal = mount(
+    [
+      {
+        ...license('expansion', 'expired', '2020-01-01'),
+        quota_packs: [
+          {
+            id: 1,
+            license_key: 'expansion',
+            product_name: 'Expansion Pack',
+            quantity: 1,
+            current_period_start: null,
+            status: 'active',
+            quota_limit: 100,
+            quota_usage: 20,
+            current_period_end: '2099-01-01',
+          },
+        ],
+      },
+    ],
+    vi.fn(),
+    true
+  )
   await waitFor(() =>
     expect(mocks.activate).toHaveBeenCalledExactlyOnceWith('expansion', 'login', { accountEmail: 'user@example.com' })
   )

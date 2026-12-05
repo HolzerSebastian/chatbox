@@ -1,7 +1,7 @@
 import { constants as fsConstants, type Stats } from 'node:fs'
 import { lstat, open, realpath, stat } from 'node:fs/promises'
 import path from 'node:path'
-import log from 'electron-log/main'
+import { disabledLogger as log } from '../shared/utils/disabled-logger'
 import {
   WORKSPACE_INSTRUCTIONS_MAX_CHARS,
   WORKSPACE_INSTRUCTIONS_MAX_DIRECTORIES,

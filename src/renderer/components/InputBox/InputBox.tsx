@@ -1,10 +1,10 @@
 import { MAX_CHAT_IMAGE_ATTACHMENTS } from '@chatbox/core/application/attachments'
-import { listPendingPauseInteractions } from '@chatbox/core/message-approval'
+
 import { getSubmitAvailability } from '@chatbox/core/session/action-gates'
 import { isActionAvailableInMode, resolveSessionMode } from '@chatbox/core/session/mode-policy'
 import NiceModal from '@ebay/nice-modal-react'
 import { autoUpdate, computePosition, flip, offset, shift, size } from '@floating-ui/dom'
-import { ActionIcon, Box, Button, Flex, Loader, Menu, Stack, Text, Textarea, UnstyledButton } from '@mantine/core'
+import { ActionIcon, Box, Button, Flex, Loader, Menu, Stack, Text, UnstyledButton } from '@mantine/core'
 import { useViewportSize } from '@mantine/hooks'
 import { TestId } from '@shared/automation/testids'
 import {
@@ -32,7 +32,7 @@ import {
 } from '@tabler/icons-react'
 import { useQuery } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
-import { useAtom, useAtomValue } from 'jotai'
+import { useAtom } from 'jotai'
 import { pick } from 'lodash'
 import type React from 'react'
 import {
@@ -65,7 +65,7 @@ import { useSessionControls } from '@/hooks/useSessionLockState'
 import { useSessionPresentation } from '@/hooks/useSessionPresentation'
 import { cn } from '@/lib/utils'
 import { isAutoCompactionEnabled, isCompactionInProgress, useContextTokens } from '@/packages/context-management'
-import { trackingEvent } from '@/packages/event'
+
 import {
   isLocalWorkAttachment,
   LOCAL_WORK_ATTACHMENT_ACCEPT,
@@ -90,7 +90,7 @@ import { settingsStore, useSettingsStore } from '@/stores/settingsStore'
 import { useUIStore } from '@/stores/uiStore'
 import { confirmModelSwitchIfNeeded } from '@/utils/prompt-cache-confirm'
 import { getSessionLockNotice, notifySessionLockBlocked } from '@/utils/session-lock-copy'
-import { trackEvent } from '@/utils/track'
+
 import type {
   KnowledgeBase,
   Message,
@@ -1001,7 +1001,6 @@ const InputBox = forwardRef<InputBoxRef, InputBoxProps>(
           []
         )
         if (!latestMessage) {
-          console.error('No constructed message available')
           return
         }
 
@@ -1079,7 +1078,7 @@ const InputBox = forwardRef<InputBoxRef, InputBoxProps>(
           if (submitAction === 'queue-resume') {
             resumeQueueAndDrain(currentSessionId)
           }
-          trackingEvent('send_message', { event_category: 'user' })
+
           return
         }
 
@@ -1094,10 +1093,7 @@ const InputBox = forwardRef<InputBoxRef, InputBoxProps>(
         await waitForReasoningPersist()
 
         await onSubmit?.(params)
-
-        trackingEvent('send_message', { event_category: 'user' })
       } catch (e) {
-        console.error('Error submitting message:', e)
         toastActions.add((e as Error)?.message || t('An error occurred while sending the message.'))
       } finally {
         finishSubmitting()
@@ -1564,10 +1560,8 @@ const InputBox = forwardRef<InputBoxRef, InputBoxProps>(
       (kb: KnowledgeBase | null) => {
         if (!kb || kb.id === knowledgeBase?.id) {
           setKnowledgeBase(undefined)
-          trackEvent('knowledge_base_disabled')
         } else {
           setKnowledgeBase(pick(kb, 'id', 'name'))
-          trackEvent('knowledge_base_enabled')
         }
       },
       [knowledgeBase, setKnowledgeBase]

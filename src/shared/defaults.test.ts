@@ -25,10 +25,19 @@ describe('defaults', () => {
     expect(result.messageLayout).toBe('bubble')
     expect(result.extension.webSearch.provider).toBe('bing')
     expect(result.autoUpdate).toBe(false)
+    expect(result.skills.enabledSkillNames).not.toContain('chatbox-product-info')
   })
 
-  it('settings() requires users to opt into error reporting', () => {
-    expect(settings().allowReportingAndTracking).toBe(false)
+  it('preserves an explicit product info skill choice', () => {
+    const enabled = SettingsSchema.parse({ ...settings(), skills: { enabledSkillNames: ['chatbox-product-info'] } })
+    expect(enabled.skills.enabledSkillNames).toContain('chatbox-product-info')
+  })
+
+  it('settings() disables reporting and software updates', () => {
+    const result = settings()
+    expect(result.allowReportingAndTracking).toBe(false)
+    expect(result.autoUpdate).toBe(false)
+    expect(result.betaUpdate).toBe(false)
   })
 
   it('uses default interface colors for legacy settings', () => {

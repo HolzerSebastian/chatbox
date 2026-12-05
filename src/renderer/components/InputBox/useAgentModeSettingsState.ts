@@ -1,6 +1,6 @@
 import { type CommandApprovalMode, resolveCommandApprovalMode } from '@shared/types'
 import { useCallback, useMemo } from 'react'
-import { trackCodeExecutionClick } from '@/analytics/agent-mode'
+
 import { rendererApplication } from '@/app/renderer-application'
 import platform from '@/platform'
 import { recentDirectoriesStore, useRecentDirectories } from '@/stores/recentDirectoriesStore'
@@ -61,15 +61,7 @@ export function useCommandApprovalModeState(sessionId: string, tracking: AgentMo
         setNewSessionCommandApprovalModeDefault(mode)
         return
       }
-      trackCodeExecutionClick(
-        {
-          sessionId,
-          mode: 'work_mode',
-          provider: providerId,
-          model: modelId,
-        },
-        mode === 'full_access' ? 'full_access' : 'approval'
-      )
+
       const legacyFullAccess = mode === 'full_access' || undefined
       if (isNewSession) {
         approvalDefaultTicket += 1
@@ -101,9 +93,7 @@ export function useCommandApprovalModeState(sessionId: string, tracking: AgentMo
         if (ticket === approvalDefaultTicket) {
           setNewSessionCommandApprovalModeDefault(mode)
         }
-      } catch (err) {
-        console.error('Failed to update command approval mode:', err)
-      }
+      } catch (err) {}
     },
     [
       commandApprovalMode,
@@ -171,9 +161,7 @@ export function useWorkingDirectoriesState(sessionId: string) {
         if (ticket === directoriesDefaultTicket) {
           setNewSessionWorkingDirectoriesDefault(next)
         }
-      } catch (err) {
-        console.error('Failed to update working directories:', err)
-      }
+      } catch (err) {}
     },
     [isNewSession, sessionId, setNewSessionState, setNewSessionWorkingDirectoriesDefault]
   )

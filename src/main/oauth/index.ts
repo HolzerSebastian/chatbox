@@ -7,7 +7,7 @@ import type {
 } from '@shared/oauth'
 import { OAuthIpcChannels } from '@shared/oauth'
 import { ipcMain, shell } from 'electron'
-import log from 'electron-log/main'
+import { disabledLogger as log } from '../../shared/utils/disabled-logger'
 import { createCallbackServer } from './callback-server'
 import { anthropicOAuthProvider } from './providers/anthropic'
 import { githubCopilotOAuthProvider } from './providers/github-copilot'
@@ -273,15 +273,18 @@ export function registerOAuthHandlers(): void {
   // MCP servers run their OAuth flow in the renderer; main only owns the loopback port that
   // receives the browser redirect. A new wait replaces any pending one so retries never hit EADDRINUSE.
   let mcpCallbackFlow: AbortController | null = null
-  ipcMain.handle(OAuthIpcChannels.MCP_WAIT_CALLBACK, async (_event, port: number) => {
+  ipcMain.handle(OAuthIpcChannels.MCP_WAIT_CALLBACK, async (_event, port: number, state: string) => {
+    if (port !== 1456 || typeof state !== 'string' || !/^[a-f0-9]{64}$/.test(state)) {
+      throw new Error('Invalid MCP OAuth callback configuration')
+    }
     mcpCallbackFlow?.abort()
-    await new Promise((resolve) => setImmediate(resolve))
     const controller = new AbortController()
     mcpCallbackFlow = controller
     try {
+      await new Promise((resolve) => setImmediate(resolve))
+      controller.signal.throwIfAborted()
       log.info(`[OAuth] Waiting for MCP authorization callback on port ${port}`)
-      const { code, iss } = await createCallbackServer(port, controller.signal).promise
-      return { code, iss }
+      return await createCallbackServer(port, { state, path: '/callback' }, controller.signal).promise
     } finally {
       if (mcpCallbackFlow === controller) {
         mcpCallbackFlow = null

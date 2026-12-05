@@ -4,7 +4,7 @@ export interface ElectronIPC {
   invoke: (channel: string, ...args: any[]) => Promise<any>
   getPathForFile: (file: File) => string
   onSystemThemeChange: (callback: () => void) => () => void
-  onWindowMaximizedChanged: (callback: (_: Electron.IpcRendererEvent, windowMaximized: boolean) => void) => () => void
+  onWindowMaximizedChanged: (callback: (_: undefined, windowMaximized: boolean) => void) => () => void
   onTaskCloseRequest: (callback: () => void) => () => void
   onWindowShow: (callback: () => void) => () => void
   onWindowFocused: (callback: () => void) => () => void

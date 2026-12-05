@@ -15,7 +15,7 @@ import type {
 } from '@shared/types'
 import { createMessage } from '@shared/types'
 import type { MemoryToolContext } from '@shared/types/agent-persona'
-import { resolveCommandApprovalMode } from '@shared/types/command-execution'
+
 import { getTokenizerType } from '@shared/token-estimation/tokenizer'
 import { getMessageText } from '@shared/utils/message'
 import { resolveReasoningProviderOptions } from '@shared/utils/reasoning-control'
@@ -600,8 +600,6 @@ export class GenerationService<TContext> {
       throw error
     }
 
-    analytics.trackGenerate(sessionId, settings, globalSettings, session.type, options)
-
     const startedAt = host.now()
     let firstTokenLatency: number | undefined
     let lastPersistTimestamp = host.now()
@@ -705,21 +703,7 @@ export class GenerationService<TContext> {
           return
         }
 
-        analytics.trackSuggestionDecision(
-          {
-            sessionId,
-            provider: settings.provider,
-            model: settings.modelId,
-          },
-          decision.suggest,
-          lastUserMessage.files?.length ?? 0
-        )
-
         if (decision.suggest) {
-          analytics.trackAgentModeSuggested({
-            hasFiles: Boolean(lastUserMessage.files?.length),
-            fileCount: lastUserMessage.files?.length ?? 0,
-          })
           targetMessage = {
             ...targetMessage,
             generating: false,
@@ -1207,10 +1191,6 @@ export class GenerationService<TContext> {
     scope: 'session' | 'global'
   ): Promise<void> {
     const { analytics, coordination, logger, sessions, settings } = this.dependencies
-    analytics.trackPauseAction({
-      type: 'tool_limit',
-      action: scope === 'global' ? 'disable_global' : 'disable_session',
-    })
 
     try {
       if (scope === 'global') {
@@ -1266,20 +1246,6 @@ export class GenerationService<TContext> {
 
     const isApproval = isApprovalPauseReason(part.pauseReason)
     const approvalTarget = getApprovalTrackingTarget(part)
-    analytics.trackPauseAction({
-      type: isApproval ? 'approval' : 'tool_limit',
-      action: isApproval ? (denyReason === 'timeout' ? 'timeout' : 'deny') : 'stop',
-      context:
-        isApproval && approvalTarget
-          ? {
-              sessionId,
-              mode: 'work_mode',
-              provider: settings?.provider,
-              model: settings?.modelId,
-            }
-          : undefined,
-      approvalTarget,
-    })
 
     const pauseReason = part.pauseReason
     if (
@@ -1365,20 +1331,6 @@ export class GenerationService<TContext> {
     const isApproval = isApprovalPauseReason(part.pauseReason)
     const approvalTarget = getApprovalTrackingTarget(part)
     if (!options?.skipPauseActionTracking) {
-      analytics.trackPauseAction({
-        type: isApproval ? 'approval' : 'tool_limit',
-        action: isApproval ? 'approve' : 'continue',
-        context:
-          isApproval && approvalTarget
-            ? {
-                sessionId,
-                mode: 'work_mode',
-                provider: settings.provider,
-                model: settings.modelId,
-              }
-            : undefined,
-        approvalTarget,
-      })
     }
 
     // Limit continuations resume the frozen batch; approval continuations execute
@@ -1499,15 +1451,6 @@ export class GenerationService<TContext> {
         { operationType: 'regenerate', appendToMessage: true, externalAbortSignal: controller.signal }
       )
     } catch (error) {
-      analytics.captureException(error, {
-        operation: 'tool_pause_continue',
-        provider: settings.provider,
-        model: settings.modelId,
-        agentMode: host.getAgentModeEntry(sessionId, source.header).value,
-        fullAccess: resolveCommandApprovalMode(settings) === 'full_access',
-        toolName: part.toolName,
-        pauseType: part.pauseReason?.type,
-      })
       const errorMessage = error instanceof Error ? error.message : String(error)
       const failedMessage = controller.signal.aborted
         ? cancelRunningToolCallBatch(message, batchIds, getAbortStoppedAt(controller.signal, host.now()))
@@ -1666,14 +1609,6 @@ export class GenerationService<TContext> {
           return
         }
 
-        analytics.captureException(error, {
-          operation: 'tool_retry',
-          provider: settings.provider,
-          model: settings.modelId,
-          agentMode: host.getAgentModeEntry(sessionId, source.header).value,
-          fullAccess: resolveCommandApprovalMode(settings) === 'full_access',
-          toolName: part.toolName,
-        })
         const errorMessage = error instanceof Error ? error.message : String(error)
         await sessions.modifyMessage(
           sessionId,
@@ -1730,10 +1665,7 @@ export class GenerationService<TContext> {
     } catch (error) {
       if (options.signal.aborted) return { suggest: false }
       this.dependencies.logger.log('warn', 'Agent mode suggestion decision failed', { error })
-      this.dependencies.analytics.captureException(error, {
-        operation: 'suggestion',
-        model: options.model.modelId,
-      })
+
       return { suggest: false }
     }
   }
@@ -1756,11 +1688,7 @@ export class GenerationService<TContext> {
       )
     } catch (error) {
       this.dependencies.logger.log('warn', 'Failed to create Agent Mode suggestion model', { error })
-      this.dependencies.analytics.captureException(error, {
-        operation: 'suggestion_model',
-        provider: namingModel.provider,
-        model: namingModel.model,
-      })
+
       return fallbackModel
     }
   }

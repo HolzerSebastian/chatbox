@@ -41,27 +41,17 @@ ipcRenderer.on('navigate-to', (_event, path: string) => {
 const electronHandler: ElectronIPC = {
   invoke: ipcRenderer.invoke,
   getPathForFile: (file: File) => webUtils.getPathForFile(file),
-  onSystemThemeChange: (callback: () => void) => {
-    ipcRenderer.on('system-theme-updated', callback)
-    return () => ipcRenderer.off('system-theme-updated', callback)
+  onSystemThemeChange: createListener('system-theme-updated'),
+  onWindowMaximizedChanged: (callback: (_: undefined, windowMaximized: boolean) => void) => {
+    // Keep the old two-argument callback shape without exposing a native event/sender.
+    const listener = (_event: Electron.IpcRendererEvent, maximized: boolean) => callback(undefined, maximized)
+    ipcRenderer.on('window:maximized-changed', listener)
+    return () => ipcRenderer.off('window:maximized-changed', listener)
   },
-  onWindowMaximizedChanged: (callback: (_: Electron.IpcRendererEvent, windowMaximized: boolean) => void) => {
-    ipcRenderer.on('window:maximized-changed', callback)
-    return () => ipcRenderer.off('window:maximized-changed', callback)
-  },
-  onWindowFocused: (callback: (_: Electron.IpcRendererEvent) => void) => {
-    ipcRenderer.on('window:focused', callback)
-    return () => ipcRenderer.off('window:focused', callback)
-  },
+  onWindowFocused: createListener('window:focused'),
   onTaskCloseRequest: createListener('task-operation:close-requested'),
-  onWindowShow: (callback: () => void) => {
-    ipcRenderer.on('window-show', callback)
-    return () => ipcRenderer.off('window-show', callback)
-  },
-  onUpdateDownloaded: (callback: () => void) => {
-    ipcRenderer.on('update-downloaded', callback)
-    return () => ipcRenderer.off('update-downloaded', callback)
-  },
+  onWindowShow: createListener('window-show'),
+  onUpdateDownloaded: createListener('update-downloaded'),
   addMcpStdioTransportEventListener,
   onNavigate: (callback: (path: string) => void) => {
     navigateCallback = callback

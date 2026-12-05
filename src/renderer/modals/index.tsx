@@ -12,7 +12,6 @@ import JsonViewer from './JsonViewer'
 import MessageEdit from './MessageEdit'
 import ModelEdit from './ModelEdit'
 import ProTrialClaim from './ProTrialClaim'
-import ReportContent from './ReportContent'
 import SessionFolderCreate from './SessionFolderCreate'
 import SessionFolderMove from './SessionFolderMove'
 import SessionFolderName from './SessionFolderName'
@@ -38,7 +37,6 @@ NiceModal.register('image-points-confirm', ConfirmModal)
 NiceModal.register('export-chat', ExportChat)
 NiceModal.register('message-edit', MessageEdit)
 NiceModal.register('json-viewer', JsonViewer)
-NiceModal.register('report-content', ReportContent)
 NiceModal.register('model-edit', ModelEdit)
 NiceModal.register('thread-name-edit', ThreadNameEdit)
 NiceModal.register('vibedrop-publish', VibedropPublish)

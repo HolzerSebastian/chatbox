@@ -4,15 +4,12 @@ import {
   licenseDeactivationSettings,
 } from '@shared/services/license-activation'
 import omit from 'lodash/omit'
-import { FetchError } from 'ofetch'
-import { useEffect } from 'react'
-import { trackJkClickEvent } from '@/analytics/jk'
-import { JK_EVENTS, JK_PAGE_NAMES } from '@/analytics/jk-events'
+
+import { JK_PAGE_NAMES } from '@/analytics/jk-events'
 import { getLogger } from '@/lib/utils'
 import { mcpController } from '@/packages/mcp/controller'
-import { reportError } from '@/utils/sentry'
+
 import * as remote from '../packages/remote'
-import platform from '../platform'
 import { authInfoStore } from './authInfoStore'
 import { settingsStore, useSettingsStore } from './settingsStore'
 
@@ -41,7 +38,7 @@ export function reconcileLoginLicenseState() {
     },
   }))
   settings.mcp.enabledBuiltinServers.forEach((serverId) => {
-    mcpController.stopServer(serverId).catch(console.error)
+    mcpController.stopServer(serverId).catch(() => undefined)
   })
   remote.invalidateSessionRagConfigCache()
   log.info('Cleared stale login license state because auth tokens are missing')
@@ -67,56 +64,7 @@ export function initLoginLicenseStateReconciliation() {
 export function useAutoValidate(): boolean {
   const licenseKey = useSettingsStore((state) => state.licenseKey)
   const licenseInstances = useSettingsStore((state) => state.licenseInstances)
-  const clearValidatedData = (key: string, instance: string) => {
-    const current = settingsStore.getState()
-    if (current.licenseKey !== key || current.licenseInstances?.[key] !== instance) return
-    settingsStore.setState((state) => ({
-      licenseKey: '',
-      licenseInstances: omit(state.licenseInstances, state.licenseKey || ''),
-      licenseDetail: undefined,
-      licensePlanName: undefined,
-      licenseActivationMethod: undefined,
-      hasExpiredLicense: true,
-    }))
-  }
-  useEffect(() => {
-    void (async () => {
-      if (!licenseKey || !licenseInstances) {
-        // 这里不清除数据，因为可能是本地数据尚未加载
-        return
-      }
-      const instanceId = licenseInstances[licenseKey] || ''
-      try {
-        // 在 lemonsqueezy 检查 license 是否有效，主要检查是否过期、被禁用的情况。若无效则清除相关数据
-        const result = await remote.validateLicense({
-          licenseKey: licenseKey,
-          instanceId: instanceId,
-        })
-        if (result.valid === false) {
-          clearValidatedData(licenseKey, instanceId)
-          log.info(`clear license validated data due to invalid result: ${JSON.stringify(result)}`)
-          return
-        }
-      } catch (err) {
-        // 如果错误码为 401 或 403，则清除数据
-        if (err instanceof FetchError && err.status && [401, 403, 404].includes(err.status)) {
-          clearValidatedData(licenseKey, instanceId)
-          log.info(`clear license validated data due to respones status: ${err.status}`)
-        } else if (!(err instanceof FetchError)) {
-          // Expected API/network failures keep the current validation state and stay out of Sentry.
-          reportError(err, {
-            domain: 'subscription',
-            operation: 'validate_license',
-          })
-        }
-      }
-    })()
-  }, [licenseKey, licenseInstances?.[licenseKey || '']])
-  // licenseKey 且对应的 instanceId 都存在时，表示验证通过
-  if (!licenseKey || !licenseInstances) {
-    return false
-  }
-  return !!licenseInstances[licenseKey]
+  return Boolean(licenseKey && licenseInstances?.[licenseKey])
 }
 
 /**
@@ -142,7 +90,7 @@ export async function deactivate(clearLoginState = true) {
   }))
   // 停止所有内置MCP服务器
   settings.mcp.enabledBuiltinServers.forEach((serverId) => {
-    mcpController.stopServer(serverId).catch(console.error)
+    mcpController.stopServer(serverId).catch(() => undefined)
   })
   // 更新服务器状态（取消激活 license）
   const licenseKey = settings.licenseKey || ''
@@ -169,8 +117,7 @@ export async function activate(
   const pageName = options?.pageName ?? JK_PAGE_NAMES.SETTING_PAGE
   const shouldTrackKeyVerifyEvent = method !== 'login'
   const result = await prepareLicenseActivation(licenseKey, {
-    activate: async (key) =>
-      remote.activateLicense({ licenseKey: key, instanceName: await platform.getInstanceName() }),
+    activate: async (key) => remote.activateLicense({ licenseKey: key, instanceName: 'KID-Chat' }),
     getDetail: async (key) => {
       const response = await remote.getLicenseDetailRealtime({ licenseKey: key })
       return { detail: response.data ?? null, error: response.error }
@@ -178,12 +125,6 @@ export async function activate(
   })
   if (!result.valid) {
     if (shouldTrackKeyVerifyEvent) {
-      trackJkClickEvent(JK_EVENTS.KEY_VERIFY_FAILED, {
-        pageName,
-        content: result.error,
-        contentType: 'Chatbox AI',
-        props: { content_add_info: { content: 'Chatbox AI' } },
-      })
     }
     return result
   }
@@ -195,7 +136,7 @@ export async function activate(
   }))
   if (switching) {
     previous.mcp.enabledBuiltinServers.forEach((serverId) => {
-      mcpController.stopServer(serverId).catch(console.error)
+      mcpController.stopServer(serverId).catch(() => undefined)
     })
     const oldKey = previous.licenseKey!
     const oldInstance = previous.licenseInstances?.[oldKey]
@@ -208,12 +149,6 @@ export async function activate(
   if (method === 'manual') authInfoStore.getState().clearTokens()
   remote.invalidateSessionRagConfigCache()
   if (shouldTrackKeyVerifyEvent) {
-    trackJkClickEvent(JK_EVENTS.KEY_VERIFY_SUCCESS, {
-      pageName,
-      content: licenseKey,
-      contentType: 'Chatbox AI',
-      props: { content_add_info: { content: 'Chatbox AI' } },
-    })
   }
   log.info(`✅ Activated license key: ${licenseKey.slice(0, 8)}**** and cleared default RAG fallback models`)
   return result

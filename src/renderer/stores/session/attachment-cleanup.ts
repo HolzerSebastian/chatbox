@@ -9,7 +9,5 @@ export async function cleanupSessionAttachments(sessionId: string, removedMessag
     const controller = platform.getSessionAttachmentRagController()
     for (const reference of ownership.attachmentReferences) await controller.rebindAttachment(reference)
     if (removedMessageId) await controller.deleteMessageAttachments(removedMessageId)
-  } catch (error) {
-    console.warn('Failed to reconcile session attachment ownership:', error)
-  }
+  } catch (error) {}
 }

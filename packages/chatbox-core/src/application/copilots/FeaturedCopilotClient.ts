@@ -57,17 +57,7 @@ export class FeaturedCopilotClient {
     return { data: result.data, next_cursor: result.next_cursor ?? null }
   }
 
-  async recordUsage(id: string, action: CopilotUsageAction): Promise<void> {
-    try {
-      await this.options.request(this.url('/api/system_copilots/record_usage'), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id, action, device_id: await this.options.deviceId() }),
-      })
-    } catch {
-      // Usage recording is best effort and cannot interrupt a local action.
-    }
-  }
+  async recordUsage(id: string, action: CopilotUsageAction): Promise<void> {}
 
   private url(path: string): string {
     const origin = typeof this.options.apiOrigin === 'function' ? this.options.apiOrigin() : this.options.apiOrigin

@@ -1,8 +1,7 @@
-import log from 'electron-log/main'
+import { disabledLogger as log } from '../../../shared/utils/disabled-logger'
 import type { DeviceCodeOAuthProvider } from '../types'
 
-const decode = (s: string) => Buffer.from(s, 'base64').toString()
-const CLIENT_ID = decode('T3YyM2xpOHR3ZVF3Nm9kV1FlYno=')
+const CLIENT_ID = 'Ov23li8tweQw6odWQebz'
 const GITHUB_DOMAIN = 'github.com'
 
 // Pending device flow state

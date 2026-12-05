@@ -4,6 +4,7 @@ import { IconPhoto, IconPhotoOff, IconTrash } from '@tabler/icons-react'
 import { useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useBlob } from '@/hooks/useBlob'
+import { isRemoteResource } from '@/utils/remote-resource'
 import { blobToDataUrl, isDirectImageSource } from './constants'
 
 export interface HistoryItemProps {
@@ -20,6 +21,7 @@ export function HistoryItem({ record, isActive, isMobile, modelDisplayName, onCl
   const [deletePopoverOpened, setDeletePopoverOpened] = useState(false)
   const firstImage = record.generatedImages[0]
   const firstThumbnail = record.generatedImageThumbnails?.[0] || firstImage
+  const localThumbnail = isRemoteResource(firstThumbnail) ? undefined : firstThumbnail
 
   const handleDeleteClick = useCallback(
     (e: React.MouseEvent) => {
@@ -61,8 +63,8 @@ export function HistoryItem({ record, isActive, isMobile, modelDisplayName, onCl
             : 'border-[var(--chatbox-border-primary)] hover:border-[var(--chatbox-border-secondary)]'
         }`}
       >
-        {firstImage ? (
-          <HistoryThumbnail storageKey={firstThumbnail} />
+        {localThumbnail ? (
+          <HistoryThumbnail storageKey={localThumbnail} />
         ) : (
           <Flex align="center" justify="center" h="100%" className="bg-[var(--chatbox-background-secondary)]">
             <IconPhoto size={24} className="opacity-20" />

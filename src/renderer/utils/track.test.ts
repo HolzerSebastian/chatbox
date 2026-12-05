@@ -24,13 +24,10 @@ describe('trackEvent', () => {
     })
   })
 
-  it('does not include a session ID in the event URL', () => {
+  it('does not emit events even when a saved reporting setting is enabled', () => {
     trackEvent('generate', { provider: 'openai' })
 
-    expect(plausible).toHaveBeenCalledWith('generate', {
-      props: { provider: 'openai' },
-      u: 'https://app.chatboxai.app/#/session/:sessionId',
-    })
+    expect(plausible).not.toHaveBeenCalled()
   })
 
   it('does not track when reporting is disabled', () => {

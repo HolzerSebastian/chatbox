@@ -117,7 +117,6 @@ export default class ChatboxAI extends AbstractAISDKModel implements ModelInterf
     const instanceId = (this.options.licenseInstances ? this.options.licenseInstances[license] : '') || ''
     return {
       'Instance-Id': instanceId,
-      'chatbox-session-id': options.sessionId || '',
       'chatbox-agent-mode': String(options.agentMode === true),
     }
   }
@@ -426,7 +425,6 @@ export default class ChatboxAI extends AbstractAISDKModel implements ModelInterf
         response_format: 'b64_json',
         style: this.options.dalleStyle,
         aspect_ratio: aspectRatio,
-        uuid: this.config.uuid,
         language: this.options.language,
       }),
       // RN and DOM use different ambient AbortSignal declarations.

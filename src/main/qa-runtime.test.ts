@@ -146,7 +146,7 @@ describe('getMainRuntimePolicy', () => {
       registerGlobalShortcuts: true,
       registerProtocolClient: true,
       requestSingleInstanceLock: true,
-      startAppUpdater: true,
+      startAppUpdater: false,
     })
   })
 

@@ -1,41 +1,24 @@
-import {
-  Anchor,
-  Box,
-  Button,
-  Container,
-  Divider,
-  Flex,
-  Image,
-  Popover,
-  Progress,
-  Stack,
-  Text,
-  Title,
-} from '@mantine/core'
-import { useDisclosure } from '@mantine/hooks'
-import { IconChevronRight, IconFileText, IconHome, IconMessage2, IconPencil, IconRefresh } from '@tabler/icons-react'
+import NiceModal from '@ebay/nice-modal-react'
+import { Anchor, Box, Container, Divider, Flex, Image, Stack, Text, Title, UnstyledButton } from '@mantine/core'
+import { IconChevronRight, IconFileText, IconHome, IconMessage2, IconPencil } from '@tabler/icons-react'
 import { createFileRoute } from '@tanstack/react-router'
-import { Fragment, type ReactElement } from 'react'
+import { Children, Fragment, type ReactElement } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ScalableIcon } from '@/components/common/ScalableIcon'
 import BrandGithub from '@/components/icons/BrandGithub'
-import BrandRedNote from '@/components/icons/BrandRedNote'
-import BrandWechat from '@/components/icons/BrandWechat'
 import Page from '@/components/layout/Page'
 import { useIsSmallScreen } from '@/hooks/useScreenChange'
 import useVersion from '@/hooks/useVersion'
 import { buildChatboxUrl } from '@/packages/remote'
 import platform from '@/platform'
 import iconPNG from '@/static/icon.png'
-import IMG_WECHAT_QRCODE from '@/static/wechat_qrcode.png'
 import { useLanguage } from '@/stores/settingsStore'
-import { installUpdate, useUpdateStore } from '@/stores/updateStore'
 
 export const Route = createFileRoute('/about')({
   component: RouteComponent,
 })
 
-function RouteComponent() {
+export function RouteComponent() {
   const { t } = useTranslation()
   const version = useVersion()
   const language = useLanguage()
@@ -57,71 +40,134 @@ function RouteComponent() {
               </Flex>
               <Text>{t('about-slogan')}</Text>
               <Text c="chatbox-tertiary">{t('about-introduction')}</Text>
-
-              <Flex gap="sm">
-                <Anchor
-                  size="sm"
-                  href="https://chatboxai.app/privacy"
-                  target="_blank"
-                  underline="hover"
-                  c="chatbox-tertiary"
-                >
-                  {t('Privacy Policy')}
-                </Anchor>
-                <Anchor
-                  size="sm"
-                  href="https://chatboxai.app/terms"
-                  target="_blank"
-                  underline="hover"
-                  c="chatbox-tertiary"
-                >
-                  {t('User Terms')}
-                </Anchor>
-              </Flex>
             </Stack>
           </Flex>
+
+          <Stack gap="sm" p="md" className="rounded-lg bg-chatbox-background-secondary">
+            <Title order={5}>Open-source license &amp; disclaimer</Title>
+            <Text size="sm">
+              KID-Chat Desktop is based on{' '}
+              <Anchor href="https://github.com/chatboxai/chatbox" target="_blank" rel="noopener noreferrer">
+                Chatbox
+              </Anchor>
+              , which is licensed under the GNU General Public License, version 3 (GPL-3.0). Chatbox remains the
+              intellectual property of its respective copyright holders.
+            </Text>
+            <Text size="sm">
+              This fork has modified Chatbox to create KID-Chat Desktop (modification date: 01.12.2026). This fork
+              distributes KID-Chat Desktop under GPL-3.0 and will publicize its complete corresponding source code,
+              including This fork’s modifications, on the GitHub repository. You may redistribute and modify this
+              software under GPL-3.0. This software is provided without warranty, to the extent permitted by applicable
+              law.
+            </Text>
+            <Text size="sm">
+              This fork’s source code and changes can be found in the{' '}
+              <Anchor
+                href="https://github.com/HolzerSebastian/chatbox"
+                target="_blank"
+                rel="noopener noreferrer"
+                style={{ textDecorationLine: 'underline' }}
+              >
+                This fork on GitHub
+              </Anchor>
+              .
+            </Text>
+            <Stack gap="xxs">
+              <Title order={6}>Upstream attribution &amp; copyright notices</Title>
+              <Text size="sm" c="chatbox-tertiary">
+                Chatbox upstream package author: Mediocre Company. Copyright in the original Chatbox code remains with
+                its respective upstream authors and copyright holders.
+              </Text>
+              <Text size="sm" c="chatbox-tertiary">
+                Word-count code: Copyright (c) 2015 - 2016 by Hsiaoming Yang.
+              </Text>
+              <Text size="sm" c="chatbox-tertiary">
+                LobeHub icon artwork: Copyright (c) 2023 LobeHub (MIT License).
+              </Text>
+              <Text size="sm" c="chatbox-tertiary">
+                GNU GPL license text: Copyright (C) 2007 Free Software Foundation, Inc.{' '}
+                <Anchor href="https://fsf.org/" target="_blank" rel="noopener noreferrer" size="sm" underline="hover">
+                  https://fsf.org/
+                </Anchor>
+              </Text>
+            </Stack>
+            <Text size="sm" c="chatbox-tertiary">
+              Upstream license reference (01.12.2026, 15:13):{' '}
+              <Anchor
+                href="https://github.com/chatboxai/chatbox/blob/main/LICENSE"
+                target="_blank"
+                rel="noopener noreferrer"
+                size="sm"
+                underline="hover"
+              >
+                GNU General Public License v3.0
+              </Anchor>
+            </Text>
+            <Flex gap="sm">
+              <Anchor
+                size="sm"
+                href="https://chatboxai.app/privacy"
+                target="_blank"
+                rel="noopener noreferrer"
+                underline="hover"
+                c="chatbox-tertiary"
+              >
+                {t('Upstream Project Privacy Policy')}
+              </Anchor>
+              <Anchor
+                size="sm"
+                href="https://chatboxai.app/terms"
+                target="_blank"
+                rel="noopener noreferrer"
+                underline="hover"
+                c="chatbox-tertiary"
+              >
+                {t('Upstream Project User Terms')}
+              </Anchor>
+            </Flex>
+            <Anchor
+              href="https://github.com/chatboxai/chatbox"
+              target="_blank"
+              rel="noopener noreferrer"
+              size="sm"
+              underline="hover"
+            >
+              Upstream Chatbox project on GitHub
+            </Anchor>
+          </Stack>
 
           <List>
             <ListItem
               icon={<BrandGithub className="w-full h-full" />}
               title={t('Github')}
-              link="https://github.com/chatboxai/chatbox"
-              value="chatbox"
+              link="https://github.com/HolzerSebastian/chatbox"
+              value="HolzerSebastian/chatbox"
             />
-            {/* <ListItem
-              icon={<BrandX className="w-full h-full" />}
-              title={t('X(Twitter)')}
-              link="https://x.com/ChatboxAI_HQ"
-              value="@ChatboxAI_HQ"
-            /> */}
-            <ListItem
-              icon={<BrandRedNote className="w-full h-full" />}
-              title={t('RedNote')}
-              link="https://www.xiaohongshu.com/user/profile/67b581b6000000000e01d11f"
-              value="@63844903136"
-            />
-            <ListItem icon={<BrandWechat className="w-full h-full" />} title={t('WeChat')} right={<WechatQRCode />} />
           </List>
 
           <List>
             <ListItem
               icon={<IconHome className="w-full h-full" />}
               title={t('Official Site')}
+              confirmUpstream
               link={buildChatboxUrl(`/redirect_app/homepage/${language}`)}
             />
             <ListItem
               icon={<IconPencil className="w-full h-full" />}
               title={t('Feedback')}
+              confirmUpstream
               link={buildChatboxUrl(`/redirect_app/feedback/${language}`)}
             />
             <ListItem
               icon={<IconFileText className="w-full h-full" />}
               title={t('Changelog')}
+              confirmUpstream
               link={`https://chatboxai.app/${language.split('-')[0] || 'en'}/help-center/changelog`}
             />
             <ListItem
               icon={<IconMessage2 className="w-full h-full" />}
               title={t('FAQs')}
+              confirmUpstream
               link={`https://chatboxai.app/${language.split('-')[0] || 'en'}/help-center/chatbox-ai-service-faqs`}
             />
           </List>
@@ -137,175 +183,17 @@ function RouteComponent() {
  * Mobile: "New version available" hint linking to app store.
  */
 export function UpdateSection({ language, needCheckUpdate }: { language: string; needCheckUpdate: boolean }) {
-  const isDesktop = platform.type === 'desktop'
-
-  if (isDesktop) {
-    return <DesktopUpdateSection />
-  }
-
-  // Mobile and Web both use external link
-  return <MobileUpdateHint language={language} needCheckUpdate={needCheckUpdate} />
+  return null
 }
 
-function MobileUpdateHint({ language, needCheckUpdate }: { language: string; needCheckUpdate: boolean }) {
-  const { t } = useTranslation()
-
-  if (needCheckUpdate) {
-    return (
-      <Button
-        size="xs"
-        variant="light"
-        color="chatbox-brand"
-        radius="lg"
-        className="flex-shrink-0"
-        onClick={() => platform.openLink(buildChatboxUrl(`/redirect_app/check_update/${language}`))}
-      >
-        {t('New version available')}
-      </Button>
-    )
-  }
-
-  return (
-    <Button
-      size="xs"
-      variant="default"
-      radius="lg"
-      className="flex-shrink-0"
-      onClick={() => platform.openLink(buildChatboxUrl(`/redirect_app/check_update/${language}`))}
-    >
-      {t('Check Update')}
-    </Button>
-  )
-}
-
-function DesktopUpdateSection() {
-  const { t } = useTranslation()
-  const status = useUpdateStore((s) => s.status)
-  const progress = useUpdateStore((s) => s.progress)
-  const updateVersion = useUpdateStore((s) => s.version)
-
-  const handleCheck = async () => {
-    useUpdateStore.setState({ status: 'checking', error: null })
-    try {
-      const result = await platform.checkForUpdate?.()
-      // If check was skipped (another check already in progress), reset UI
-      if (result && !result.started) {
-        const { status: currentStatus } = useUpdateStore.getState()
-        if (currentStatus === 'checking') {
-          useUpdateStore.setState({ status: 'idle' })
-        }
-      }
-    } catch {
-      useUpdateStore.setState({ status: 'idle' })
-    }
-    // Safety timeout: if still stuck at 'checking' after 30s, reset
-    setTimeout(() => {
-      if (useUpdateStore.getState().status === 'checking') {
-        useUpdateStore.setState({ status: 'idle' })
-      }
-    }, 30_000)
-  }
-
-  const handleInstall = installUpdate
-
-  switch (status) {
-    case 'checking':
-      return (
-        <Button size="xs" variant="default" radius="lg" className="flex-shrink-0" loading>
-          {t('Checking...')}
-        </Button>
-      )
-
-    case 'available':
-    case 'downloading':
-      return (
-        <Stack gap={4} flex={1} maw={200}>
-          <Text size="xs" c="chatbox-brand" ta="right">
-            {status === 'downloading'
-              ? `${t('Downloading...')} ${progress}%`
-              : `${t('New version available')}${updateVersion ? ` v${updateVersion}` : ''}`}
-          </Text>
-          {status === 'downloading' && <Progress value={progress} size="xs" color="chatbox-brand" animated />}
-        </Stack>
-      )
-
-    case 'downloaded':
-      return (
-        <Button
-          size="xs"
-          variant="filled"
-          color="chatbox-brand"
-          radius="lg"
-          className="flex-shrink-0"
-          leftSection={<ScalableIcon icon={IconRefresh} size={14} />}
-          onClick={handleInstall}
-        >
-          {t('Restart & Update')}
-          {updateVersion ? ` (v${updateVersion})` : ''}
-        </Button>
-      )
-
-    case 'error':
-      return (
-        <Stack gap={2} align="flex-end" className="flex-shrink-0">
-          <Flex gap="xs" align="center">
-            <Text size="xs" c="chatbox-error">
-              {t('Update failed')}
-            </Text>
-            <Button size="xs" variant="default" radius="lg" onClick={handleCheck}>
-              {t('Retry')}
-            </Button>
-          </Flex>
-          <Anchor
-            size="xs"
-            c="chatbox-tertiary"
-            onClick={() => platform.openLink(buildChatboxUrl('/redirect_app/homepage/'))}
-          >
-            {t('Download from official site')}
-          </Anchor>
-        </Stack>
-      )
-
-    case 'up-to-date':
-      return (
-        <Text size="xs" c="chatbox-tertiary" className="flex-shrink-0">
-          {t('Already up to date')}
-        </Text>
-      )
-
-    default:
-      return (
-        <Button size="xs" variant="default" radius="lg" className="flex-shrink-0" onClick={handleCheck}>
-          {t('Check Update')}
-        </Button>
-      )
-  }
-}
-
-function WechatQRCode() {
-  const { t } = useTranslation()
-  const [opened, { close, open }] = useDisclosure(false)
-  return (
-    <Popover position="top" withArrow shadow="md" opened={opened}>
-      <Popover.Target>
-        <Text onMouseEnter={open} onMouseLeave={close} c="chatbox-brand" className="cursor-pointer">
-          {t('QR Code')}
-        </Text>
-      </Popover.Target>
-      <Popover.Dropdown style={{ pointerEvents: 'none' }}>
-        <Image src={IMG_WECHAT_QRCODE} alt="wechat qrcode" w={160} h={160} />
-      </Popover.Dropdown>
-    </Popover>
-  )
-}
-
-function List(props: { children: ReactElement[] }) {
+function List(props: { children: ReactElement | ReactElement[] }) {
+  const items = Children.toArray(props.children)
   return (
     <Stack gap={0} className="rounded-lg bg-chatbox-background-secondary">
-      {props.children.map((child, index) => (
+      {items.map((child, index) => (
         <Fragment key={`child-${index}`}>
           {child}
-          {index !== props.children.length - 1 && <Divider />}
+          {index !== items.length - 1 && <Divider />}
         </Fragment>
       ))}
     </Stack>
@@ -318,21 +206,38 @@ function ListItem({
   link,
   value,
   right,
+  confirmUpstream = false,
 }: {
   icon: ReactElement
   title: string
   link?: string
   value?: string
   right?: ReactElement
+  confirmUpstream?: boolean
 }) {
+  const { t } = useTranslation()
+  const openLink = () => {
+    if (!link) return
+    if (confirmUpstream) {
+      void NiceModal.show('confirm', {
+        title: t('Visit upstream website'),
+        message: t("You are about to visit the upstream project 'Chatbox' website. Do you want to continue?"),
+        confirmText: t('Continue'),
+        cancelText: t('Cancel'),
+        onConfirm: () => void platform.openLink(link),
+      })
+      return
+    }
+    void platform.openLink(link)
+  }
   return (
-    <Flex
+    <UnstyledButton
+      w="100%"
+      display="flex"
       px="md"
       py="sm"
-      gap="xs"
-      align="center"
-      className={link ? 'cursor-pointer' : ''}
-      onClick={() => link && platform.openLink(link)}
+      style={{ alignItems: 'center', gap: 'var(--mantine-spacing-xs)' }}
+      onClick={openLink}
       c="chatbox-tertiary"
     >
       <Box w={20} h={20} className="flex-shrink-0 " c="chatbox-primary">
@@ -354,6 +259,6 @@ function ListItem({
           {link && <ScalableIcon icon={IconChevronRight} size={20} className="!text-inherit" />}
         </>
       )}
-    </Flex>
+    </UnstyledButton>
   )
 }

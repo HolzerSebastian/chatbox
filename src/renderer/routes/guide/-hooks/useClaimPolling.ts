@@ -58,9 +58,7 @@ export function useClaimPolling({ enabled, onClaimed, onTimeout }: UseClaimPolli
           stopped = true
           onClaimedRef.current(licenses.find((license) => license.key === selection.selected?.key)!, profile.email)
         }
-      } catch (err) {
-        console.warn('[claim-polling] poll failed:', err)
-      }
+      } catch (err) {}
     }
 
     const intervalId = window.setInterval(() => void poll(), POLL_INTERVAL_MS)

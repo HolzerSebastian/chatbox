@@ -32,12 +32,8 @@ function toAbortError(reason: unknown): unknown {
 
 function removeListener(remove: ListenerRemover) {
   try {
-    void Promise.resolve(remove()).catch((error: unknown) => {
-      console.warn('Failed to remove native stream listener', error)
-    })
-  } catch (error) {
-    console.warn('Failed to remove native stream listener', error)
-  }
+    void Promise.resolve(remove()).catch((error: unknown) => {})
+  } catch (error) {}
 }
 
 export function createNativeReadableStream(
@@ -112,7 +108,7 @@ function createNativeStream(
     return nativeCancelPromise
   }
   const cancelInBackground = () => {
-    void cancelNativeRequest().catch((error: unknown) => console.warn('Failed to cancel native stream', error))
+    void cancelNativeRequest().catch((error: unknown) => void 0)
   }
 
   const body = new ReadableStream<Uint8Array>(

@@ -11,7 +11,7 @@ import { useOverlayManager } from '@/components/layout/Overlay'
 import { skillsController } from '@/packages/skills/controller'
 import { toastError } from '@/packages/toast'
 import { translateTexts } from '@/packages/translation'
-import { settingsStore, useLanguage, useSettingsStore } from '@/stores/settingsStore'
+import { settingsStore, useLanguage } from '@/stores/settingsStore'
 import { SKILLS_POPULAR, type SkillRegistryEntry } from './registries'
 
 // Dedicated spotlight store so Skills and MCP spotlights don't interfere
@@ -153,10 +153,11 @@ export function getConflictingInstalledSkill(
 const SkillsSpotlight: FC<{
   installedSkills: SkillInfo[]
   onInstallComplete: () => void
+  translate?: boolean
 }> = (props) => {
   const { t } = useTranslation()
   const language = useLanguage()
-  const translationEnabled = useSettingsStore((state) => state.skills?.translationEnabled ?? true)
+  const translationEnabled = props.translate === true
   const [searchQuery, setSearchQuery] = useState('')
   const [debouncedSearchQuery, setDebouncedSearchQuery] = useState('')
   const [installing, setInstalling] = useState<string | null>(null)
@@ -216,7 +217,9 @@ const SkillsSpotlight: FC<{
     },
     getNextPageParam: (lastPage) => lastPage.nextCursor,
     initialPageParam: 0,
-    enabled: debouncedSearchQuery.length > 0,
+    enabled: opened && debouncedSearchQuery.length > 0,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
     staleTime: 5 * 60 * 1000,
     gcTime: 15 * 60 * 1000,
     maxPages: 5,
@@ -245,7 +248,7 @@ const SkillsSpotlight: FC<{
   }, [debouncedSearchQuery, searchData])
 
   useEffect(() => {
-    if (!translationEnabled || language === 'en') {
+    if (!opened || !translationEnabled || language === 'en') {
       setTranslatedPopular(new Map())
       return
     }
@@ -266,11 +269,13 @@ const SkillsSpotlight: FC<{
       setTranslatedPopular(map)
     }
 
-    void doTranslate()
+    void doTranslate().catch(() => {
+      if (!cancelled) toastError('Online skill translation failed. Please try again.')
+    })
     return () => {
       cancelled = true
     }
-  }, [translationEnabled, language])
+  }, [opened, translationEnabled, language])
 
   useEffect(() => {
     if (!translationEnabled || language === 'en' || searchResults.length === 0) {
@@ -311,11 +316,13 @@ const SkillsSpotlight: FC<{
       }
     }
 
-    void doTranslate()
+    void doTranslate().catch(() => {
+      if (!cancelled) toastError('Online skill translation failed. Please try again.')
+    })
     return () => {
       cancelled = true
     }
-  }, [translationEnabled, language, searchResults])
+  }, [opened, translationEnabled, language, searchResults])
 
   const handleSearch = useCallback((query: string) => {
     setSearchQuery(query)

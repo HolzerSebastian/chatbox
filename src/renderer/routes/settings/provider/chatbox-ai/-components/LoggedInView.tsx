@@ -10,11 +10,10 @@ import { IconArrowRight, IconCheck, IconExclamationCircle, IconExternalLink, Ico
 import { useQuery } from '@tanstack/react-query'
 import { forwardRef, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { trackJkClickEvent } from '@/analytics/jk'
-import { JK_EVENTS, JK_PAGE_NAMES } from '@/analytics/jk-events'
+
 import { ScalableIcon } from '@/components/common/ScalableIcon'
 import { useRefreshChatboxAIModelsOnLicenseChange } from '@/hooks/useChatboxAIModels'
-import { trackingEvent } from '@/packages/event'
+
 import { openLinkWithAuth } from '@/packages/openLinkWithAuth'
 import {
   buildChatboxUrl,
@@ -81,31 +80,44 @@ export const LoggedInView = forwardRef<HTMLDivElement, LoggedInViewProps>(
     const [displayLicenseKey, setDisplayLicenseKey] = useState<string | null>(null) // 用于显示在Select中的key，即使激活失败也保留
     const [activationError, setActivationError] = useState<string | null>(null)
     const [switchingLicense, setSwitchingLicense] = useState(false)
+    const [accountRequested, setAccountRequested] = useState(false)
     const [pendingExternalAction, setPendingExternalAction] = useState<
       'manage-license' | 'get-more' | 'claim-free-plan' | 'view-more-plans' | 'view-bonus-details' | null
     >(null)
     const pendingExternalActionRef = useRef(false)
 
     // 使用TanStack Query获取数据，不持久化
-    const { data: userProfile, error: profileError } = useQuery({
+    const {
+      data: userProfile,
+      error: profileError,
+      refetch: refreshProfile,
+    } = useQuery({
       queryKey: ['userProfile'],
       queryFn: initialAccountData ? () => Promise.resolve(initialAccountData.userProfile) : getUserProfile,
       staleTime: 0, // 数据立即过期，总是刷新
       gcTime: 24 * 60 * 60 * 1000, // 缓存保留24小时
-      refetchOnWindowFocus: true,
+      refetchOnWindowFocus: false,
+      refetchOnReconnect: false,
+      refetchOnMount: false,
       placeholderData: (previousData) => previousData, // 使用之前的数据作为占位符
-      enabled: !initialAccountData,
+      enabled: (accountRequested || afterLogin) && !initialAccountData,
       initialData: initialAccountData?.userProfile,
     })
 
-    const { data: licenses = [], error: licensesError } = useQuery({
+    const {
+      data: licenses = [],
+      error: licensesError,
+      refetch: refreshLicenses,
+    } = useQuery({
       queryKey: ['userLicenses'],
       queryFn: initialAccountData ? () => Promise.resolve(initialAccountData.licenses) : listLicensesByUser,
       staleTime: 0, // 数据立即过期，总是刷新
       gcTime: 24 * 60 * 60 * 1000, // 缓存保留24小时
-      refetchOnWindowFocus: true,
+      refetchOnWindowFocus: false,
+      refetchOnReconnect: false,
+      refetchOnMount: false,
       placeholderData: (previousData) => previousData, // 使用之前的数据作为占位符
-      enabled: !initialAccountData,
+      enabled: (accountRequested || afterLogin) && !initialAccountData,
       initialData: initialAccountData?.licenses,
     })
 
@@ -124,10 +136,12 @@ export const LoggedInView = forwardRef<HTMLDivElement, LoggedInViewProps>(
         }
         return getLicenseDetailForInspection({ licenseKey: selectedLicenseKey })
       },
-      enabled: !!selectedLicenseKey && !activationError && !initialAccountData,
+      enabled: (accountRequested || afterLogin) && !!selectedLicenseKey && !activationError && !initialAccountData,
       staleTime: 0, // 数据立即过期，总是刷新
       gcTime: 24 * 60 * 60 * 1000, // 缓存保留24小时
-      refetchOnWindowFocus: true,
+      refetchOnWindowFocus: false,
+      refetchOnReconnect: false,
+      refetchOnMount: false,
       initialData: initialAccountData?.licenseDetailResponse,
     })
 
@@ -180,6 +194,13 @@ export const LoggedInView = forwardRef<HTMLDivElement, LoggedInViewProps>(
 
     useEffect(() => {
       if (!userProfile || licenses.length === 0 || activatingLicenseRef.current) return
+      if (!afterLogin) {
+        if (licenseKey) {
+          setSelectedLicenseKey((current) => current ?? licenseKey)
+          setDisplayLicenseKey((current) => current ?? licenseKey)
+        }
+        return
+      }
       const selection = selectAccountLicense(
         licenses.map(accountLicenseFromApi),
         settingsStore.getState(),
@@ -242,7 +263,7 @@ export const LoggedInView = forwardRef<HTMLDivElement, LoggedInViewProps>(
             void activate(key)
           },
           onCancel: () => {
-            void activate(usableLicenses[0].key)
+            activatingLicenseRef.current = false
           },
         })
       }
@@ -284,7 +305,6 @@ export const LoggedInView = forwardRef<HTMLDivElement, LoggedInViewProps>(
             setSelectedLicenseKey(newKey)
           }
         } catch (error: unknown) {
-          console.error('Failed to switch license:', error)
           const errorMsg = error instanceof Error ? error.message : 'Failed to switch license. Please try again.'
           setActivationError(errorMsg)
           setSelectedLicenseKey(null)
@@ -302,7 +322,13 @@ export const LoggedInView = forwardRef<HTMLDivElement, LoggedInViewProps>(
           <Alert variant="light" color="red">
             <Stack gap="sm">
               <Text>{t('Failed to load account data. Please try again.')}</Text>
-              <Button size="xs" onClick={() => window.location.reload()}>
+              <Button
+                size="xs"
+                onClick={() => {
+                  void refreshProfile()
+                  void refreshLicenses()
+                }}
+              >
                 {t('Retry')}
               </Button>
             </Stack>
@@ -313,6 +339,11 @@ export const LoggedInView = forwardRef<HTMLDivElement, LoggedInViewProps>(
 
     return (
       <Stack gap="xl" ref={ref}>
+        {!initialAccountData && !accountRequested && !afterLogin && (
+          <Button variant="subtle" onClick={() => setAccountRequested(true)}>
+            Load account details online
+          </Button>
+        )}
         <Stack gap="md">
           <Flex gap="xs" align="center" justify="space-between">
             <Flex gap="xs" align="center">
@@ -357,7 +388,9 @@ export const LoggedInView = forwardRef<HTMLDivElement, LoggedInViewProps>(
                     </Text>
                   ) : (
                     <Text fw={600} c="dimmed">
-                      {t('Loading...')}
+                      {accountRequested || afterLogin
+                        ? t('Loading...')
+                        : 'Account details are stored locally until requested.'}
                     </Text>
                   )}
                 </Stack>
@@ -577,17 +610,12 @@ export const LoggedInView = forwardRef<HTMLDivElement, LoggedInViewProps>(
                 variant="filled"
                 flex={1}
                 onClick={() => {
-                  trackJkClickEvent(JK_EVENTS.FREE_LICENSE_CLAIM_CLICK, {
-                    pageName: JK_PAGE_NAMES.SETTING_PAGE,
-                    content: 'settings_chatboxai',
-                  })
                   void handleOpenAuthLink(
                     'claim-free-plan',
                     buildChatboxUrl(
                       `/redirect_app/claim_free_plan/${language}/?utm_source=app&utm_content=provider_cb_login_claim_free`
                     )
                   )
-                  trackingEvent('click_claim_free_plan_button', { event_category: 'user' })
                 }}
                 loading={pendingExternalAction === 'claim-free-plan'}
                 disabled={pendingExternalAction !== null}
@@ -605,7 +633,6 @@ export const LoggedInView = forwardRef<HTMLDivElement, LoggedInViewProps>(
                     `/redirect_app/view_more_plans/${language}/?utm_source=app&utm_content=provider_cb_login_more_plans`
                   )
                 )
-                trackingEvent('click_view_more_plans_button', { event_category: 'user' })
               }}
               loading={pendingExternalAction === 'view-more-plans'}
               disabled={pendingExternalAction !== null}

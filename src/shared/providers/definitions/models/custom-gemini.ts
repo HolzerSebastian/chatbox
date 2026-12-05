@@ -36,7 +36,6 @@ export default class CustomGemini extends GeminiModel<Options> {
         headers: {},
       })
     } catch (error) {
-      console.error('Failed to fetch Gemini models:', error)
       return []
     }
   }

@@ -276,7 +276,6 @@ async function createAutoClient(
       throw error
     }
 
-    console.error('Streamable HTTP connection failed, trying legacy SSE', formatMCPError(error, transportConfig))
     try {
       const fallbackTransport = new NegotiatingSSEClientTransport(url, transportOptions)
       register(fallbackTransport)
@@ -315,7 +314,6 @@ async function createLegacyClient(
           name,
           transport,
           onUncaughtError(error: unknown) {
-            console.error('mcp:client:onUncaughtError', formatMCPError(error, transportConfig))
             errorMessage += formatMCPError(error, transportConfig)
           },
         }),
@@ -323,9 +321,7 @@ async function createLegacyClient(
         dependencies.reportSchemaWarning
       )
     } catch (err) {
-      transport
-        .close()
-        .catch((error: unknown) => console.error('MCP close failed', formatMCPError(error, transportConfig)))
+      transport.close().catch((error: unknown) => void 0)
       let message = (err as Error).message
       if (errorMessage && !message.includes(errorMessage)) {
         message += `\n${errorMessage}`
@@ -344,9 +340,7 @@ async function createLegacyClient(
         await createMCPClient({
           name,
           transport,
-          onUncaughtError(error: unknown) {
-            console.error('mcp:client:onUncaughtError', formatMCPError(error, transportConfig))
-          },
+          onUncaughtError(error: unknown) {},
         }),
         dependencies.mobile,
         dependencies.reportSchemaWarning
@@ -354,7 +348,7 @@ async function createLegacyClient(
     } catch (err) {
       const status = err && typeof err === 'object' && 'code' in err ? err.code : undefined
       if (dependencies.mobile && status !== 404 && status !== 405) throw err
-      console.error('Streamable HTTP connection failed', formatMCPError(err, transportConfig))
+
       try {
         const fallbackTransport = new LegacySSEClientTransport(new URL(transportConfig.url), {
           requestInit: { headers: transportConfig.headers },
@@ -365,9 +359,7 @@ async function createLegacyClient(
           await createMCPClient({
             name,
             transport: fallbackTransport,
-            onUncaughtError(error: unknown) {
-              console.error('mcp:client:onUncaughtError', formatMCPError(error, transportConfig))
-            },
+            onUncaughtError(error: unknown) {},
           }),
           dependencies.mobile,
           dependencies.reportSchemaWarning
@@ -592,20 +584,15 @@ export function createMCPController(dependencies: MCPPlatformDependencies) {
     _statusSubscribers: new Map<string, Set<(status: MCPServerStatus) => void>>(),
 
     bootstrap(serverConfigs: MCPServerConfig[]) {
-      if (dependencies.mobile) return
-      for (const serverConfig of serverConfigs) {
-        if (serverConfig.enabled) {
-          void this.startServer(serverConfig, { interactive: false })
-        }
-      }
+      for (const config of serverConfigs) if (config.enabled) this.registerServer(config)
     },
 
-    async startServer(serverConfig: MCPServerConfig, options?: MCPServerStartOptions) {
+    registerServer(serverConfig: MCPServerConfig) {
       if (!serverConfig.enabled) {
         return
       }
       const existing = this.servers.get(serverConfig.id)
-      if (existing && isEqual(existing.config, serverConfig)) return existing.instance.start(options)
+      if (existing && isEqual(existing.config, serverConfig)) return existing.instance
       if (existing) {
         existing.instance.clearListeners()
         void existing.instance.stop()
@@ -621,7 +608,11 @@ export function createMCPController(dependencies: MCPPlatformDependencies) {
         })
       }
 
-      await server.start(options)
+      return server
+    },
+
+    async startServer(serverConfig: MCPServerConfig, options?: MCPServerStartOptions) {
+      await this.registerServer(serverConfig)?.start(options)
     },
 
     async stopServer(id: string) {

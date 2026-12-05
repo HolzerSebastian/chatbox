@@ -77,7 +77,6 @@ export default class VercelAIGateway extends AbstractAISDKModel {
           }
         })
     } catch (err) {
-      console.error('Failed to fetch Vercel AI Gateway models:', err)
       return []
     }
   }

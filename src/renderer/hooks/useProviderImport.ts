@@ -44,7 +44,6 @@ export function useProviderImport(providers: ProviderInfo[]) {
       setImportedConfig(config)
       setImportModalOpened(true)
     } catch (err) {
-      console.error('Clipboard import failed:', err)
       setImportError(t('Failed to read from clipboard'))
     } finally {
       setIsImporting(false)

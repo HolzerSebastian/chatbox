@@ -1,7 +1,10 @@
+import './runtime-security-init'
+
 // Polyfill browser canvas globals (DOMMatrix/Path2D/ImageData) that pdfjs-dist
-// references at top level. Must run before any module that loads pdfjs, so keep
-// this as the very first import. See pdfjs-globals.ts for details.
+// references at top level. Must run before any module that loads pdfjs, immediately
+// after the runtime security preflight. See pdfjs-globals.ts for details.
 import './pdfjs-globals'
+import '../shared/utils/disable-console'
 
 // Validate QA profile and task isolation before any Electron module can touch userData.
 import { CHATBOX_QA_PREFLIGHT } from './qa-preflight'
@@ -9,6 +12,9 @@ import { CHATBOX_QA_PREFLIGHT } from './qa-preflight'
 // solve electron breaking changes, see https://www.electronjs.org/docs/latest/breaking-changes#behavior-changed-directory-databases-in-userdata-will-be-deleted
 // since 1.21.0, and this NEEDS to be the first import that initializes Electron's app module.
 import './legacy-database-migration'
+import { trustApplicationRenderer, trustedRendererUrl } from './ipc-security-init'
+import { isAllowedExternalLink, secureApplicationNavigation } from './renderer-security'
+import { isSandboxPreviewNavigationAllowed } from './sandbox/preview-server'
 import { registerFileTransferIpc } from './file-transfer-ipc'
 
 /* eslint global-require: off, no-console: off, promise/always-return: off */
@@ -37,7 +43,7 @@ import {
   Tray,
 } from 'electron'
 import electronDebug from 'electron-debug'
-import log from 'electron-log/main'
+import { disabledLogger as log } from '../shared/utils/disabled-logger'
 import os from 'os'
 import path from 'path'
 // @ts-expect-error - source-map-support doesn't have type definitions
@@ -46,12 +52,10 @@ import type { ShortcutSetting } from 'src/shared/types'
 import { applyDevLaunchHashToUrl, buildDevLaunchHash, parseDevLaunchOptions } from '../shared/dev-launch'
 import type { FileEditRequest } from '../shared/file-edits'
 import { KNOWN_LOCAL_PARSER_ERROR_CODES } from '../shared/file-parse-errors'
-import { startChatboxAPIOriginProbing } from '../shared/request/chatboxai_pool'
 import { VIEW_IMAGE_MAX_READ_BYTES } from '../shared/tools/view-image'
-import { flushSentry, sentry } from './adapters/sentry'
+
 import { registerAgentPersonaHandlers } from './agent-persona/ipc-handlers'
-import * as analystic from './analystic-node'
-import { AppUpdater } from './app-updater'
+
 import * as autoLauncher from './autoLauncher'
 import { formatTooLargeFileRead, readRegularFileBytesBounded } from './bounded-file-read'
 import { registerBuiltInBrowserHandlers } from './built-in-browser'
@@ -61,7 +65,7 @@ import { editTextFile, writeTextFile } from './file-mutations'
 import { parseFile } from './file-parser'
 import { isQuitForInstallRequested } from './installer-command'
 import Locale from './locales'
-import { mainFetch } from './main-fetch'
+
 import * as mcpIpc from './mcp/ipc-stdio-transport'
 import MenuBuilder from './menu'
 import { registerOAuthHandlers } from './oauth'
@@ -85,6 +89,15 @@ import * as windowState from './window_state'
 import { loadWorkspaceInstructions } from './workspace-instructions'
 
 const IS_HARMONY_BUILD = process.env.CHATBOX_BUILD_TARGET === 'harmony_app'
+// Disable Chromium's unsolicited reporting, component updates and hyperlink pings before ready.
+for (const flag of [
+  'disable-background-networking',
+  'disable-component-update',
+  'disable-domain-reliability',
+  'no-pings',
+]) {
+  app.commandLine.appendSwitch(flag)
+}
 const IS_HARMONY_KB_ENABLED = process.env.CHATBOX_HARMONY_KB_ENABLED === 'true'
 const MAIN_RUNTIME_POLICY = getMainRuntimePolicy(process.env, {
   isHarmonyBuild: IS_HARMONY_BUILD,
@@ -145,20 +158,7 @@ function reportMainProcessError(
     operation: string
     priority: 'critical' | 'high' | 'normal'
   }
-) {
-  sentry.withScope((scope) => {
-    scope.setTag('component', context.domain)
-    scope.setTag('operation', context.operation)
-    scope.setTag('error_domain', context.domain)
-    scope.setTag('error_operation', context.operation)
-    scope.setTag('error_handled', String(context.handled))
-    scope.setTag('error_priority', context.priority)
-    for (const [key, value] of Object.entries(context.extras ?? {})) {
-      scope.setExtra(key, value)
-    }
-    sentry.captureException(error instanceof Error ? error : new Error(String(error)))
-  })
-}
+) {}
 
 let handlingFatalMainProcessError = false
 
@@ -167,13 +167,8 @@ process.on('uncaughtException', (error) => {
     process.exit(1)
   }
   handlingFatalMainProcessError = true
-  reportMainProcessError(error, {
-    domain: 'application',
-    handled: false,
-    operation: 'uncaught_exception',
-    priority: 'critical',
-  })
-  void flushSentry(2000).finally(() => process.exit(1))
+
+  process.exit(1)
 })
 
 const knowledgeBaseInitPromise =
@@ -507,14 +502,26 @@ async function createWindow() {
     minHeight: windowState.minHeight,
     icon: getAssetPath('icon.png'),
     webPreferences: {
-      spellcheck: true,
-      webSecurity: false, // 其中一个作用是解决跨域问题
+      spellcheck: false,
+      webSecurity: true,
+      sandbox: true,
+      contextIsolation: true,
+      nodeIntegration: false,
+      nodeIntegrationInSubFrames: false,
       allowRunningInsecureContent: false,
       preload:
         app.isPackaged || IS_HARMONY_BUILD
           ? path.join(__dirname, '../preload/index.js')
           : path.join(__dirname, '../../out/preload/index.js'),
     },
+  })
+
+  trustApplicationRenderer(mainWindow.webContents)
+  secureApplicationNavigation(mainWindow.webContents, trustedRendererUrl)
+  mainWindow.webContents.on('will-frame-navigate', (event) => {
+    if (!event.isMainFrame && event.frame && !isSandboxPreviewNavigationAllowed(event.frame.url, event.url)) {
+      event.preventDefault()
+    }
   })
 
   if (qaWindowTitle) {
@@ -534,16 +541,6 @@ async function createWindow() {
       log.warn(`Renderer process exited: ${details.reason} (exit code ${details.exitCode})`)
       return
     }
-    reportMainProcessError(new Error(`Renderer process exited unexpectedly: ${details.reason}`), {
-      domain: 'renderer-process',
-      extras: {
-        exitCode: details.exitCode,
-        reason: details.reason,
-      },
-      handled: false,
-      operation: 'render_process_gone',
-      priority: 'critical',
-    })
   })
 
   if (IS_HARMONY_BUILD) {
@@ -642,7 +639,7 @@ async function createWindow() {
 
   // Open urls in the user's browser
   mainWindow.webContents.setWindowOpenHandler((edata) => {
-    shell.openExternal(edata.url)
+    if (isAllowedExternalLink(edata.url)) void shell.openExternal(edata.url)
     return { action: 'deny' }
   })
 
@@ -756,17 +753,14 @@ if (quitForInstallRequested) {
   app
     .whenReady()
     .then(async () => {
+      await proxy.init()
       // Main is a separate JS context from the renderer, so it selects its own Chatbox API origin.
-      startChatboxAPIOriginProbing({ fetch: mainFetch })
       await knowledgeBaseInitPromise
       await createWindow()
       startupWindowCreated = true
       await initializeSessionAttachmentRagAfterAppReady()
       ensureTray()
       // HarmonyOS HAP updates are distributed outside electron-updater.
-      if (MAIN_RUNTIME_POLICY.startAppUpdater) {
-        new AppUpdater(() => mainWindow)
-      }
 
       // 处理启动时的 Deep Link：macOS 来自窗口创建前的 open-url 事件，Windows/Linux 来自命令行参数
       const url =
@@ -807,7 +801,6 @@ if (quitForInstallRequested) {
         }
       })
       registerShortcuts()
-      proxy.init()
       app.on('will-quit', () => {
         try {
           unregisterShortcuts()
@@ -829,12 +822,6 @@ if (quitForInstallRequested) {
     })
     .catch((err: unknown) => {
       log.error('App initialization failed:', err)
-      reportMainProcessError(err, {
-        domain: 'application',
-        handled: false,
-        operation: 'app_initialization',
-        priority: 'critical',
-      })
     })
 }
 
@@ -943,6 +930,7 @@ ipcMain.handle('getLocale', () => {
   }
 })
 ipcMain.handle('openLink', (event, link) => {
+  if (!isAllowedExternalLink(link)) throw new Error('Unsupported external link protocol')
   return shell.openExternal(link)
 })
 ipcMain.handle('openFolder', async (_event, directory: unknown) => {
@@ -976,12 +964,7 @@ ipcMain.handle('relaunch', () => {
   app.quit()
 })
 
-ipcMain.handle('analysticTrackingEvent', (event, dataJson) => {
-  const data = JSON.parse(dataJson)
-  analystic.event(data.name, data.params).catch((e) => {
-    log.error('analystic_tracking_event', e)
-  })
-})
+ipcMain.handle('analysticTrackingEvent', () => undefined)
 
 ipcMain.handle('getConfig', (event) => {
   return getConfig()
@@ -1000,47 +983,11 @@ ipcMain.handle('shouldShowAboutDialogWhenStartUp', (event) => {
   return true
 })
 
-ipcMain.handle('appLog', (event, dataJson) => {
-  const data: { level: string; message: string } = JSON.parse(dataJson)
-  data.message = 'APP_LOG: ' + data.message
-  switch (data.level) {
-    case 'info':
-      log.info(data.message)
-      break
-    case 'error':
-      log.error(data.message)
-      break
-    default:
-      log.info(data.message)
-  }
-})
+ipcMain.handle('appLog', () => undefined)
 
-ipcMain.handle('exportLogs', async () => {
-  try {
-    const fsPromises = await import('fs/promises')
-    const logPath = log.transports.file.getFile()?.path
-    if (!logPath) {
-      return ''
-    }
-    const content = await fsPromises.readFile(logPath, 'utf-8')
-    return content
-  } catch (error) {
-    log.error('Failed to export logs:', error)
-    return ''
-  }
-})
+ipcMain.handle('exportLogs', () => '')
 
-ipcMain.handle('clearLogs', async () => {
-  try {
-    const fsPromises = await import('fs/promises')
-    const logPath = log.transports.file.getFile()?.path
-    if (logPath) {
-      await fsPromises.writeFile(logPath, '', 'utf-8')
-    }
-  } catch (error) {
-    log.error('Failed to clear logs:', error)
-  }
-})
+ipcMain.handle('clearLogs', () => undefined)
 
 ipcMain.handle('ensureAutoLaunch', (event, enable: boolean) => {
   if (isDebug) {

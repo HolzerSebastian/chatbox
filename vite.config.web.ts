@@ -4,7 +4,7 @@
  * Usage:
  *   npx vite --config vite.config.web.ts
  *
- * This starts the renderer dev server on http://localhost:1212 and LAN IPs without
+ * This starts the renderer dev server on http://127.0.0.1:1212 without
  * launching Electron, which is useful for:
  *   - Headless / CI environments where Electron cannot run
  *   - Faster iteration on renderer-only changes
@@ -40,7 +40,7 @@ export default defineConfig({
     },
   },
   server: {
-    host: process.env.DEV_HOST || '0.0.0.0',
+    host: process.env.DEV_HOST || '127.0.0.1',
     port: Number(process.env.DEV_PORT) || 1212,
   },
   define: {

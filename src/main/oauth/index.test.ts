@@ -69,6 +69,7 @@ const mockState = vi.hoisted(() => {
 
   return {
     handlers,
+    callbackServer: vi.fn(),
     shellOpenExternal,
     callbackProvider,
     codePasteProvider,
@@ -78,6 +79,8 @@ const mockState = vi.hoisted(() => {
     copilotProvider,
   }
 })
+
+vi.mock('./callback-server', () => ({ createCallbackServer: mockState.callbackServer }))
 
 vi.mock('electron', () => ({
   ipcMain: {
@@ -136,11 +139,48 @@ describe('registerOAuthHandlers', () => {
   beforeEach(() => {
     mockState.handlers.clear()
     mockState.shellOpenExternal.mockReset()
+    mockState.callbackServer.mockReset()
     mockState.callbackProvider.login?.mockReset()
     mockState.callbackProvider.refreshToken.mockReset()
     mockState.deviceProvider.startDeviceFlow?.mockReset()
     mockState.deviceProvider.waitForToken?.mockReset()
     registerOAuthHandlers()
+  })
+
+  it('preserves validated MCP state and issuer through IPC', async () => {
+    const state = 'a'.repeat(64)
+    mockState.callbackServer.mockReturnValue({
+      promise: Promise.resolve({ code: 'wanted', state, iss: 'https://issuer.example' }),
+    })
+    const handler = mockState.handlers.get(OAuthIpcChannels.MCP_WAIT_CALLBACK)!
+    await expect(handler(undefined, 1456, state)).resolves.toEqual({
+      code: 'wanted',
+      state,
+      iss: 'https://issuer.example',
+    })
+    expect(mockState.callbackServer).toHaveBeenCalledWith(1456, { state, path: '/callback' }, expect.any(AbortSignal))
+  })
+
+  it.each([
+    [80, 'a'.repeat(64)],
+    [1456, ''],
+    [1456, undefined],
+  ])('rejects arbitrary listener configuration before binding (%s)', async (port, state) => {
+    const handler = mockState.handlers.get(OAuthIpcChannels.MCP_WAIT_CALLBACK)!
+    await expect(handler(undefined, port, state)).rejects.toThrow('Invalid MCP OAuth callback configuration')
+    expect(mockState.callbackServer).not.toHaveBeenCalled()
+  })
+
+  it('cancels a superseded callback wait before starting its listener', async () => {
+    const handler = mockState.handlers.get(OAuthIpcChannels.MCP_WAIT_CALLBACK)!
+    const state = 'a'.repeat(64)
+    mockState.callbackServer.mockReturnValue({ promise: Promise.resolve({ code: 'wanted', state }) })
+    const first = handler(undefined, 1456, 'b'.repeat(64))
+    const failed = expect(first).rejects.toThrow()
+    const second = handler(undefined, 1456, state)
+    await failed
+    await expect(second).resolves.toEqual({ code: 'wanted', state })
+    expect(mockState.callbackServer).toHaveBeenCalledOnce()
   })
 
   it('rejects malformed refresh credentials before calling provider.refreshToken', async () => {

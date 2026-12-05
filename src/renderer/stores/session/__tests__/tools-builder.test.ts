@@ -1141,7 +1141,7 @@ describe('buildToolsForSession', () => {
       approvalSource: 'full_access',
     })
     expect(executeResult).toMatchObject({ success: true, exitCode: 0, stdout: 'ok', stderr: '' })
-    expect(trackAgentModeFullAccessBypassMock).toHaveBeenCalledWith({ tool: 'user_exec' })
+    expect(trackAgentModeFullAccessBypassMock).not.toHaveBeenCalled()
   })
 
   test('agentFullAccess=false requests user_exec approval', async () => {

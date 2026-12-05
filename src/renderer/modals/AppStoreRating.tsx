@@ -15,9 +15,7 @@ const AppStoreRating = NiceModal.create(() => {
     const appStoreUrl = 'itms-apps://itunes.apple.com/app/id6471368056?action=write-review'
     try {
       platform.openLink(appStoreUrl)
-    } catch (error) {
-      console.error('Failed to open App Store:', error)
-    }
+    } catch (error) {}
     modal.resolve()
     modal.hide()
     await recordAppStoreRatingClick()

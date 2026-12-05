@@ -8,6 +8,7 @@ describe('inspectUploadFiles', () => {
   let root: string
   let work: string
   let outside: string
+  let linkedFile: string
 
   beforeAll(() => {
     root = realpathSync(mkdtempSync(path.join(tmpdir(), 'browser-upload-')))
@@ -17,18 +18,32 @@ describe('inspectUploadFiles', () => {
     mkdirSync(outside)
     writeFileSync(path.join(work, 'shots', 'a.png'), 'png-bytes')
     writeFileSync(path.join(outside, 'secret.txt'), 'secret')
-    symlinkSync(path.join(outside, 'secret.txt'), path.join(work, 'link.txt'))
+    if (process.platform === 'win32') {
+      symlinkSync(outside, path.join(work, 'link'), 'junction')
+      linkedFile = 'link/secret.txt'
+    } else {
+      symlinkSync(path.join(outside, 'secret.txt'), path.join(work, 'link.txt'))
+      linkedFile = 'link.txt'
+    }
   })
   afterAll(() => rmSync(root, { recursive: true, force: true }))
 
   it('resolves relative paths against the working directory and reports name and size', async () => {
-    expect(await inspectUploadFiles({ files: ['shots/a.png'], baseDirectory: work, allowedRoots: [work] })).toEqual({
+    const request = { files: ['shots/a.png'], baseDirectory: work, allowedRoots: [work] }
+    const pending = await inspectUploadFiles(request)
+    expect(pending).toMatchObject({ code: 'approval_required' })
+    expect(
+      await inspectUploadFiles({
+        ...request,
+        approvedVersion: 'approvalVersion' in pending ? pending.approvalVersion : undefined,
+      })
+    ).toEqual({
       files: [{ name: 'a.png', size: 9, path: path.join(work, 'shots', 'a.png') }],
     })
   })
 
   it('asks for approval for files outside the allowed directories, symlinks included', async () => {
-    for (const file of [path.join(outside, 'secret.txt'), 'link.txt']) {
+    for (const file of [path.join(outside, 'secret.txt'), linkedFile]) {
       expect(await inspectUploadFiles({ files: [file], baseDirectory: work, allowedRoots: [work] })).toMatchObject({
         code: 'approval_required',
         files: [{ size: 6 }],
@@ -40,10 +55,11 @@ describe('inspectUploadFiles', () => {
   })
 
   it('hands over the file a symlink points to, under its own name and canonical path', async () => {
-    expect(await inspectUploadFiles({ files: ['link.txt'], baseDirectory: work })).toEqual({
+    expect(await inspectUploadFiles({ files: [linkedFile], baseDirectory: work })).toMatchObject({
+      code: 'approval_required',
       files: [{ name: 'secret.txt', size: 6, path: path.join(outside, 'secret.txt') }],
     })
-    expect(await inspectUploadFiles({ files: ['link.txt'], baseDirectory: work, allowedRoots: [work] })).toMatchObject({
+    expect(await inspectUploadFiles({ files: [linkedFile], baseDirectory: work, allowedRoots: [work] })).toMatchObject({
       code: 'approval_required',
       files: [{ name: 'secret.txt', path: path.join(outside, 'secret.txt') }],
     })
@@ -67,15 +83,30 @@ describe('inspectUploadFiles', () => {
     expect(await inspectUploadFiles({ ...request, approvedVersion })).toMatchObject({ code: 'approval_required' })
 
     // A symlink swapped to another file after the approval names another canonical path.
-    const link = path.join(work, 'approved.txt')
-    symlinkSync(file, link)
-    const linked = await inspectUploadFiles({ files: [link], allowedRoots: [work] })
+    const link = path.join(work, 'approved')
+    const linkedPath = process.platform === 'win32' ? path.join(link, 'report.txt') : link
+    symlinkSync(process.platform === 'win32' ? outside : file, link, process.platform === 'win32' ? 'junction' : 'file')
+    const linked = await inspectUploadFiles({ files: [linkedPath], allowedRoots: [work] })
     const linkedVersion = 'approvalVersion' in linked ? linked.approvalVersion : undefined
     rmSync(link)
-    symlinkSync(path.join(outside, 'secret.txt'), link)
+    const replacement = path.join(root, 'replacement')
+    mkdirSync(replacement)
+    writeFileSync(path.join(replacement, 'report.txt'), 'secret')
+    symlinkSync(
+      process.platform === 'win32' ? replacement : path.join(outside, 'secret.txt'),
+      link,
+      process.platform === 'win32' ? 'junction' : 'file'
+    )
     expect(
-      await inspectUploadFiles({ files: [link], allowedRoots: [work], approvedVersion: linkedVersion })
-    ).toMatchObject({ code: 'approval_required', files: [{ path: path.join(outside, 'secret.txt') }] })
+      await inspectUploadFiles({ files: [linkedPath], allowedRoots: [work], approvedVersion: linkedVersion })
+    ).toMatchObject({
+      code: 'approval_required',
+      files: [
+        {
+          path: process.platform === 'win32' ? path.join(replacement, 'report.txt') : path.join(outside, 'secret.txt'),
+        },
+      ],
+    })
   })
 
   it('never treats a file system root as a directory files may come from without approval', async () => {

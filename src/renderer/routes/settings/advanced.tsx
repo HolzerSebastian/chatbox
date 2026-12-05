@@ -3,9 +3,9 @@ import { IconCircleCheck, IconCircleX } from '@tabler/icons-react'
 import { createFileRoute } from '@tanstack/react-router'
 import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { DiagnosticLogsRow } from '@/components/settings/DataSections'
+
 import { isValidProxyAddress } from '@/components/settings/proxy-address'
-import { SettingRow, SettingSwitchRow, SettingsPage, SettingsSection } from '@/components/settings/SettingsLayout'
+import { SettingRow, SettingsPage, SettingsSection } from '@/components/settings/SettingsLayout'
 import { useFieldDraft } from '@/hooks/useFieldDraft'
 import platform from '@/platform'
 import { settingsStore, useSettingsStore } from '@/stores/settingsStore'
@@ -14,17 +14,20 @@ export const Route = createFileRoute('/settings/advanced')({
   component: RouteComponent,
 })
 
-const CONNECTIVITY_CHECK_URL = 'https://www.gstatic.com/generate_204'
 const CONNECTIVITY_TIMEOUT_MS = 10_000
 
 type ConnectionResult = { ok: true; ms: number } | { ok: false }
 
-async function checkConnection(): Promise<ConnectionResult> {
+async function checkConnection(url: string): Promise<ConnectionResult> {
   const started = performance.now()
   try {
-    await fetch(CONNECTIVITY_CHECK_URL, {
+    const target = new URL(url)
+    if (target.protocol !== 'http:' && target.protocol !== 'https:') return { ok: false }
+    await fetch(target, {
       mode: 'no-cors',
       cache: 'no-store',
+      credentials: 'omit',
+      referrerPolicy: 'no-referrer',
       signal: AbortSignal.timeout(CONNECTIVITY_TIMEOUT_MS),
     })
     return { ok: true, ms: Math.round(performance.now() - started) }
@@ -38,6 +41,7 @@ function ProxyRow() {
   const proxy = useSettingsStore((s) => s.proxy)
   const setSettings = useSettingsStore((s) => s.setSettings)
   const [testing, setTesting] = useState(false)
+  const [testUrl, setTestUrl] = useState('')
   const [result, setResult] = useState<ConnectionResult | null>(null)
   // Results of a test started before the address changed are dropped.
   const testRun = useRef(0)
@@ -78,19 +82,33 @@ function ProxyRow() {
               }}
             />
             {platform.type === 'desktop' && (
+              <TextInput
+                aria-label="Connection test URL"
+                placeholder="Enter a URL to test"
+                value={testUrl}
+                disabled={testing}
+                onChange={(event) => {
+                  setTestUrl(event.currentTarget.value)
+                  setResult(null)
+                }}
+              />
+            )}
+            {platform.type === 'desktop' && (
               <Button
                 variant="default"
                 size="sm"
                 loading={testing}
+                disabled={!testUrl.trim()}
                 onClick={async () => {
                   flush()
                   const run = ++testRun.current
                   setTesting(true)
                   setResult(null)
                   // Resolves once the app uses the address, so the request goes through it.
-                  const outcome = await platform
-                    .ensureProxyConfig({ proxy: settingsStore.getState().proxy })
-                    .then(checkConnection, (): ConnectionResult => ({ ok: false }))
+                  const outcome = await platform.ensureProxyConfig({ proxy: settingsStore.getState().proxy }).then(
+                    () => checkConnection(testUrl),
+                    (): ConnectionResult => ({ ok: false })
+                  )
                   if (run !== testRun.current) return
                   setResult(outcome)
                   setTesting(false)
@@ -122,25 +140,12 @@ function ProxyRow() {
 
 export function RouteComponent() {
   const { t } = useTranslation()
-  const allowReportingAndTracking = useSettingsStore((s) => s.allowReportingAndTracking)
   const setSettings = useSettingsStore((s) => s.setSettings)
 
   return (
     <SettingsPage title={t('Advanced')} description={t('Network, diagnostics and privacy.')}>
       <SettingsSection title={t('Network')}>
         <ProxyRow />
-      </SettingsSection>
-      <SettingsSection title={t('Diagnostics & privacy')}>
-        <DiagnosticLogsRow />
-        <SettingSwitchRow
-          id="error-reporting"
-          label={t('Error Reporting')}
-          description={t(
-            'Chatbox respects your privacy and only uploads anonymous error data and events when necessary. You can change your preferences at any time in the settings.'
-          )}
-          checked={allowReportingAndTracking}
-          onChange={(checked) => setSettings({ allowReportingAndTracking: checked })}
-        />
       </SettingsSection>
     </SettingsPage>
   )

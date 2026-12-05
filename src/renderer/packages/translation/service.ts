@@ -8,17 +8,13 @@ const TRANSLATION_USER_AGENT =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 ' +
   '(KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36'
 
-// Microsoft is the default provider (reliable from both mainland China and
-// overseas networks). Google is kept as an opt-in fallback for the case where
-// Microsoft is unreachable. Fail fast on Google so users who explicitly opt
-// into it don't hang on blocked networks.
+// Only the selected provider receives text. Microsoft is the default;
+// Google requires explicit selection and never acts as an automatic fallback.
 const GOOGLE_FETCH_TIMEOUT_MS = 5000
 const MS_FETCH_TIMEOUT_MS = 8000
 
-// When Google is used (either as fallback or via explicit opt-in), stop
-// probing it mid-batch after this many consecutive failures so the remaining
-// texts can be served by Microsoft in a single batched request instead of
-// stacking per-item timeouts.
+// Stop an explicitly selected Google batch after repeated failures rather
+// than stacking per-item timeouts. No other provider receives failed texts.
 const GOOGLE_FAILURE_THRESHOLD = 2
 
 /**
@@ -216,9 +212,8 @@ async function translateWithGoogle(
   sourceLang: string
 ): Promise<(string | null)[]> {
   // Google's free endpoint is per-text; loop sequentially. Short-circuit
-  // after GOOGLE_FAILURE_THRESHOLD consecutive failures so a 30-item batch
-  // against a blocked Google doesn't stack 30 × 5s of timeouts before the
-  // caller can hand the rest off to Microsoft.
+  // after GOOGLE_FAILURE_THRESHOLD consecutive failures so a blocked batch
+  // does not stack per-item timeouts.
   const results: (string | null)[] = []
   let failuresInThisBatch = 0
   for (let i = 0; i < texts.length; i++) {
@@ -403,9 +398,8 @@ async function translateWithMicrosoft(
  * Microsoft Edge Translator is the default primary provider because it is
  * reachable from both mainland China and overseas networks, and it supports
  * true batch translation (one HTTP request per call regardless of batch size).
- * Google Translate is kept as a fallback for the rare case Microsoft fails.
- * Callers can opt into Google as the primary via `options.provider`. Returns
- * original texts if both services fail.
+ * Callers can explicitly select Google via `options.provider`.
+ * Failures never send the input to another provider.
  */
 export async function translateTexts(
   texts: string[],
@@ -424,6 +418,10 @@ export async function translateTexts(
 
   for (let i = 0; i < texts.length; i++) {
     const text = texts[i]
+    if (!text.trim()) {
+      results[i] = text
+      continue
+    }
     const cached = cache.get(text, targetLang)
     if (cached !== null && !isInvalidTranslatedText(cached)) {
       results[i] = cached
@@ -440,31 +438,10 @@ export async function translateTexts(
   const effectiveProvider: TranslationProvider = provider ?? 'microsoft'
 
   const primary = effectiveProvider === 'google' ? translateWithGoogle : translateWithMicrosoft
-  const secondary = effectiveProvider === 'google' ? translateWithMicrosoft : translateWithGoogle
-
   const translated = await primary(pendingTexts, targetLang, sourceLang)
+  if (translated.some((value) => value === null)) throw new Error(`Online translation failed (${effectiveProvider})`)
 
-  // Determine which entries still need a fallback attempt.
-  const needFallback: number[] = []
-  const fallbackTexts: string[] = []
-  for (let i = 0; i < translated.length; i++) {
-    if (translated[i] === null) {
-      needFallback.push(i)
-      fallbackTexts.push(pendingTexts[i])
-    }
-  }
-
-  if (needFallback.length > 0) {
-    const fallbackResults = await secondary(fallbackTexts, targetLang, sourceLang)
-    for (let j = 0; j < needFallback.length; j++) {
-      if (fallbackResults[j] !== null) {
-        translated[needFallback[j]] = fallbackResults[j]
-      }
-    }
-  }
-
-  // Merge translated entries back into results, falling back to original text
-  // when both providers failed.
+  // Merge the selected provider's successful translations with local cache hits.
   for (let i = 0; i < pendingIndices.length; i++) {
     const idx = pendingIndices[i]
     const original = pendingTexts[i]

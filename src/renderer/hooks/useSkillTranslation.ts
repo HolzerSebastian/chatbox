@@ -1,6 +1,7 @@
 import type { SkillInfo } from '@shared/types/skills'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { translateTexts } from '@/packages/translation'
+import { toastError } from '@/packages/toast'
 import { settingsStore, useLanguage, useSettingsStore } from '@/stores/settingsStore'
 
 interface UseSkillTranslationResult {
@@ -17,17 +18,20 @@ function getSkillTranslationKey(skill: SkillInfo): string {
 
 export function useSkillTranslation(skills: SkillInfo[]): UseSkillTranslationResult {
   const language = useLanguage()
-  const translationEnabled = useSettingsStore((state) => state.skills?.translationEnabled ?? true)
+  const [translationRequested, setTranslationRequested] = useState(false)
+  const savedTranslationEnabled = useSettingsStore((state) => state.skills?.translationEnabled ?? true)
+  const translationEnabled = translationRequested && savedTranslationEnabled
   const [translatedSkills, setTranslatedSkills] = useState<SkillInfo[]>(skills)
   const [translatedNameMap, setTranslatedNameMap] = useState<Map<string, string>>(new Map())
   const [isTranslating, setIsTranslating] = useState(false)
   const cacheRef = useRef<Map<string, string>>(new Map())
 
   const toggleTranslation = () => {
+    setTranslationRequested(!translationEnabled)
     settingsStore.setState((state) => ({
       skills: {
         ...state.skills,
-        translationEnabled: !state.skills?.translationEnabled,
+        translationEnabled: !translationEnabled,
       },
     }))
   }
@@ -110,6 +114,7 @@ export function useSkillTranslation(skills: SkillInfo[]): UseSkillTranslationRes
         setTranslatedSkills(allTranslated)
       } catch {
         if (!cancelled) {
+          toastError('Online skill translation failed. Please try again.')
           setTranslatedNameMap(new Map())
           setTranslatedSkills(skills)
         }

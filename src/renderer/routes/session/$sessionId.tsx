@@ -1,5 +1,5 @@
 import { resolveSessionMode } from '@chatbox/core/session/mode-policy'
-import { Box, Button, Loader } from '@mantine/core'
+import { Box, Button } from '@mantine/core'
 import type { ModelProvider } from '@shared/types'
 import { createFileRoute, useNavigate } from '@tanstack/react-router'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -192,9 +192,7 @@ function RouteComponent() {
     const rollback = await startNewThread(currentSession.id)
     if (!rollback) return
     if (currentSession.copilotId) {
-      void remote
-        .recordCopilotUsage({ id: currentSession.copilotId, action: 'create_thread' })
-        .catch((error) => console.warn('[recordCopilotUsage] failed', error))
+      void remote.recordCopilotUsage({ id: currentSession.copilotId, action: 'create_thread' }).catch((error) => void 0)
     }
     return rollback
   }, [currentSession])
@@ -219,7 +217,7 @@ function RouteComponent() {
       if (currentSession.copilotId) {
         void remote
           .recordCopilotUsage({ id: currentSession.copilotId, action: 'create_message' })
-          .catch((error) => console.warn('[recordCopilotUsage] failed', error))
+          .catch((error) => void 0)
       }
 
       await submitNewUserMessage(currentSession.id, {
@@ -270,7 +268,6 @@ function RouteComponent() {
       })
       goHome()
     } catch (error) {
-      console.error('Failed to archive session:', error)
       addToast(t('Failed to archive this chat. Try again or return to the chat list.'))
     }
   }, [currentSessionId, goHome, t])

@@ -44,7 +44,7 @@ describe('proxy.ensure', () => {
     mocks.appSetProxy.mockResolvedValue(undefined)
     mocks.browserSetProxy.mockResolvedValue(undefined)
     await ensure(undefined)
-    expect(mocks.appSetProxy).toHaveBeenCalledWith({})
+    expect(mocks.appSetProxy).toHaveBeenCalledWith({ mode: 'direct' })
     expect(mocks.browserSetProxy).toHaveBeenCalledWith(undefined)
   })
 })

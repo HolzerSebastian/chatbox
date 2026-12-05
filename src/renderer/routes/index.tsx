@@ -17,8 +17,8 @@ import clsx from 'clsx'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { z } from 'zod'
-import { trackJkClickEvent } from '@/analytics/jk'
-import { JK_EVENTS, JK_PAGE_NAMES } from '@/analytics/jk-events'
+
+import { JK_PAGE_NAMES } from '@/analytics/jk-events'
 import { rendererApplication } from '@/app/renderer-application'
 import { ChatboxWelcomeCard } from '@/components/common/ChatboxWelcomeCard'
 import { ScalableIcon } from '@/components/common/ScalableIcon'
@@ -146,7 +146,6 @@ function Index() {
         }
       })
       .catch((error) => {
-        console.warn('[new-user-scenarios] failed to resolve first successful chat state:', error)
         if (!cancelled) {
           setHasCompletedFirstSuccessfulChat(true)
         }
@@ -216,7 +215,7 @@ function Index() {
   ])
 
   const { copilots: myCopilots } = useMyCopilots()
-  const { copilots: remoteCopilots } = useRemoteCopilotsByCursor({ limit: 10 })
+  const { copilots: remoteCopilots } = useRemoteCopilotsByCursor({ limit: 10 }, false)
   const [routeCopilot, setRouteCopilot] = useState<CopilotDetail | null>(null)
   const selectedCopilotId = useMemo(() => session?.copilotId, [session?.copilotId])
   const selectedCopilot = useMemo(
@@ -301,9 +300,7 @@ function Index() {
       )
 
       if (session.copilotId) {
-        void remote
-          .recordCopilotUsage({ id: session.copilotId, action: 'create_session' })
-          .catch((error) => console.warn('[recordCopilotUsage] failed', error))
+        void remote.recordCopilotUsage({ id: session.copilotId, action: 'create_session' }).catch((error) => void 0)
       }
 
       // Transfer knowledge base / Work Mode settings from newSessionState to the actual
@@ -380,11 +377,7 @@ function Index() {
   const handleScenarioSelect = useCallback(
     async (scenario: NewUserScenario) => {
       const scenarioContent = resolveNewUserScenarioContent(scenario, i18n.language)
-      trackJkClickEvent(JK_EVENTS.LEAD_CHAT_CARD_CLICK, {
-        pageName: JK_PAGE_NAMES.CHAT_PAGE,
-        content: t(scenario.titleKey),
-        contentType: session.settings?.modelId ?? firstChatScenarioDefaultModel.modelId,
-      })
+
       const assistantMessage = createMessage('assistant', '')
       assistantMessage.generating = true
       const newSession = await createPersistedChatSession({
@@ -531,7 +524,7 @@ const CopilotPicker = ({ selectedId, onSelect }: { selectedId?: string; onSelect
   const isSmallScreen = useIsSmallScreen()
   const widthFull = useUIStore((s) => s.widthFull)
   const { copilots: myCopilots } = useMyCopilots()
-  const { copilots: remoteCopilots } = useRemoteCopilotsByCursor()
+  const { copilots: remoteCopilots } = useRemoteCopilotsByCursor(undefined, false)
 
   const copilots = useMemo(
     () =>

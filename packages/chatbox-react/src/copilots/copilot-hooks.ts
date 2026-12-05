@@ -19,7 +19,7 @@ export function useCopilotPreferences(service: CopilotPreferences) {
   return snapshot
 }
 
-export function useCopilotTags(client: FeaturedCopilotClient, lang: string, enabled = true) {
+export function useCopilotTags(client: FeaturedCopilotClient, lang: string, enabled = false) {
   const query = useQuery({ ...createCopilotQueryDefinitions(client).tags(lang), enabled })
   return { ...query, tags: query.data ?? [] }
 }
@@ -29,7 +29,7 @@ export function useFeaturedCopilots(
   lang: string,
   tag?: string,
   search?: string,
-  enabled = true
+  enabled = false
 ) {
   const query = useInfiniteQuery({ ...createCopilotQueryDefinitions(client).list(lang, tag, search), enabled })
   const copilots = useMemo(() => flattenFeaturedCopilots(query.data?.pages ?? []), [query.data])

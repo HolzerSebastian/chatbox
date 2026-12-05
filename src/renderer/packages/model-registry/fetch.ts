@@ -78,18 +78,8 @@ export function getRegistrySync(): ModelRegistryData {
  */
 export async function getRegistry(): Promise<ModelRegistryData> {
   if (memoryCache) return memoryCache
-
-  // Cold start: try to load from platform blob storage
   const cached = await readBlobCache()
-  if (cached) {
-    const overlaidData = applyRegistry(cached.data)
-    if (isCacheValid(cached)) {
-      return overlaidData
-    }
-  }
-
-  // Cache stale or missing — fetch with fallback to sync data
-  return fetchAndUpdateRegistry(cached?.data ?? MODELS_DEV_SNAPSHOT)
+  return applyRegistry(cached?.data ?? MODELS_DEV_SNAPSHOT)
 }
 
 /**
@@ -117,7 +107,6 @@ export function fetchAndUpdateRegistry(
       await writeBlobCache(overlaidData)
       return overlaidData
     } catch (error) {
-      console.warn('[model-registry] Fetch failed, using fallback:', error)
       return applyRegistry(fallbackData)
     } finally {
       fetchPromise = null
@@ -132,17 +121,7 @@ export function fetchAndUpdateRegistry(
  * Loads from platform blob storage first, then fetches if stale.
  */
 export async function prefetchModelRegistry(): Promise<void> {
-  const cached = await readBlobCache()
-  if (cached) {
-    applyRegistry(cached.data)
-    if (isCacheValid(cached)) {
-      return
-    }
-  }
-
-  fetchAndUpdateRegistry(cached?.data ?? MODELS_DEV_SNAPSHOT).catch((error: unknown) => {
-    console.error('[model-registry] Prefetch failed:', error)
-  })
+  await getRegistry()
 }
 
 /**
@@ -152,11 +131,7 @@ export async function prefetchModelRegistry(): Promise<void> {
  * ids do not hit the network on every request.
  */
 export function requestUnknownModelRegistryRefresh(): Promise<ModelRegistryData> | null {
-  if (fetchPromise) return fetchPromise
-  if (lastNetworkAttemptAt > 0 && Date.now() - lastNetworkAttemptAt < UNKNOWN_MODEL_REFRESH_COOLDOWN_MS) {
-    return null
-  }
-  return fetchAndUpdateRegistry()
+  return null
 }
 
 /**

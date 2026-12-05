@@ -4,6 +4,7 @@
 
 import { getAPIOrigin } from '@/packages/remote'
 import { apiRequest } from '@/utils/request'
+import { authInfoStore } from '@/stores/authInfoStore'
 import { USE_LOCAL_API } from '@/variables'
 
 const GUIDE_API_PATH = '/v1/guide/chat'
@@ -22,9 +23,7 @@ export interface GuideMessage {
 
 export interface GuideRequest {
   messages: GuideMessage[]
-  device_id: string
   onboarding_step?: 'greeting' | 'selection' | 'login_flow' | 'completed'
-  is_logged_in?: boolean
   stream: boolean
 }
 
@@ -34,18 +33,19 @@ export interface GuideRequest {
  */
 export async function sendGuideMessage(
   messages: GuideMessage[],
-  deviceId: string,
   options?: {
     onboardingStep?: GuideRequest['onboarding_step']
     isLoggedIn?: boolean
     signal?: AbortSignal
   }
 ): Promise<Response> {
+  const { accessToken, refreshToken } = authInfoStore.getState()
+  if (!accessToken || !refreshToken) {
+    throw new Error('Log in to Chatbox AI before using online guide chat.')
+  }
   const body: GuideRequest = {
     messages,
-    device_id: deviceId,
     onboarding_step: options?.onboardingStep,
-    is_logged_in: options?.isLoggedIn,
     stream: true,
   }
 
@@ -53,7 +53,6 @@ export async function sendGuideMessage(
     getGuideAPIURL(),
     {
       'Content-Type': 'application/json',
-      'X-Device-ID': deviceId,
     },
     JSON.stringify(body),
     {

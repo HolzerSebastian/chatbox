@@ -1,3 +1,4 @@
+import { noopLogger } from '@mastra/core/logger'
 import fs from 'node:fs'
 import path from 'node:path'
 import { type Client, createClient } from '@libsql/client'
@@ -6,7 +7,7 @@ import { app } from 'electron'
 import { SESSION_ATTACHMENT_RAG_LOG_PREFIX } from '../../shared/session-attachment-rag/logging'
 import { planOrphanCleanup } from '../../shared/session-attachment-rag/ownership'
 import type { SessionAttachmentOwnershipClaim } from '../../shared/types'
-import { sentry } from '../adapters/sentry'
+
 import { getLogger } from '../util'
 
 const log = getLogger('session-attachment-rag:db')
@@ -256,12 +257,7 @@ async function initDB(client: Client) {
     log.info(`${SESSION_ATTACHMENT_RAG_LOG_PREFIX} [DB] Session attachment rag database initialized`)
   } catch (error) {
     log.error(`${SESSION_ATTACHMENT_RAG_LOG_PREFIX} [DB] Failed to initialize session attachment rag database:`, error)
-    sentry.withScope((scope) => {
-      scope.setTag('component', 'session-attachment-rag-db')
-      scope.setTag('operation', 'database_initialization')
-      scope.setExtra('dbPath', dbPath)
-      sentry.captureException(error)
-    })
+
     throw error
   }
 }
@@ -278,6 +274,7 @@ async function createVectorStoreWithHealthCheck(): Promise<LibSQLVector> {
   const store = new LibSQLVector({
     connectionUrl: `file:${vectorDbPath}`,
   })
+  store.__setLogger(noopLogger)
   await store.listIndexes()
   return store
 }
@@ -305,14 +302,7 @@ export async function initializeDatabase() {
       `${SESSION_ATTACHMENT_RAG_LOG_PREFIX} [DB] Failed to initialize session attachment rag database system:`,
       error
     )
-    sentry.withScope((scope) => {
-      scope.setTag('component', 'session-attachment-rag-db')
-      scope.setTag('operation', 'vector_store_initialization')
-      scope.setTag('arch', process.arch)
-      scope.setExtra('dbPath', dbPath)
-      scope.setExtra('vectorDbPath', vectorDbPath)
-      sentry.captureException(error)
-    })
+
     throw error
   }
 }
@@ -360,12 +350,7 @@ export function parseSQLiteTimestamp(sqliteTimestamp: string): number {
     return timestamp
   } catch (error) {
     log.error(`${SESSION_ATTACHMENT_RAG_LOG_PREFIX} [DB] Failed to parse SQLite timestamp: ${sqliteTimestamp}`, error)
-    sentry.withScope((scope) => {
-      scope.setTag('component', 'session-attachment-rag-db')
-      scope.setTag('operation', 'timestamp_parsing')
-      scope.setExtra('sqliteTimestamp', sqliteTimestamp)
-      sentry.captureException(error)
-    })
+
     return Date.now()
   }
 }
@@ -389,19 +374,8 @@ export async function withTransaction<T>(operation: () => Promise<T>): Promise<T
         `${SESSION_ATTACHMENT_RAG_LOG_PREFIX} [DB] Failed to rollback transaction ${transactionId}:`,
         rollbackError
       )
-      sentry.withScope((scope) => {
-        scope.setTag('component', 'session-attachment-rag-db')
-        scope.setTag('operation', 'transaction_rollback')
-        scope.setExtra('transactionId', transactionId)
-        sentry.captureException(rollbackError)
-      })
     }
-    sentry.withScope((scope) => {
-      scope.setTag('component', 'session-attachment-rag-db')
-      scope.setTag('operation', 'transaction_failure')
-      scope.setExtra('transactionId', transactionId)
-      sentry.captureException(error)
-    })
+
     throw error
   }
 }
@@ -409,8 +383,8 @@ export async function withTransaction<T>(operation: () => Promise<T>): Promise<T
 export async function cleanupInterruptedIndexingAttachments() {
   try {
     const result = await db.execute({
-      sql: 'UPDATE session_attachment SET status = ?, processing_started_at = NULL, completed_at = NULL WHERE status = ?',
-      args: ['failed', 'indexing'],
+      sql: 'UPDATE session_attachment SET status = ?, processing_started_at = NULL, completed_at = NULL WHERE status IN (?, ?)',
+      args: ['failed', 'indexing', 'pending'],
     })
     const affectedRows = result.rowsAffected || 0
     if (affectedRows > 0) {
@@ -421,12 +395,8 @@ export async function cleanupInterruptedIndexingAttachments() {
     return Number(affectedRows)
   } catch (error) {
     log.error(`${SESSION_ATTACHMENT_RAG_LOG_PREFIX} [DB] Failed to cleanup interrupted indexing attachments:`, error)
-    sentry.withScope((scope) => {
-      scope.setTag('component', 'session-attachment-rag-db')
-      scope.setTag('operation', 'cleanup_indexing_attachments')
-      sentry.captureException(error)
-    })
-    return 0
+
+    throw error
   }
 }
 
@@ -464,11 +434,7 @@ export async function cleanupReadyAttachmentsMissingVectorIndexes() {
       `${SESSION_ATTACHMENT_RAG_LOG_PREFIX} [DB] Failed to cleanup ready attachments with missing vector indexes:`,
       error
     )
-    sentry.withScope((scope) => {
-      scope.setTag('component', 'session-attachment-rag-db')
-      scope.setTag('operation', 'cleanup_missing_vector_indexes')
-      sentry.captureException(error)
-    })
+
     return 0
   }
 }

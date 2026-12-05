@@ -8,8 +8,8 @@ import { IconCirclePlus, IconExternalLink, IconId, IconInfoCircle, IconSettings 
 import { useNavigate } from '@tanstack/react-router'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { trackJkClickEvent } from '@/analytics/jk'
-import { JK_EVENTS, JK_PAGE_NAMES } from '@/analytics/jk-events'
+
+import { JK_PAGE_NAMES } from '@/analytics/jk-events'
 import { ScalableIcon } from '@/components/common/ScalableIcon'
 import { navigateToSettings } from '@/modals/settings-navigation'
 import { openLinkWithAuth } from '@/packages/openLinkWithAuth'
@@ -56,13 +56,11 @@ export function LoginButton({ onLoginSuccess }: LoginButtonProps) {
           setHasSucceeded(true)
           onLoginSuccess()
         } else {
-          console.error('License activation failed:', result.error)
           // Still mark as success since they logged in
           setHasSucceeded(true)
           onLoginSuccess()
         }
       } catch (error) {
-        console.error('Failed to activate license:', error)
         setHasSucceeded(true)
         onLoginSuccess()
       } finally {
@@ -103,7 +101,6 @@ export function LoginButton({ onLoginSuccess }: LoginButtonProps) {
           onLoginSuccess()
         }
       } catch (error) {
-        console.error('Failed to get licenses:', error)
         // Still mark as login success even if license fetch fails
         setHasSucceeded(true)
         onLoginSuccess()
@@ -118,11 +115,7 @@ export function LoginButton({ onLoginSuccess }: LoginButtonProps) {
     }
   }, [selectedLicenseKey, activateLicense, accountEmail])
 
-  const trackLoginButtonClick = useCallback(() => {
-    trackJkClickEvent(JK_EVENTS.LOGIN_BUTTON_CLICK, {
-      pageName: JK_PAGE_NAMES.HELP_PAGE,
-    })
-  }, [])
+  const trackLoginButtonClick = useCallback(() => {}, [])
 
   return (
     <>
@@ -422,10 +415,7 @@ export function FreeTrialLink({ onAfterClick }: FreeTrialLinkProps = {}) {
 
     pendingExternalActionRef.current = true
     setPendingExternalAction(true)
-    trackJkClickEvent(JK_EVENTS.FREE_LICENSE_CLAIM_CLICK, {
-      pageName: JK_PAGE_NAMES.HELP_PAGE,
-      content: 'onboarding_guide',
-    })
+
     try {
       await openLinkWithAuth(
         buildChatboxUrl(

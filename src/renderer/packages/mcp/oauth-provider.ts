@@ -23,6 +23,14 @@ const REDIRECT_URL = `http://127.0.0.1:${MCP_OAUTH_CALLBACK_PORT}/callback`
 
 export class MCPOAuthProvider implements OAuthClientProvider {
   private pendingCallback?: Promise<MCPAuthorizationCallback>
+  private authorizationState?: string
+
+  state(): string {
+    this.authorizationState = Array.from(crypto.getRandomValues(new Uint8Array(32)), (byte) =>
+      byte.toString(16).padStart(2, '0')
+    ).join('')
+    return this.authorizationState
+  }
 
   /**
    * @param interactive Whether a browser round trip may be started. App bootstrap connects
@@ -38,15 +46,9 @@ export class MCPOAuthProvider implements OAuthClientProvider {
     return REDIRECT_URL
   }
 
-  // Client ID Metadata Document (SEP-991): the SDK uses this URL as client_id when the
-  // authorization server advertises client_id_metadata_document_supported, and falls back
-  // to dynamic client registration otherwise. The hosted document must mirror clientMetadata.
-  readonly clientMetadataUrl = 'https://chatboxai.app/.well-known/oauth-client'
-
   get clientMetadata(): OAuthClientMetadata {
     return {
-      client_name: 'Chatbox',
-      client_uri: 'https://chatboxai.app',
+      client_name: 'KID-Chat',
       redirect_uris: [REDIRECT_URL],
       grant_types: ['authorization_code', 'refresh_token'],
       response_types: ['code'],
@@ -58,6 +60,17 @@ export class MCPOAuthProvider implements OAuthClientProvider {
     return settingsStore.getState().mcp.oauth?.[this.serverId]
   }
 
+  private get usesLegacyHostedClient(): boolean {
+    const clientId = this.stored?.clientInformation?.client_id
+    if (typeof clientId !== 'string') return false
+    try {
+      const url = new URL(clientId)
+      return url.hostname === 'chatboxai.app' && url.pathname === '/.well-known/oauth-client'
+    } catch {
+      return false
+    }
+  }
+
   private update(patch: Partial<MCPOAuthState>) {
     settingsStore.getState().setSettings((draft) => {
       draft.mcp.oauth ??= {}
@@ -66,14 +79,16 @@ export class MCPOAuthProvider implements OAuthClientProvider {
   }
 
   clientInformation() {
+    if (this.usesLegacyHostedClient) return undefined
     return this.stored?.clientInformation as StoredOAuthClientInformation | undefined
   }
 
   saveClientInformation(clientInformation: StoredOAuthClientInformation) {
-    this.update({ clientInformation })
+    this.update(this.usesLegacyHostedClient ? { clientInformation, tokens: undefined } : { clientInformation })
   }
 
   tokens() {
+    if (this.usesLegacyHostedClient) return undefined
     return this.stored?.tokens as StoredOAuthTokens | undefined
   }
 
@@ -112,8 +127,22 @@ export class MCPOAuthProvider implements OAuthClientProvider {
     if (!this.interactive) {
       throw new Error(t('Authorization required. Open this server in MCP settings and click Connect to sign in.')!)
     }
-    // Start listening before the browser opens so the redirect can never race the server.
-    this.pendingCallback = window.electronAPI.invoke(OAuthIpcChannels.MCP_WAIT_CALLBACK, MCP_OAUTH_CALLBACK_PORT)
+    const state = this.authorizationState
+    if (!state || authorizationUrl.searchParams.get('state') !== state) {
+      throw new Error('Missing or invalid MCP OAuth authorization state')
+    }
+    // Request the loopback listener before opening the authorization URL.
+    this.pendingCallback = window.electronAPI
+      .invoke(OAuthIpcChannels.MCP_WAIT_CALLBACK, MCP_OAUTH_CALLBACK_PORT, state)
+      .then((callback: MCPAuthorizationCallback) => {
+        if (callback.state !== state) throw new Error('MCP OAuth state mismatch')
+        return callback
+      })
+      .finally(() => {
+        if (this.authorizationState === state) this.authorizationState = undefined
+      })
+    // A browser-open failure must not leave a later callback rejection unhandled.
+    void this.pendingCallback.catch(() => undefined)
     await platform.openLink(authorizationUrl.toString())
   }
 

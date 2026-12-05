@@ -1,7 +1,5 @@
 import type { ChatboxAIPlanType } from '@shared/types'
 import { buildChatJkTrackingOptions, type ChatTrackingContext } from './chat'
-import { trackJkAutoEvent, trackJkClickEvent } from './jk'
-import { JK_EVENTS } from './jk-events'
 
 export type TokenExhaustedCardAction = 'upgrade-plan' | 'buy-expansion-pack'
 export type TokenExhaustedCardEvent = 'exposure' | 'click'
@@ -36,11 +34,4 @@ function buildTokenExhaustedCardTrackingOptions(
 export function trackTokenExhaustedCard(
   event: TokenExhaustedCardEvent,
   context: TokenExhaustedCardTrackingContext
-): void {
-  const options = buildTokenExhaustedCardTrackingOptions(context, context)
-  if (event === 'exposure') {
-    trackJkAutoEvent(JK_EVENTS.TOKEN_EXHAUSTED_CARD, options)
-  } else {
-    trackJkClickEvent(JK_EVENTS.TOKEN_EXHAUSTED_CARD_CLICK, options)
-  }
-}
+): void {}

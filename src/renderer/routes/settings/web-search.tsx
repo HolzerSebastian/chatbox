@@ -4,8 +4,7 @@ import { IconCheck, IconX } from '@tabler/icons-react'
 import { createFileRoute } from '@tanstack/react-router'
 import { ofetch } from 'ofetch'
 import { useTranslation } from 'react-i18next'
-import { trackJkClickEvent } from '@/analytics/jk'
-import { JK_EVENTS, JK_PAGE_NAMES } from '@/analytics/jk-events'
+
 import { AdaptiveSelect } from '@/components/AdaptiveSelect'
 import { CheckedFieldRow } from '@/components/settings/CheckedFieldRow'
 import { DeepSeekProviderKeyRow } from '@/components/settings/DeepSeekProviderKeyRow'
@@ -224,10 +223,6 @@ export function RouteComponent() {
           <UnstyledButton
             className="self-start px-1 text-xs text-chatbox-tint-tertiary"
             onClick={() => {
-              trackJkClickEvent(JK_EVENTS.FREE_LICENSE_CLAIM_CLICK, {
-                pageName: JK_PAGE_NAMES.SETTING_PAGE,
-                content: 'settings_websearch',
-              })
               platform.openLink('https://chatboxai.app/login')
             }}
           >

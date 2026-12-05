@@ -232,7 +232,6 @@ export const SkillsSection: FC = () => {
       })
       notifySkillsChanged()
     } catch (err) {
-      console.error('Failed to discover skills:', err)
     } finally {
       setLoading(false)
     }
@@ -287,9 +286,7 @@ export const SkillsSection: FC = () => {
   const handleOpenFolder = useCallback(async () => {
     try {
       await skillsController.openSkillsDirectory()
-    } catch (err) {
-      console.error('Failed to open skills directory:', err)
-    }
+    } catch (err) {}
   }, [])
 
   const parseGitHubRepo = useCallback((url: string): { owner: string; repo: string } | null => {
@@ -411,7 +408,12 @@ export const SkillsSection: FC = () => {
 
         <Flex align="center" gap="xs">
           {isTranslating && <Loader size="xs" />}
-          <Switch size="xs" label={t('Translate')} checked={translationEnabled} onChange={() => toggleTranslation()} />
+          <Switch
+            size="xs"
+            label="Translate online (Microsoft)"
+            checked={translationEnabled}
+            onChange={() => toggleTranslation()}
+          />
         </Flex>
       </Flex>
 
@@ -586,7 +588,11 @@ export const SkillsSection: FC = () => {
         }}
       />
 
-      <SkillsSpotlight installedSkills={skills.filter((s) => !s.isBuiltin)} onInstallComplete={fetchSkills} />
+      <SkillsSpotlight
+        translate={translationEnabled}
+        installedSkills={skills.filter((s) => !s.isBuiltin)}
+        onInstallComplete={fetchSkills}
+      />
     </>
   )
 }

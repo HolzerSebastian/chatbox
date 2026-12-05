@@ -449,98 +449,12 @@ describe('installer', () => {
   })
 
   describe('checkForUpdates', () => {
-    it('should reject invalid skill names', async () => {
-      const result = await checkForUpdates('../outside')
-
+    it('does not inspect sources or contact GitHub', async () => {
+      const result = await checkForUpdates('example')
       expect(result.hasUpdate).toBe(false)
-      expect(result.error).toContain('Invalid skill name')
-    })
-
-    it('should detect available update when hashes differ', async () => {
-      mockedFs.existsSync.mockReturnValue(true)
-      mockedFs.readFileSync.mockReturnValue(
-        JSON.stringify({
-          type: 'github',
-          repo: 'owner/repo',
-          skillPath: 'skills/test',
-          commitHash: 'old-hash-111',
-        })
-      )
-      mockedGetHash.mockResolvedValue('new-hash-222')
-
-      const result = await checkForUpdates('test-skill')
-
-      expect(result.hasUpdate).toBe(true)
-      expect(result.currentHash).toBe('old-hash-111')
-      expect(result.latestHash).toBe('new-hash-222')
-    })
-
-    it('should report no update when hashes match', async () => {
-      mockedFs.existsSync.mockReturnValue(true)
-      mockedFs.readFileSync.mockReturnValue(
-        JSON.stringify({
-          type: 'github',
-          repo: 'owner/repo',
-          commitHash: 'same-hash',
-        })
-      )
-      mockedGetHash.mockResolvedValue('same-hash')
-
-      const result = await checkForUpdates('test-skill')
-
-      expect(result.hasUpdate).toBe(false)
-    })
-
-    it('should compare the per-skill tree sha and ignore unrelated repo commits', async () => {
-      mockedFs.existsSync.mockReturnValue(true)
-      mockedFs.readFileSync.mockReturnValue(
-        JSON.stringify({
-          type: 'github',
-          repo: 'owner/repo',
-          skillPath: 'skills/test',
-          treeSha: 'tree-old',
-        })
-      )
-      mockedGetTreeSha.mockResolvedValue('tree-new')
-
-      const result = await checkForUpdates('test-skill')
-
-      expect(mockedGetTreeSha).toHaveBeenCalledWith('owner', 'repo', 'skills/test')
-      // The commit API (which would false-positive on unrelated commits) is not used.
-      expect(mockedGetHash).not.toHaveBeenCalled()
-      expect(result.hasUpdate).toBe(true)
-      expect(result.currentHash).toBe('tree-old')
-      expect(result.latestHash).toBe('tree-new')
-    })
-
-    it('should report no update when the tree sha matches', async () => {
-      mockedFs.existsSync.mockReturnValue(true)
-      mockedFs.readFileSync.mockReturnValue(
-        JSON.stringify({
-          type: 'github',
-          repo: 'owner/repo',
-          skillPath: 'skills/test',
-          treeSha: 'tree-same',
-        })
-      )
-      mockedGetTreeSha.mockResolvedValue('tree-same')
-
-      const result = await checkForUpdates('test-skill')
-
-      expect(result.hasUpdate).toBe(false)
-      expect(mockedGetHash).not.toHaveBeenCalled()
-    })
-
-    it('should return error when source.json is missing', async () => {
-      mockedFs.existsSync.mockReturnValue(false)
-      mockedFs.readFileSync.mockImplementation(() => {
-        throw new Error('ENOENT')
-      })
-
-      const result = await checkForUpdates('orphan-skill')
-
-      expect(result.hasUpdate).toBe(false)
-      expect(result.error).toBeDefined()
+      expect(mockedFs.readFileSync).not.toHaveBeenCalled()
+      expect(getLatestCommitHash).not.toHaveBeenCalled()
+      expect(downloadSkillFiles).not.toHaveBeenCalled()
     })
   })
 })

@@ -105,7 +105,12 @@ it('uses the conversation device selection when restoring a paused request', asy
 
 it('makes product information discoverable and loadable in the shared mobile work runtime', async () => {
   const { work } = fixture()
-  const context = { sessionId: 'product', modelName: 'custom', signal: new AbortController().signal }
+  const context = {
+    sessionId: 'product',
+    modelName: 'custom',
+    signal: new AbortController().signal,
+    skillPreferences: { 'chatbox-product-info': true },
+  }
   const { tools } = await work.createTools(context)
   expect(tools.load_skill.description).toContain('chatbox-product-info:')
   expect(await execute(tools, 'load_skill', { name: 'chatbox-product-info' })).toMatchObject({
@@ -129,7 +134,12 @@ it('registers the host CLI only while product info is enabled', async () => {
     readChatPage: async () => null,
   }))
   const work = new LocalWorkMode(workspace, new MobileExecutionService(), undefined, undefined, host)
-  const context = { sessionId: 'cli', modelName: 'custom', signal: new AbortController().signal }
+  const context = {
+    sessionId: 'cli',
+    modelName: 'custom',
+    signal: new AbortController().signal,
+    skillPreferences: { 'chatbox-product-info': true },
+  }
   const { tools, active } = await work.createTools(context)
   expect(active.has('chatbox_cli')).toBe(true)
   expect(await execute(tools, 'chatbox_cli', { argv: ['capabilities'] })).toMatchObject({ readOnly: true })

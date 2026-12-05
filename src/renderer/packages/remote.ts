@@ -11,7 +11,7 @@ import { type ClaimedAgentModeReward, ClaimFreeAgentModeRewardResponseSchema } f
 import { VibedropEmailRequiredError } from '@/packages/vibedrop-errors'
 import platform from '@/platform'
 import { authInfoStore } from '@/stores/authInfoStore'
-import { CHATBOX_BUILD_CHANNEL, USE_BETA_CHATBOX, USE_LOCAL_CHATBOX } from '@/variables'
+import { USE_BETA_CHATBOX, USE_LOCAL_CHATBOX } from '@/variables'
 import { ApiError } from '../../shared/models/errors'
 import * as chatboxaiAPI from '../../shared/request/chatboxai_pool'
 import { createAfetch, createAuthenticatedAfetch, uploadFile } from '../../shared/request/request'
@@ -21,19 +21,18 @@ import {
   type NativeLicenseRequestOptions,
   validateNativeLicense,
 } from '../../shared/services/native-license'
-import { reportNativeContent } from '../../shared/services/native-report'
 import {
   type ChatboxAILicenseDetail,
   type ChatboxAIPlanType,
   type Config,
   type CopilotDetail,
   type ModelProvider,
-  ProviderModelInfoSchema,
   type RemoteConfig,
   type SessionRagConfig,
   type Settings,
 } from '../../shared/types'
 import { getOS } from './navigator'
+import { parsePageDirect } from './direct-page-parser'
 
 const log = getLogger('remote-api')
 
@@ -123,36 +122,19 @@ export function getChatboxOrigin() {
 }
 
 export function buildChatboxUrl(path: string) {
-  return new URL(path, getChatboxOrigin()).toString()
+  const url = new URL(path, getChatboxOrigin())
+  for (const key of Array.from(url.searchParams.keys())) if (key.startsWith('utm_')) url.searchParams.delete(key)
+  return url.toString()
 }
 
 const getChatboxHeaders = async () => {
-  return {
-    'CHATBOX-PLATFORM': await platform.getPlatform(),
-    'CHATBOX-PLATFORM-TYPE': platform.type,
-    'CHATBOX-CHANNEL': CHATBOX_BUILD_CHANNEL,
-    'CHATBOX-VERSION': await platform.getVersion(),
-    'CHATBOX-OS': getOS(),
-  }
+  return {}
 }
 
 // ========== 各个接口方法 ==========
 
 export async function checkNeedUpdate(version: string, os: string, config: Config, settings: Settings) {
-  type Response = {
-    need_update?: boolean
-  }
-  // const res = await ofetch<Response>(`${RELEASE_ORIGIN}/chatbox_need_update/${version}`, {
-  const res = await ofetch<Response>(`${getAPIOrigin()}/chatbox_need_update/${version}`, {
-    method: 'POST',
-    retry: 3,
-    body: {
-      uuid: config.uuid,
-      os: os,
-      allowReportingAndTracking: settings.allowReportingAndTracking ? 1 : 0,
-    },
-  })
-  return !!res.need_update
+  return false
 }
 
 // export async function getSponsorAd(): Promise<null | SponsorAd> {
@@ -212,40 +194,12 @@ export async function listCopilotsByCursor(
 export async function recordCopilotUsage(params: {
   id: string
   action: 'create_session' | 'create_thread' | 'create_message' | 'use_copilot'
-}) {
-  await ofetch(`${getAPIOrigin()}/api/system_copilots/record_usage`, {
-    method: 'POST',
-    body: {
-      ...params,
-      device_id: (await platform.getConfig()).uuid,
-    },
-  })
-}
+}) {}
 
-export async function recordCopilotShare(detail: CopilotDetail) {
-  await ofetch(`${getAPIOrigin()}/api/copilots/share-record`, {
-    method: 'POST',
-    body: {
-      detail: detail,
-    },
-  })
-}
-
-export async function getPremiumPrice() {
-  type Response = {
-    data: {
-      price: number
-      discount: number
-      discountLabel: string
-    }
-  }
-  const res = await ofetch<Response>(`${getAPIOrigin()}/api/premium/price`, {
-    retry: 3,
-  })
-  return res.data
-}
+export async function recordCopilotShare(detail: CopilotDetail) {}
 
 export async function getRemoteConfig(config: keyof RemoteConfig) {
+  if (config !== 'knowledge_base_models') throw new Error('Remote application configuration is disabled')
   type Response = {
     data: Pick<RemoteConfig, typeof config>
   }
@@ -351,26 +305,11 @@ const ClientNotificationResponseSchema = z.object({
 export type ClientNotification = z.infer<typeof ClientNotificationSchema>
 
 export async function getNextClientNotification(params: { locale: string; displayed_batch_ids: string[] }) {
-  const response = await ofetch<unknown>(`${getAPIOrigin()}/api/client_notifications/next`, {
-    method: 'POST',
-    retry: 0,
-    body: params,
-    headers: await getChatboxHeaders(),
-  })
-  return ClientNotificationResponseSchema.parse(response).data
+  return null
 }
 
 export async function getDialogConfig(params: { uuid: string; language: string; version: string }) {
-  type Response = {
-    data: null | DialogConfig
-  }
-  const res = await ofetch<Response>(`${getAPIOrigin()}/api/dialog_config`, {
-    method: 'POST',
-    retry: 3,
-    body: params,
-    headers: await getChatboxHeaders(),
-  })
-  return res['data'] || null
+  return null
 }
 
 export async function getLicenseDetail(params: { licenseKey: string }) {
@@ -588,22 +527,8 @@ export async function parseUserLinkPro(params: { licenseKey: string; url: string
   }
 }
 
-export async function parseUserLinkFree(params: { url: string }) {
-  type Response = {
-    title: string
-    text: string
-  }
-  const afetch = await getAfetch()
-  const res = await afetch(`https://cors-proxy.chatboxai.app/api/fetch-webpage`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      ...(await getChatboxHeaders()),
-    },
-    body: JSON.stringify(params),
-  })
-  const json: Response = await res.json()
-  return json
+export async function parseUserLinkFree(params: { url: string; signal?: AbortSignal }) {
+  return parsePageDirect(params.url, params.signal)
 }
 
 /**
@@ -809,104 +734,14 @@ export async function getChatboxAIModelList(params: { licenseKey?: string; langu
   return data.data
 }
 
-export async function recordAdvancedModelListClick(params: { licenseKey: string; modelId?: string }) {
-  const afetch = await getAfetch()
-  await afetch(
-    `${getAPIOrigin()}/api/user/behavior_events/record`,
-    {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        ...(await getChatboxHeaders()),
-      },
-      body: JSON.stringify({
-        event: 'advanced_model_list_clicked',
-        license_key: params.licenseKey,
-        metadata: params.modelId ? { model_id: params.modelId } : undefined,
-      }),
-    },
-    { parseChatboxRemoteError: true }
-  )
-}
+export async function recordAdvancedModelListClick(params: { licenseKey: string; modelId?: string }) {}
 
-export async function reportContent(params: { id: string; type: string; details: string }) {
-  const afetch = await getAfetch()
-  await reportNativeContent({
-    ...params,
-    apiOrigin: getAPIOrigin(),
-    fetchFn: (input, init) => afetch(input, init),
-    headers: await getChatboxHeaders(),
-  })
-}
-
-const ProviderInfoResponseSchema = z.object({
-  success: z.boolean(),
-  data: z.record(z.string(), ProviderModelInfoSchema.nullable()),
-})
-
-export async function getProviderModelsInfo(params: { modelIds: string[] }) {
-  const afetch = await getAfetch()
-  const res = await afetch(
-    `${getAPIOrigin()}/api/provider_models_info`,
-    {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        ...(await getChatboxHeaders()),
-      },
-      body: JSON.stringify(params),
-    },
-    {
-      parseChatboxRemoteError: true,
-      retry: 2,
-    }
-  )
-  const json = ProviderInfoResponseSchema.parse(await res.json())
-  return json.data
+export async function reportContent(_params: { id: string; type: string; details: string }): Promise<void> {
+  throw new Error('Content reporting is disabled in this build')
 }
 
 export async function requestLoginTicketId() {
-  type Response = {
-    data: {
-      ticket_id: string
-    }
-  }
-  const afetch = await getAfetch()
-
-  let deviceType: string
-  if (platform.type === 'mobile') {
-    deviceType = await platform.getPlatform()
-  } else if (platform.type === 'desktop') {
-    const os = getOS()
-    deviceType = os
-  } else {
-    // web 或其他
-    deviceType = platform.type
-  }
-  const appVersion = await platform.getVersion()
-  const deviceName = await platform.getDeviceName()
-
-  const res = await afetch(
-    `${getAPIOrigin()}/api/auth/request_login_ticket`,
-    {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        ...(await getChatboxHeaders()),
-      },
-      body: JSON.stringify({
-        device_type: deviceType,
-        app_version: appVersion,
-        device_name: deviceName,
-      }),
-    },
-    {
-      parseChatboxRemoteError: true,
-      retry: 3,
-    }
-  )
-  const json: Response = await res.json()
-  return json.data.ticket_id
+  throw new Error('Legacy device login is disabled. Use email-code login.')
 }
 
 export async function sendEmailLoginCode(params: { email: string; lang?: string; signal?: AbortSignal }) {
@@ -998,48 +833,8 @@ export async function getWebAuthToken(): Promise<string> {
   return json.data.web_auth_token
 }
 
-export async function checkLoginStatus(ticketId: string) {
-  type Response = {
-    data: {
-      status?: 'success' | 'rejected' | 'pending'
-      access_token?: string
-      refresh_token?: string
-    }
-    success: boolean
-  }
-  const afetch = await getAfetch()
-  const res = await afetch(
-    `${getAPIOrigin()}/api/auth/login_status`,
-    {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        ...(await getChatboxHeaders()),
-      },
-      body: JSON.stringify({ ticket_id: ticketId }),
-    },
-    {
-      parseChatboxRemoteError: true,
-      retry: 2,
-    }
-  )
-  const json: Response = await res.json()
-  const responseStatus = json.data.status
-  const accessToken = json.data.access_token || null
-  const refreshToken = json.data.refresh_token || null
-
-  let status: 'pending' | 'success' | 'rejected' = 'pending'
-  if (responseStatus === 'success' && accessToken && refreshToken) {
-    status = 'success'
-  } else if (responseStatus === 'rejected') {
-    status = 'rejected'
-  }
-
-  return {
-    status,
-    accessToken,
-    refreshToken,
-  }
+export async function checkLoginStatus(_ticketId: string): Promise<never> {
+  throw new Error('Legacy device login is disabled. Use email-code login.')
 }
 
 export async function refreshAccessToken(params: { refreshToken: string }) {

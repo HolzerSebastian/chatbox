@@ -22,9 +22,7 @@ export async function tryOpenAppStoreReviewPage() {
     hasOpenAppStoreReviewPage = true
     await keypairStore.setItem('lastAppStoreReviewTime', now)
     NiceModal.show('app-store-rating')
-  } catch (e) {
-    console.error(e)
-  }
+  } catch (e) {}
 }
 
 // 记录App Store评分弹窗点击

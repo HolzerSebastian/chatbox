@@ -53,7 +53,6 @@ export function getProviderSettings(
   globalSettings: Settings,
   platformType: PlatformType = 'desktop'
 ) {
-  console.debug('getProviderSettings', setting.provider, setting.modelId)
   const provider = setting.provider
   if (!provider) {
     throw new Error('Model provider must not be empty.')
@@ -136,8 +135,6 @@ export function getModel(
   config: Config,
   dependencies: ModelDependencies
 ): ModelInterface {
-  console.debug('getModel (registry)', settings.provider, settings.modelId)
-
   const provider = settings.provider
   if (!provider) {
     throw new Error('Model provider must not be empty.')

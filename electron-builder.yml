@@ -18,6 +18,10 @@ electronLanguages:
   - nb
   - tr
 asar: true
+# Block Node inspector flags and SIGUSR1 before packaged JavaScript starts.
+# Keep RunAsNode and custom CA support for the bundled command runner/providers.
+electronFuses:
+  enableNodeCliInspectArguments: false
 asarUnpack:
   - "**/*.{node,dll}"
   - "**/node_modules/libsql/**"
@@ -116,9 +120,4 @@ directories:
 extraResources:
   - ./assets/**
 
-publish:
-  - provider: s3
-    bucket: chatbox
-    endpoint: https://208624959c9d215edea0720162a740c1.r2.cloudflarestorage.com
-    path: /releases
-    channel: ${env.UPDATE_CHANNEL}
+publish: null

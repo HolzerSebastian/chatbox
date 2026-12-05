@@ -1,11 +1,10 @@
-/** biome-ignore-all lint/security/noDangerouslySetInnerHtml: Mermaid sanitizes the generated SVG before returning it */
+// Diagrams render as inert image documents instead of privileged renderer markup.
 import DataObjectIcon from '@mui/icons-material/DataObject'
 import { ChartBarStacked } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Gallery, Item } from 'react-photoswipe-gallery'
-import { trackJkAutoEvent } from '@/analytics/jk'
-import { JK_EVENTS, JK_PAGE_NAMES } from '@/analytics/jk-events'
+
 import { cn } from '@/lib/utils'
 import { copyToClipboard } from '@/packages/navigator'
 import * as picUtils from '@/packages/pic_utils'
@@ -41,17 +40,7 @@ export function MessageMermaid(props: { source: string; theme: 'light' | 'dark';
           return
         }
         const reason = getErrorReason(error)
-        console.error('Failed to render Mermaid diagram:', error)
-        trackJkAutoEvent(JK_EVENTS.MERMAID_RENDER_FAILED, {
-          pageName: JK_PAGE_NAMES.CHAT_PAGE,
-          content: source,
-          contentType: 'mermaid',
-          props: {
-            content_add_info: {
-              content: reason,
-            },
-          },
-        })
+
         setRenderError(reason)
       }
     })()
@@ -120,6 +109,12 @@ export function MermaidSVGPreviewDangerous(props: {
   generating?: boolean
 }) {
   const { svgId, svgCode, mermaidCode, className, generating } = props
+  const svgImage = useMemo(() => {
+    const template = document.createElement('template')
+    template.innerHTML = svgCode
+    const svg = template.content.querySelector('svg')
+    return svg ? picUtils.svgCodeToBase64(svg.outerHTML) : ''
+  }, [svgCode])
   const { t } = useTranslation()
   const setPictureShow = useUIStore((s) => s.setPictureShow)
   if (!svgCode.includes('</svg') && generating) {
@@ -129,13 +124,10 @@ export function MermaidSVGPreviewDangerous(props: {
     <div
       className={cn('cursor-pointer my-2', className)}
       onClick={async () => {
-        const svg = document.getElementById(svgId)
-        if (!svg) {
+        if (!svgImage) {
           return
         }
-        const serializedSvgCode = new XMLSerializer().serializeToString(svg)
-        const base64 = picUtils.svgCodeToBase64(serializedSvgCode)
-        const pngBase64 = await picUtils.svgToPngBase64(base64)
+        const pngBase64 = await picUtils.svgToPngBase64(svgImage)
         setPictureShow({
           picture: {
             url: pngBase64,
@@ -152,8 +144,7 @@ export function MermaidSVGPreviewDangerous(props: {
         })
       }}
     >
-      {/* 这里直接注入了 svg 代码 */}
-      <div dangerouslySetInnerHTML={{ __html: svgCode }} />
+      {svgImage && <img id={svgId} src={svgImage} alt="Mermaid diagram" className="max-w-full" />}
     </div>
   )
 }
@@ -198,7 +189,6 @@ export function SVGPreview(props: { xmlCode: string; className?: string; generat
     try {
       return picUtils.svgCodeToBase64(xmlCode)
     } catch (e) {
-      console.error(e)
       return ''
     }
   }, [xmlCode, generating])
@@ -268,12 +258,13 @@ async function mermaidCodeToSvgCode(source: string, theme: 'light' | 'dark') {
     await import('core-js/actual/structured-clone.js')
   }
   const { default: mermaid } = await import('mermaid')
-  mermaid.initialize({ theme: theme === 'light' ? 'default' : 'dark', suppressErrorRendering: true })
+  mermaid.initialize({
+    theme: theme === 'light' ? 'default' : 'dark',
+    suppressErrorRendering: true,
+    securityLevel: 'strict',
+    flowchart: { htmlLabels: false },
+  })
   const id = `mermaidtmp${Math.random().toString(36).substring(2, 15)}`
   const result = await mermaid.render(id, source)
-  // 考虑到 mermaid 工具内部本身已经使用了 dompurify 进行处理，因此可以先假设它的输出是安全的
-  // 经过测试，发现 dompurify.sanitize 有时候会导致最终的 svg 显示不完整
-  // 考虑到现代浏览器都不会执行 svg 中的 script 标签，所以这里不进行 sanitize。参考：https://stackoverflow.com/questions/7917008/xss-when-loading-untrusted-svg-using-img-tag
-  // return dompurify.sanitize(result.svg, { USE_PROFILES: { svg: true, svgFilters: true } })
   return { id, svg: result.svg }
 }

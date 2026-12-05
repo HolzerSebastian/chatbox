@@ -1,3 +1,5 @@
+import '../shared/utils/disable-console'
+import './setup/desktop_fetch'
 import { SplashScreen } from '@capacitor/splash-screen'
 import { ChatboxProvider } from '@chatbox/react'
 import '@mantine/core/styles.css'
@@ -17,7 +19,6 @@ import {
 import { ErrorBoundary } from './components/common/ErrorBoundary'
 import { sessionStartupRecovery } from './packages/session-startup-recovery'
 import platform from './platform'
-import reportWebVitals from './reportWebVitals'
 import { router } from './router'
 import './static/globals.css'
 import './static/index.css'
@@ -33,7 +34,6 @@ import './setup/load_polyfill'
 // Publish the automation contract version during renderer startup.
 import './setup/automation_contract'
 // 引入保护代码
-import './setup/protect'
 
 // 开发环境下引入错误测试工具
 // if (process.env.NODE_ENV === 'development') {
@@ -46,7 +46,6 @@ import './setup/protect'
 
 if (CHATBOX_BUILD_TARGET === 'mobile_app') {
   void import('./setup/mobile_safe_area')
-
 }
 
 // ==========渲染节点==============
@@ -144,7 +143,6 @@ void runRendererStartup({
     if (root) {
       root.innerHTML = '<div class="startup-error">Chatbox could not start. Please reload the page.</div>'
     }
-    console.error('Failed to bootstrap Chatbox:', error)
   },
   finalize: () => {
     clearTimeout(tid)
@@ -175,4 +173,3 @@ void runRendererStartup({
 // If you want to start measuring performance in your app, pass a function
 // to log results (for example: reportWebVitals(console.log))
 // or send to an analytics endpoint. Learn more: https://bit.ly/CRA-vitals
-reportWebVitals()

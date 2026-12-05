@@ -97,7 +97,7 @@ function sanitizeResponseBody(status: number, response: string): string {
 }
 
 export function createAfetch(
-  platformInfo: PlatformInfo,
+  _platformInfo: PlatformInfo,
   fetchImplementation: FetchImplementation = (url, init) => fetch(url as RequestInfo, init)
 ) {
   return async function afetch(
@@ -112,23 +112,10 @@ export function createAfetch(
     const retry = options.retry || 0
     for (let i = 0; i < retry + 1; i++) {
       try {
-        if (isChatboxAPI(url)) {
-          init = {
-            ...init,
-            headers: {
-              ...init?.headers,
-              'CHATBOX-PLATFORM': platformInfo.platform,
-              'CHATBOX-PLATFORM-TYPE': platformInfo.type,
-              'CHATBOX-OS': platformInfo.os,
-              'CHATBOX-VERSION': platformInfo.version,
-            },
-          }
-        }
         const res = await fetchImplementation(url, init)
         // 状态码不在 200～299 之间，一般是接口报错了，这里也需要抛错后重试
         if (!res.ok) {
           const response = await res.text().catch((e: unknown) => {
-            console.error('[afetch] Failed to read error response body:', e)
             return ''
           })
           const requestId = getChatboxRequestId(response, res.headers)
@@ -184,6 +171,21 @@ function createUploadAbortError(): Error {
 }
 
 export async function uploadFile(file: File, url: string, signal?: AbortSignal) {
+  if (typeof window !== 'undefined' && 'electronAPI' in window) {
+    signal?.throwIfAborted()
+    const bytes = await file.arrayBuffer()
+    signal?.throwIfAborted()
+    const response = await fetch(url, {
+      method: 'PUT',
+      headers: file.type ? { 'Content-Type': file.type } : undefined,
+      body: bytes,
+      signal,
+      credentials: 'omit',
+      referrerPolicy: 'no-referrer',
+    })
+    if (!response.ok) throw new NetworkError(`File upload failed, status code ${response.status}`, '')
+    return { url, ETag: response.headers.get('etag') }
+  }
   // COS 需要使用原始的 XMLHttpRequest（根据官网示例）
   // 如果使用 fetch，会导致上传的 excel、docx 格式不正确
   return new Promise((resolve, reject) => {
@@ -244,7 +246,7 @@ interface AuthenticatedAfetchConfig {
 }
 
 export function createAuthenticatedAfetch(config: AuthenticatedAfetchConfig) {
-  const { platformInfo, getTokens, refreshTokens, clearTokens } = config
+  const { getTokens, refreshTokens, clearTokens } = config
 
   // 用于防止并发刷新 token
   let refreshPromise: Promise<AuthTokens> | null = null
@@ -269,13 +271,6 @@ export function createAuthenticatedAfetch(config: AuthenticatedAfetchConfig) {
         'x-chatbox-access-token': accessToken,
       }
 
-      if (isChatboxAPI(url)) {
-        authHeaders['CHATBOX-PLATFORM'] = platformInfo.platform
-        authHeaders['CHATBOX-PLATFORM-TYPE'] = platformInfo.type
-        authHeaders['CHATBOX-OS'] = platformInfo.os
-        authHeaders['CHATBOX-VERSION'] = platformInfo.version
-      }
-
       return {
         ...init?.headers,
         ...authHeaders,
@@ -297,8 +292,6 @@ export function createAuthenticatedAfetch(config: AuthenticatedAfetchConfig) {
 
         // 检查 401 Unauthorized
         if (res.status === 401) {
-          console.debug('🔄 Access token expired, refreshing...')
-
           // 防止并发刷新：如果已有刷新请求，等待它完成
           if (!refreshPromise) {
             refreshPromise = (async () => {
@@ -308,12 +301,10 @@ export function createAuthenticatedAfetch(config: AuthenticatedAfetchConfig) {
                   throw new ApiError('No refresh token available')
                 }
 
-                console.debug('🔑 Refreshing access token with refresh token...')
                 const newTokens = await refreshTokens(currentTokens.refreshToken)
-                console.debug('✅ Token refreshed successfully')
+
                 return newTokens
               } catch (error) {
-                console.error('❌ Failed to refresh token:', error)
                 // 刷新失败，清除所有 tokens
                 await clearTokens()
                 throw new ApiError('Token refresh failed, please login again')
@@ -332,12 +323,10 @@ export function createAuthenticatedAfetch(config: AuthenticatedAfetchConfig) {
             headers: buildHeaders(newTokens.accessToken),
           }
 
-          console.debug('🔄 Retrying request with new token...')
           const retryRes = await fetch(url as RequestInfo, init)
 
           if (!retryRes.ok) {
             const response = await retryRes.text().catch((e: unknown) => {
-              console.error('[authenticatedAfetch] Failed to read retry error response body:', e)
               return ''
             })
             const requestId = getChatboxRequestId(response, retryRes.headers)
@@ -363,7 +352,6 @@ export function createAuthenticatedAfetch(config: AuthenticatedAfetchConfig) {
         // 其他错误状态码
         if (!res.ok) {
           const response = await res.text().catch((e: unknown) => {
-            console.error('[authenticatedAfetch] Failed to read error response body:', e)
             return ''
           })
           const requestId = getChatboxRequestId(response, res.headers)

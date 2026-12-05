@@ -26,7 +26,7 @@ import {
 import { BrowserWindow, type NativeImage, type Session, session, type WebContents, WebContentsView } from 'electron'
 import { extractReadableContent } from './extract'
 import { DebuggerUnavailableError, PageDebugger } from './page-debugger'
-import { type DownloadLocation, downloadLocationOf, isOwnDirectory, routeDownload } from './page-downloads'
+import { type DownloadLocation, downloadLocationOf, routeDownload } from './page-downloads'
 import { PageOperation, type PageRefusal, pageToActOn, ReadTimeoutError } from './page-operation'
 import { type PageOutcomeTarget, PendingOutcomes } from './page-outcomes'
 import { PageRun, reportFailedRequest } from './page-run'
@@ -185,7 +185,7 @@ export class BuiltInBrowserController {
   }
 
   async setProxy(proxy: string | undefined): Promise<void> {
-    await this.getSession().setProxy(proxy ? { proxyRules: proxy } : {})
+    await this.getSession().setProxy(proxy ? { proxyRules: proxy } : { mode: 'direct' })
   }
 
   getState(): BuiltInBrowserState {
@@ -565,15 +565,7 @@ export class BuiltInBrowserController {
     }
     const refused = refuseFor()
     if (refused) return refused
-    // Files the conversation's runs downloaded are its own, like those of its working directory,
-    // while their folder is the real one in Chatbox data.
-    const { allowedRoots } = call
-    const downloads = allowedRoots && this.sessionId ? this.downloadLocation() : null
-    const inspected = await inspectUploadFiles(
-      allowedRoots && downloads && (await isOwnDirectory(downloads))
-        ? { ...call, allowedRoots: [...allowedRoots, downloads.directory] }
-        : call
-    )
+    const inspected = await inspectUploadFiles(call)
     if ('code' in inspected) {
       return this.uploadPage(operation, { operationId: operation.id, status: 'not_started', ...inspected })
     }
@@ -769,7 +761,13 @@ export class BuiltInBrowserController {
       skipTaskbar: true,
       width: bounds.width,
       height: bounds.height,
-      webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false },
+      webPreferences: {
+        sandbox: true,
+        contextIsolation: true,
+        nodeIntegration: false,
+        spellcheck: false,
+        backgroundThrottling: false,
+      },
     })
     const restore = () => {
       if (this.restoreCapture !== restore) return
@@ -833,6 +831,7 @@ export class BuiltInBrowserController {
         sandbox: true,
         contextIsolation: true,
         nodeIntegration: false,
+        spellcheck: false,
         backgroundThrottling: false,
       },
     })

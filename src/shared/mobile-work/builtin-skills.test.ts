@@ -3,7 +3,11 @@ import { createLocalBuiltinSkillCatalog, getLocalSkillCapability } from './built
 
 describe('portable built-in skill catalog', () => {
   it('lists task metadata separately from loaded runtime instructions', async () => {
-    const catalog = createLocalBuiltinSkillCatalog([], { spreadsheets: true, presentations: true })
+    const catalog = createLocalBuiltinSkillCatalog([], {
+      'chatbox-product-info': true,
+      spreadsheets: true,
+      presentations: true,
+    })
     const metadata = await catalog.list()
     expect(metadata.map((skill) => skill.name)).toEqual([
       'chatbox-product-info',
@@ -22,6 +26,7 @@ describe('portable built-in skill catalog', () => {
 
   it('only exposes the enabled host system capabilities', async () => {
     const catalog = createLocalBuiltinSkillCatalog(['calendar', 'photos', 'unknown-plugin'], {
+      'chatbox-product-info': true,
       spreadsheets: true,
       presentations: true,
     })
@@ -55,25 +60,16 @@ describe('portable built-in skill catalog', () => {
 })
 
 it('defaults to documents and websites and respects explicit skill overrides', async () => {
-  expect((await createLocalBuiltinSkillCatalog([]).list()).map((s) => s.name)).toEqual([
-    'chatbox-product-info',
-    'documents',
-    'websites',
-  ])
+  expect((await createLocalBuiltinSkillCatalog([]).list()).map((s) => s.name)).toEqual(['documents', 'websites'])
   const preferences = { documents: false, spreadsheets: true, calendar: false }
   const catalog = createLocalBuiltinSkillCatalog(['calendar'], preferences)
-  expect((await catalog.list()).map((s) => s.name)).toEqual([
-    'chatbox-product-info',
-    'spreadsheets',
-    'websites',
-    'calendar',
-  ])
+  expect((await catalog.list()).map((s) => s.name)).toEqual(['spreadsheets', 'websites', 'calendar'])
   expect(await catalog.load('calendar')).not.toBeNull()
   expect(await catalog.load('presentations')).toBeNull()
 })
 
 it('provides official product guidance and capability-gated image commands', async () => {
-  const catalog = createLocalBuiltinSkillCatalog([])
+  const catalog = createLocalBuiltinSkillCatalog([], { 'chatbox-product-info': true })
   const loaded = await catalog.load('chatbox-product-info')
   expect(loaded?.instructions).toContain('https://chatboxai.app/llms.txt')
   expect(loaded?.instructions).toContain('https://chatboxai.app/pricing.md')

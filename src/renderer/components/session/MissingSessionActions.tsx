@@ -24,7 +24,6 @@ export function MissingSessionActions({ sessionId, onBack }: { sessionId: string
       await deleteSession(sessionId)
       onBack()
     } catch (error) {
-      console.error('Failed to delete missing session:', error)
       addToast(t('Failed to delete chat. Please try again.'))
     } finally {
       setDeleting(false)

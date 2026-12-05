@@ -38,7 +38,6 @@ export const PopoverConfirm: FC<PopoverConfirmProps> = ({
     })
   } else {
     // 不是 react element，警告
-    console.warn('Popconfirm 的 children 需要是一个 React 元素')
   }
 
   return (

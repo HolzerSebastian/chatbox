@@ -1,3 +1,4 @@
+import { OnDemandImage } from './OnDemandImage'
 import { sanitizeUrl } from '@braintree/sanitize-url'
 import { useTheme } from '@mui/material'
 import katex from 'katex'
@@ -356,7 +357,7 @@ function parseImageDimension(value: number | string | undefined): number | undef
 function MarkdownImage({ src, alt, width, height, className, onLoad, onClick, ...props }: ComponentProps<'img'>) {
   const [naturalSize, setNaturalSize] = useState<{ width: number; height: number }>()
 
-  if (!src) return <img {...props} alt={alt} width={width} height={height} className={className} />
+  if (!src) return <OnDemandImage {...props} alt={alt} width={width} height={height} className={className} />
 
   const viewerWidth = naturalSize?.width ?? parseImageDimension(width) ?? 1024
   const viewerHeight = naturalSize?.height ?? parseImageDimension(height) ?? 1024
@@ -371,7 +372,7 @@ function MarkdownImage({ src, alt, width, height, className, onLoad, onClick, ..
       caption={props.title}
     >
       {({ ref, open }) => (
-        <img
+        <OnDemandImage
           {...props}
           ref={ref}
           src={src}
@@ -568,7 +569,6 @@ export const useBlockCodeCollapsedState = (messageId: string, wrapStateId = mess
   }
 
   if (!messageId) {
-    console.warn('useBlockCodeCollapsedState: messageId is empty, collapse state may not work correctly')
   }
 
   return {

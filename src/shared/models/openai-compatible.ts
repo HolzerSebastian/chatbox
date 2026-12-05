@@ -85,7 +85,6 @@ export default abstract class OpenAICompatible extends AbstractAISDKModel implem
       },
       this.dependencies
     ).catch((err) => {
-      console.error(err)
       if (this.options.listModelsFallback) {
         return this.options.listModelsFallback
       }

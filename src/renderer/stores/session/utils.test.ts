@@ -34,7 +34,7 @@ describe('trackGenerateEvent', () => {
     uiStore.setState({ sessionAgentModeMap: {} })
   })
 
-  test('uses persisted session settings instead of the transient UI map', () => {
+  test('does not track persisted session settings', () => {
     const settings = {
       provider: 'openai',
       modelId: 'gpt-4.1',
@@ -43,17 +43,10 @@ describe('trackGenerateEvent', () => {
 
     trackGenerateEvent('session-1', settings, {} as Settings, 'chat')
 
-    expect(trackEventMock).toHaveBeenCalledWith(
-      'generate',
-      expect.objectContaining({
-        agent_mode: 'on',
-        agent_mode_active: 'true',
-        agent_mode_entry_source: 'locked_session',
-      })
-    )
+    expect(trackEventMock).not.toHaveBeenCalled()
   })
 
-  test('groups custom provider and model identifiers', () => {
+  test('does not track custom provider and model identifiers', () => {
     const settings = {
       provider: 'custom-provider-private',
       modelId: 'private-model-name',
@@ -61,13 +54,7 @@ describe('trackGenerateEvent', () => {
 
     trackGenerateEvent('session-1', settings, {} as Settings, 'chat')
 
-    expect(trackEventMock).toHaveBeenCalledWith(
-      'generate',
-      expect.objectContaining({
-        provider: 'custom',
-        model: 'custom',
-      })
-    )
+    expect(trackEventMock).not.toHaveBeenCalled()
   })
 
   test('does not report expected Chatbox API errors as high-priority failures', () => {
@@ -111,7 +98,7 @@ describe('trackGenerateEvent', () => {
     }
   )
 
-  test('keeps primitive details local while sending only normalized telemetry', () => {
+  test('keeps primitive error details in the UI without reporting', () => {
     const message = {
       id: 'message-1',
       role: 'assistant',
@@ -125,10 +112,7 @@ describe('trackGenerateEvent', () => {
     const result = handleGenerationError('quota exceeded', message, settings, { operationType: 'send_message' })
 
     expect(result.error).toBe('quota exceeded')
-    const reported = reportErrorMock.mock.calls.at(-1)?.[0]
-    expect(reported).toBeInstanceOf(Error)
-    expect(reported.message).toMatch(/^Non-Error exception/)
-    expect(reported.message).not.toMatch(/quota exceeded/)
+    expect(reportErrorMock).not.toHaveBeenCalled()
   })
 
   test('shows provider error payloads to the user without reporting them', () => {

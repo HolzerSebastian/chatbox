@@ -115,6 +115,7 @@ describe('session attachment RAG toolset', () => {
 
     const { getToolSet } = await import('./session-attachment-rag')
     const toolset = await getToolSet([1])
+    expect(getSessionRagConfigMock).not.toHaveBeenCalled()
     const executeQuery = toolset.tools.query_session_attachment.execute
     expect(executeQuery).toBeDefined()
 

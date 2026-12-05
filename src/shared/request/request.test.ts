@@ -14,7 +14,7 @@ describe('createAfetch', () => {
     vi.unstubAllGlobals()
   })
 
-  it('adds platform metadata without dropping caller-provided Chatbox headers', async () => {
+  it('preserves required caller headers without adding platform metadata', async () => {
     const fetchMock = vi.fn().mockResolvedValue(new Response(null, { status: 200 }))
     vi.stubGlobal('fetch', fetchMock)
 
@@ -32,10 +32,6 @@ describe('createAfetch', () => {
       headers: {
         'chatbox-session-id': 'session-123',
         'chatbox-agent-mode': 'true',
-        'CHATBOX-PLATFORM': 'darwin',
-        'CHATBOX-PLATFORM-TYPE': 'desktop',
-        'CHATBOX-OS': 'macos',
-        'CHATBOX-VERSION': '1.0.0',
       },
     })
   })

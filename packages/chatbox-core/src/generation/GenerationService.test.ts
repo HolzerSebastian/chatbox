@@ -1,4 +1,3 @@
-import { decodeSessionTree } from '../session/session-tree/decode'
 import type { AttachmentPolicy } from '@shared/context/attachments'
 import type { ChatStreamOptions, ModelInterface, ModelStreamPart } from '@shared/models/types'
 import { sandboxAttachmentIdentity, sandboxAttachmentRelPath } from '@shared/sandbox/attachment-path'
@@ -10,16 +9,15 @@ import { InMemorySessionRepository } from '../testing/InMemorySessionRepository'
 import type { CompactionSessionPort } from '../application/context/CompactionService'
 import { CompactionService } from '../application/context/CompactionService'
 import { createGenerationSegmentSplitWriter } from '../application/session/generation-segment-split'
-import { RowBackedSessionRepository } from '../application/session/RowBackedSessionRepository'
+
 import { StreamingWriteCoordinator } from '../application/session/streaming-write-coordinator'
 import type { CompactionBudget } from '../application/token-estimation/math'
 import { selectTokenEstimationContext } from '../application/token-estimation/TokenEstimationService'
 import { contextPathFacts } from '../session/context-path-facts'
-import { contextSession, contextSnapshot } from '../persistence/session-context-read.test-support'
+import { contextSession } from '../persistence/session-context-read.test-support'
 import { SessionRowConflictError } from '../ports/session-row-store'
 import { generationStreamFixture } from '../testing/generation-stream'
-import { InMemorySessionRecordStore } from '../testing/InMemorySessionRecordStore'
-import { InMemorySessionRowStore } from '../testing/InMemorySessionRowStore'
+
 import {
   type GenerationCompactionPort,
   type GenerationCoordinationPort,
@@ -3050,8 +3048,8 @@ describe('GenerationService', () => {
   it('tracks one opt-out action and resumes under the generation lock', async () => {
     await harness.service.disableToolCallLimitPauseAndContinue('session-1', 'assistant-1', 'missing-tool', 'session')
 
-    expect(harness.trackPauseAction).toHaveBeenCalledOnce()
-    expect(harness.trackPauseAction).toHaveBeenCalledWith({ type: 'tool_limit', action: 'disable_session' })
+    expect(harness.trackPauseAction).not.toHaveBeenCalled()
+    expect(harness.trackPauseAction).not.toHaveBeenCalled()
     await vi.waitFor(() => {
       expect(harness.coordinationEvents).toEqual(['lock:session-1', 'wake:session-1'])
     })
@@ -3322,9 +3320,7 @@ describe('GenerationService', () => {
 
     await harness.service.stopPausedToolCall('session-1', 'assistant-1', 'tool-1', { denyReason: 'timeout' })
 
-    expect(harness.trackPauseAction).toHaveBeenCalledWith(
-      expect.objectContaining({ type: 'approval', action: 'timeout' })
-    )
+    expect(harness.trackPauseAction).not.toHaveBeenCalled()
     expect(lastPersisted(harness).contentParts).toEqual([
       expect.objectContaining({
         toolCallId: 'tool-1',

@@ -2,7 +2,7 @@ import { CapacitorSQLite, SQLiteConnection, type SQLiteDBConnection } from '@cap
 import localforage from 'localforage'
 import { v4 as uuidv4 } from 'uuid'
 import { StorageKey } from '@/storage'
-import { reportError } from '@/utils/sentry'
+
 import platform from '.'
 import type { Storage } from './interfaces'
 
@@ -29,14 +29,9 @@ function serializeStoreValue(storageType: string, key: string, value: unknown): 
   const json = JSON.stringify(value)
   if (typeof json === 'string') return json
   const sanitizedKey = sanitizeStoreKeyForDiagnostics(key)
-  console.error(`Storage received a non-serializable value (type: ${typeof value}) for key "${sanitizedKey}"`)
+
   if (!reportedNonSerializableKeys.has(sanitizedKey)) {
     reportedNonSerializableKeys.add(sanitizedKey)
-    reportError(new Error('Storage write received a value that serialized to a non-string'), {
-      domain: 'storage',
-      operation: 'serialize_store_value',
-      tags: { storage_type: storageType, storage_key: sanitizedKey, value_type: typeof value },
-    })
   }
   return 'null'
 }
@@ -110,9 +105,7 @@ export class LocalStorage implements Storage {
       if (val) {
         try {
           ret[key] = JSON.parse(val)
-        } catch (error) {
-          console.error(`Failed to parse stored value for key "${key}":`, error)
-        }
+        } catch (error) {}
       }
     }
 
@@ -165,7 +158,6 @@ class SQLiteStorage {
       await this.database.open()
       await this.initializeSchema()
     } catch (error) {
-      console.error('Failed to initialize database', error)
       throw error
     }
   }
@@ -458,7 +450,6 @@ class SQLiteStorage {
       }
       await this.cleanupChunks(key, generation)
     } catch (error) {
-      console.error('Failed to set value', error)
       throw error
     }
   }
@@ -564,14 +555,9 @@ class SQLiteStorage {
           return await this.readValueSlice(key, 1, SQLiteStorage.BRIDGE_CHUNK_SIZE)
         }
         const legacyValue = await this.readLegacyBlobValue(key, blobLength)
-        void this.enqueueOperation(key, () =>
-          this.writeItem(key, legacyValue).catch((error) => {
-            console.error('Failed to migrate legacy value', error)
-          })
-        )
+        void this.enqueueOperation(key, () => this.writeItem(key, legacyValue).catch((error) => {}))
         return legacyValue
       } catch (error) {
-        console.error('Failed to get value', error)
         throw error
       }
     })
@@ -592,7 +578,6 @@ class SQLiteStorage {
         )
         await this.cleanupChunks(key)
       } catch (error) {
-        console.error('Failed to delete value', error)
         throw error
       }
     })
@@ -610,7 +595,6 @@ class SQLiteStorage {
       }
       return keyValueObject
     } catch (error) {
-      console.error('Failed to get all values', error)
       throw error
     }
   }
@@ -633,7 +617,6 @@ class SQLiteStorage {
       }
       return keys
     } catch (error) {
-      console.error('Failed to get all keys', error)
       throw error
     }
   }
@@ -699,9 +682,7 @@ export class MobileSQLiteStorage implements Storage {
       if (items[key] && typeof items[key] === 'string') {
         try {
           items[key] = JSON.parse(items[key])
-        } catch (error) {
-          console.error(`Failed to parse stored value for key "${key}":`, error)
-        }
+        } catch (error) {}
       }
     }
     return items
@@ -738,7 +719,6 @@ export class IndexedDBStorage implements Storage {
     try {
       return JSON.parse(json)
     } catch (error) {
-      console.error(`Failed to parse stored value for key "${key}":`, error)
       return null
     }
   }
@@ -752,7 +732,6 @@ export class IndexedDBStorage implements Storage {
         try {
           ret[key] = JSON.parse(json)
         } catch (error) {
-          console.error(`Failed to parse value for key "${key}":`, error)
           ret[key] = null
         }
       } else {

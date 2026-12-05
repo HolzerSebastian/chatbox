@@ -6,7 +6,6 @@ import { createElement, type ReactNode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { isChatboxAIModelLocked } from '@/components/ModelSelectorV2/chatboxCatalog'
 import type { ChatboxAIModelList } from '@/packages/remote'
-import { useLicenseActivation } from '@/routes/settings/provider/chatbox-ai/-components/useLicenseActivation'
 import useChatboxAIModels, { useRefreshChatboxAIModelsOnLicenseChange } from './useChatboxAIModels'
 
 const mocks = vi.hoisted(() => ({
@@ -82,160 +81,71 @@ afterEach(() => {
   client.clear()
 })
 
-describe('Chatbox AI entitlement refresh', () => {
-  it('preserves image model descriptions for the image picker', async () => {
-    mocks.getModelManifest.mockResolvedValue({
-      models: [],
-      imageModels: [{ modelId: 'image', modelName: 'Image', description: 'Localized description' }],
+describe('on-demand Chatbox catalog', () => {
+  it('makes no requests on mount, entitlement changes or app focus with saved credentials', async () => {
+    const { rerender } = mount()
+    rerender({ detail: proDetail, licenseKey: 'active-key' })
+    await act(async () => client.getQueryCache().onFocus())
+    expect(mocks.getModelManifest).not.toHaveBeenCalled()
+    expect(mocks.getChatboxAIModelList).not.toHaveBeenCalled()
+  })
+  it('fetches prices and descriptions only after an explicit refresh', async () => {
+    mocks.getChatboxAIModelList.mockResolvedValue({
+      ...catalog('pro'),
+      imageModels: [{ modelId: 'image', modelName: 'Image', description: 'Image model', points_per_image: 27000 }],
     })
     const { result } = mount()
+    expect(mocks.getModelManifest).not.toHaveBeenCalled()
+    await act(async () => {
+      await result.current.refetch()
+    })
+    expect(mocks.getChatboxAIModelList).toHaveBeenCalledOnce()
     await waitFor(() =>
       expect(result.current.chatboxAIImageModels).toEqual([
-        expect.objectContaining({ modelId: 'image', nickname: 'Image', description: 'Localized description' }),
+        expect.objectContaining({ nickname: 'Image', description: 'Image model', pointsPerImage: 27000 }),
       ])
     )
   })
-
-  it('unlocks a fresh cached catalog when the same key upgrades and relocks after a downgrade', async () => {
+  it('marks changed entitlements stale without making a request, then supports explicit refresh', async () => {
     const { result, rerender } = mount()
-    await waitFor(() => expect(result.current.chatboxAIModelList?.license.plan).toBe('free'))
-    expect(result.current.locked).toBe(true)
-    const requests = mocks.getChatboxAIModelList.mock.calls.length
-
+    await act(async () => {
+      await result.current.refetch()
+    })
+    const calls = mocks.getChatboxAIModelList.mock.calls.length
     serverPlan = 'pro'
     rerender({ detail: proDetail, licenseKey: 'active-key' })
-    await waitFor(() => expect(result.current.locked).toBe(false))
-    expect(mocks.getChatboxAIModelList).toHaveBeenCalledTimes(requests + 1)
-
-    serverPlan = 'lite'
-    rerender({ detail: { name: 'Chatbox AI Lite', plan: 'lite' }, licenseKey: 'active-key' })
-    await waitFor(() => expect(result.current.chatboxAIModelList?.license.plan).toBe('lite'))
-    expect(result.current.locked).toBe(true)
-  })
-
-  it('refetches when an active Pro trial ends so advanced models lock again', async () => {
-    const proTrial = {
-      canClaim: false,
-      startsAt: new Date(Date.now() - 60_000).toISOString(),
-      expiresAt: new Date(Date.now() + 100).toISOString(),
-    }
-    mocks.getChatboxAIModelList.mockImplementation(async () => ({
-      ...catalog('lite'),
-      license: { plan: 'lite', proTrial },
-    }))
-    const { result } = mount(null)
-    await waitFor(() => expect(result.current.chatboxAIModelList?.license.plan).toBe('lite'))
-    expect(result.current.locked).toBe(false)
-    const requests = mocks.getChatboxAIModelList.mock.calls.length
-
-    await waitFor(() => expect(mocks.getChatboxAIModelList).toHaveBeenCalledTimes(requests + 1), { timeout: 3000 })
-    await waitFor(() => expect(result.current.locked).toBe(true))
-  })
-
-  it('refreshes on app focus even while the model cache is fresh', async () => {
-    const { result } = mount(null)
-    await waitFor(() => expect(result.current.chatboxAIModelList?.license.plan).toBe('free'))
-    serverPlan = 'pro'
-    act(() => client.getQueryCache().onFocus())
-    await waitFor(() => expect(result.current.locked).toBe(false))
-  })
-
-  it('rechecks access when the license becomes disabled without changing its plan', async () => {
-    serverPlan = 'pro'
-    const { result, rerender } = mount({ ...proDetail, status: 'active' })
-    await waitFor(() => expect(result.current.locked).toBe(false))
-    serverPlan = 'free'
-    rerender({ detail: { ...proDetail, status: 'disabled' }, licenseKey: 'active-key' })
-    await waitFor(() => expect(result.current.locked).toBe(true))
-  })
-
-  it('refreshes model access after the manual-key detail query receives an upgrade', async () => {
-    mocks.getLicenseDetailRealtime.mockResolvedValue({ data: freeDetail })
-    const { result } = renderHook(
-      () => {
-        useLicenseActivation({
-          settings: {
-            licenseKey: 'active-key',
-            memorizedManualLicenseKey: 'active-key',
-            licenseInstances: { 'active-key': 'instance' },
-            licenseActivationMethod: 'manual',
-          },
-        })
-        return useChatboxAIModels()
-      },
-      { wrapper }
-    )
-    await waitFor(() => expect(result.current.chatboxAIModelList?.license.plan).toBe('free'))
-    serverPlan = 'pro'
-    mocks.getLicenseDetailRealtime.mockResolvedValue({ data: proDetail })
+    await act(async () => {})
+    expect(mocks.getChatboxAIModelList).toHaveBeenCalledTimes(calls)
     await act(async () => {
-      await client.refetchQueries({ queryKey: ['license-detail', 'active-key'] })
+      await result.current.refetch()
     })
     await waitFor(() => expect(result.current.chatboxAIModelList?.license.plan).toBe('pro'))
   })
-
-  it('does not refetch for quota-only detail updates or another selected key', async () => {
-    const { result, rerender } = mount()
-    await waitFor(() => expect(result.current.chatboxAIModelList?.license.plan).toBe('free'))
-    const requests = mocks.getChatboxAIModelList.mock.calls.length
-    const quotaUpdate = { ...freeDetail, unified_token_usage: 123 }
-    rerender({ detail: quotaUpdate, licenseKey: 'active-key' })
-    rerender({ detail: proDetail, licenseKey: 'other-key' })
-    await act(async () => {})
-    expect(mocks.getChatboxAIModelList).toHaveBeenCalledTimes(requests)
-    expect(result.current.locked).toBe(true)
+  it('does not poll a catalog after a trial expires or refresh it on app focus', async () => {
+    vi.useFakeTimers()
+    try {
+      mocks.getChatboxAIModelList.mockResolvedValue({
+        ...catalog('lite'),
+        license: { plan: 'lite', proTrial: { expiresAt: new Date(Date.now() + 100).toISOString() } },
+      })
+      const { result } = mount(null)
+      await act(async () => {
+        await result.current.refetch()
+      })
+      await act(async () => vi.advanceTimersByTimeAsync(60_000))
+      await act(async () => client.getQueryCache().onFocus())
+      expect(mocks.getChatboxAIModelList).toHaveBeenCalledOnce()
+    } finally {
+      vi.useRealTimers()
+    }
   })
-
-  it('invalidates inactive language variants only for the active key', async () => {
-    const zhKey = ['chatbox-ai-models', 'zh-Hans', 'active-key']
-    const otherKey = ['chatbox-ai-models', 'en', 'other-key']
-    for (const key of [queryKey, zhKey, otherKey]) client.setQueryData(key, { modelList: catalog('free') })
-    renderHook(() => useRefreshChatboxAIModelsOnLicenseChange('active-key', proDetail), { wrapper })
-    await waitFor(() => expect(client.getQueryState(queryKey)?.isInvalidated).toBe(true))
-    expect(client.getQueryState(zhKey)?.isInvalidated).toBe(true)
-    expect(client.getQueryState(otherKey)?.isInvalidated).toBe(false)
-  })
-
-  it('discards an initial catalog response started before the plan changed', async () => {
-    let resolveOldCatalog!: (value: ChatboxAIModelList) => void
-    mocks.getChatboxAIModelList.mockImplementationOnce(
-      () =>
-        new Promise<ChatboxAIModelList>((resolve) => {
-          resolveOldCatalog = resolve
-        })
-    )
-    const { result, rerender } = mount(null)
-    await waitFor(() => expect(mocks.getChatboxAIModelList).toHaveBeenCalledTimes(1))
-    serverPlan = 'pro'
-    rerender({ detail: proDetail, licenseKey: 'active-key' })
-    await waitFor(() => expect(result.current.locked).toBe(false))
-    await act(async () => resolveOldCatalog(catalog('free')))
-    expect(result.current.chatboxAIModelList?.license.plan).toBe('pro')
-  })
-
-  it('keeps server access authoritative when a detail refresh triggers a failed catalog request', async () => {
-    const { result, rerender } = mount()
-    await waitFor(() => expect(result.current.chatboxAIModelList?.license.plan).toBe('free'))
-    mocks.getModelManifest.mockRejectedValueOnce(new Error('offline'))
-    rerender({ detail: proDetail, licenseKey: 'active-key' })
+  it('reports an explicit refresh failure without retrying in the background', async () => {
+    mocks.getModelManifest.mockRejectedValue(new Error('offline'))
+    const { result } = mount()
+    await act(async () => {
+      await result.current.refetch()
+    })
     await waitFor(() => expect(result.current.isError).toBe(true))
-    expect(result.current.locked).toBe(true)
+    expect(mocks.getModelManifest).toHaveBeenCalledOnce()
   })
-})
-
-it('uses backend image prices and descriptions from model_list, not legacy manifest prices', async () => {
-  mocks.getModelManifest.mockResolvedValue({
-    models: [],
-    imageModels: [{ modelId: 'image', modelName: 'Old', points_per_image: 1 }],
-  })
-  mocks.getChatboxAIModelList.mockResolvedValue({
-    ...catalog('pro'),
-    imageModels: [{ modelId: 'image', modelName: 'Image', description: 'Image model', points_per_image: 27000 }],
-  })
-  const { result } = mount(proDetail)
-  await waitFor(() =>
-    expect(result.current.chatboxAIImageModels).toEqual([
-      expect.objectContaining({ nickname: 'Image', description: 'Image model', pointsPerImage: 27000 }),
-    ])
-  )
 })

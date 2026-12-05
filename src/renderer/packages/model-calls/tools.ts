@@ -29,9 +29,7 @@ function extractSearchActionFromResult<T = any>(result: {
       try {
         const jsonObject = JSON.parse(jsonString) as T
         return jsonObject
-      } catch (error) {
-        console.warn('Failed to parse JSON string:', jsonString, error)
-      }
+      } catch (error) {}
     }
   }
 
