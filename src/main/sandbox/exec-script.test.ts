@@ -20,6 +20,13 @@ describe('stripCodesignNoise', () => {
 })
 
 describe('buildSandboxStdinScript', () => {
+  test('PowerShell node uses the bundled runtime rather than a host PATH executable', () => {
+    const binary = "C:\\App's Folder\\electron.exe"
+    const script = buildSandboxStdinScript('node -e "console.log(process.execPath)"', 'powershell', binary, false, true)
+    expect(script).toContain('function node')
+    expect(script).toContain("& 'C:\\App''s Folder\\electron.exe' @args")
+    expect(script).toContain("$env:ELECTRON_RUN_AS_NODE = '1'")
+  })
   test('restores a quoted, stable session temp after MXC initialization', () => {
     const temp = "C:\\session's folder\\tmp"
     const node = buildSandboxStdinScript('console.log(process.env.TEMP)', 'node', 'unused', false, true, temp)

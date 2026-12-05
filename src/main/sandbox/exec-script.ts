@@ -103,7 +103,8 @@ export function buildSandboxStdinScript(
     return isolatedTemp ? `process.env.TEMP=process.env.TMP=${JSON.stringify(isolatedTemp)};\n${code}` : code
   if (language === 'powershell')
     return buildPowerShellStdinScript(
-      isolatedTemp ? `$env:TEMP = $env:TMP = '${isolatedTemp.replaceAll("'", "''")}'\n${code}` : code
+      isolatedTemp ? `$env:TEMP = $env:TMP = '${isolatedTemp.replaceAll("'", "''")}'\n${code}` : code,
+      nodeExecPath
     )
   const nodeShim = injectNodeShim ? `node() { ELECTRON_RUN_AS_NODE=1 ${shellQuote(nodeExecPath)} "$@"; }\n` : ''
   const windowsCdShim = injectWindowsCdShim ? WINDOWS_CD_SHIM : ''

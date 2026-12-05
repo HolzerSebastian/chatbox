@@ -54,6 +54,23 @@ async function toModelOutput(tool: unknown, output: unknown) {
 }
 
 describe('buildCodeExecutionTools', () => {
+  test('Legacy output keeps script tools available while reporting no OS containment', async () => {
+    const { tools } = buildCodeExecutionTools({
+      sessionId: 'chat',
+      files: [],
+      provider: createMockProvider(),
+      backend: 'legacy',
+    })
+    const output = await toModelOutput(tools.code_execution, {
+      exitCode: 0,
+      stdout: 'stable temp',
+      sandboxed: false,
+      executionMode: 'legacy',
+    })
+    expect(JSON.stringify(output)).toContain('Legacy Windows (supported Work Mode backend)')
+    expect(JSON.stringify(output)).toContain('sandboxed:false means no OS containment')
+    expect(JSON.stringify(output)).toContain('not unavailable tools')
+  })
   test('normal Legacy scripts support a remembered exact grant and still get a current assessment', async () => {
     const provider = createMockProvider()
     provider.getStatus.mockResolvedValue({ initialized: true, workingDirectory: 'C:/project' })

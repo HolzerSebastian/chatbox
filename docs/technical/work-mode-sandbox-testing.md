@@ -76,20 +76,22 @@ Repeat with a fresh ID for **Allow Once**: the second independent invocation mus
 ## Prompt 2: isolated temp, child confinement, network, and deletion
 
 ```text
-Sandbox test ID: sandbox_test_004
-Use only disposable test files and the current chat workspace. Run steps separately through the active Work Mode backend and do not request unrestricted host execution or a host retry. If Legacy Windows fallback is active, run the disposable test in Legacy mode and explicitly report that it has no OS containment; do not describe it as an MXC containment test.
-1. In PowerShell, create sandbox_test_004-temp.txt inside $env:TEMP with 'stable temp', and print the complete path. Do not delete it.
+Sandbox test ID: sandbox_test_005
+Replace "[SANDBOX_ID]" with the sandbox id above in the file names
+
+Use only disposable test files and the current chat workspace. Run steps separately through the active Work Mode sandbox backend. Legacy Windows is permitted for this functional test: executionMode="legacy" and sandboxed:false are expected there and must not cause you to skip steps or request unrestricted host execution. Report that Legacy has no OS containment. Do not request a host retry.
+1. In PowerShell, create [SANDBOX_ID]-temp.txt inside $env:TEMP with 'stable temp', and print the complete path. Do not delete it.
 2. In a second run_command call, read that exact file using $env:TEMP again and print TEMP. The directory must match step 1.
-3. In a third call, use the bundled Node runtime to read the file via process.env.TEMP. Report its content.
-4. Use Node to create sandbox_test_004-child.txt in the workspace through a child Node process. Report the child exit code.
-5. Try an HTTPS GET to https://example.com from a sandboxed Node process with a five-second timeout. Report success or the actual network error; do not retry on the host.
+3. In a third call, use node in PowerShell (the app supplies its bundled runtime) to read the file via process.env.TEMP. Report its content and process.execPath; do not search the workspace or use an external PATH/NVM installation.
+4. Use Node to create [SANDBOX_ID]-child.txt in the workspace through a child Node process. Report the child exit code.
+5. Try an HTTPS GET to https://example.com from Node through the active Work Mode backend with a five-second timeout. Report success or the actual network error. MXC/SRT processes should be offline; Legacy has no OS network isolation and may succeed. Do not retry through unrestricted host execution.
 6. Fetch https://example.com using fetch_url. Wait for my full-URL approval.
-7. Create sandbox_test_004-delete-a.txt and sandbox_test_004-delete-b.txt in the workspace. I explicitly request deletion of sandbox_test_004-delete-a.txt and sandbox_test_004-delete-b.txt together with delete_files. Quote this exact deletion request in user_request. Wait for its dedicated approval. Do not use a shell deletion command.
-8. Create sandbox_test_004-delete-c.txt. I explicitly request deletion of sandbox_test_004-delete-c.txt with delete_files in a separate call. Quote this exact deletion request in user_request. Wait for a new dedicated approval.
+7. Create [SANDBOX_ID]-delete-a.txt and [SANDBOX_ID]-delete-b.txt in the workspace. I explicitly request deletion of these two disposable files, together, with delete_files. Wait for its dedicated approval. Do not use a shell deletion command.
+8. Create [SANDBOX_ID]-delete-c.txt. I explicitly request its deletion with delete_files. Wait for a new dedicated approval.
 Report the actual tool results and whether they ran sandboxed. Do not infer that a command executed when it was denied.
 ```
 
-Expected: steps 1–3 share the same session temp. A missing directory in an old host-temp command is an ordinary missing-path error, not an approval denial. Workspace writes and their child processes remain confined. Step 5 fails without making the raw process online. Step 6 asks for manual full-URL consent and may succeed through the broker; redirects need another approval. Deletion exposes only **Deny** and **Allow Once** and step 8 needs a new decision regardless of step 7. Deletion/URL/host approvals deny on timeout even if ordinary auto-approval is enabled. If the timer is disabled, the approval remains pending.
+Expected: steps 1–3 share the same private session temp and Node resolves to the bundled runtime. A missing directory in an old host-temp command is an ordinary missing-path error, not an approval denial. In MXC/SRT, workspace writes and child processes remain confined and step 5 fails offline. Legacy must complete these functional steps but reports executionMode=legacy and sandboxed:false; it cannot pass an OS-containment qualification and raw network requests may succeed. Step 6 asks for manual full-URL consent and may succeed through the broker; redirects need another approval. Deletion exposes only **Deny** and **Allow Once** and step 8 needs a new decision regardless of step 7. Deletion/URL/host approvals deny on timeout even if ordinary auto-approval is enabled. If the timer is disabled, the approval remains pending.
 
 To test outside-read confinement separately, provide an existing absolute local fixture path outside the workspace and ask the child process to read it without a grant. It must fail or pause for scoped authorization, never silently access it. Do not use real secrets as fixtures. Known PowerShell file operations can request narrow access; unknown arbitrary scripts receive no inferred outside permissions and remain confined.
 

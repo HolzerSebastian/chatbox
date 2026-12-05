@@ -45,6 +45,7 @@ import {
   searchFiles,
   writeFile,
 } from './manager'
+import { mxcSystemPaths } from './mxc'
 import { persistSandboxArtifact, removeSessionArtifacts } from './persist-artifact'
 import { configureSandboxPreferences } from './preferences'
 import { validateTrustedFolder } from './trusted-folders'
@@ -251,7 +252,7 @@ console.log(JSON.stringify(payload))
     expect(payload).toEqual({
       platform: 'win32',
       cwd: workDir,
-      home: workDir,
+      home: mxcSystemPaths().userProfile,
       temp: path.join(workDir, '.kid-chat', 'tmp'),
       marker,
     })

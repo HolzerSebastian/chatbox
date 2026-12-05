@@ -15,6 +15,8 @@ export type SandboxExecErrorCode = (typeof SANDBOX_EXEC_ERROR_CODES)[keyof typeo
 export type SandboxExecLanguage = 'node' | 'powershell' | 'bash'
 
 export interface SandboxExecResult {
+  /** Supported Work Mode backend; `sandboxed` separately describes OS containment. */
+  executionMode?: 'sandbox' | 'legacy' | 'host'
   /** Legacy Windows execution is explicitly unconfined. */
   sandboxed?: boolean
   stdout: string

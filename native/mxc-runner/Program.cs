@@ -33,6 +33,8 @@ try
             systemRoot = Path.GetDirectoryName(Environment.SystemDirectory),
             programFiles = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
             localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            roamingAppData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData, Environment.SpecialFolderOption.DoNotVerify),
+            userProfile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile, Environment.SpecialFolderOption.DoNotVerify),
             systemDrive = Path.GetPathRoot(Environment.SystemDirectory)
         }); return 0;
     }

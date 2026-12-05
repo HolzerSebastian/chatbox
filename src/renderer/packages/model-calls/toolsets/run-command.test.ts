@@ -82,6 +82,25 @@ beforeEach(() => {
 })
 
 describe('run_command', () => {
+  test('Legacy receipt identifies a supported backend rather than unavailable tools or host retry', async () => {
+    const { tool } = buildRunCommandTool({
+      sessionId: 'chat',
+      platform: 'win32',
+      backend: 'legacy',
+      workingDirectories: [],
+      approvalMode: 'smart',
+      requestSmartApproval: vi.fn(),
+    })
+    const output = await toModelOutput(tool, {
+      exitCode: 0,
+      stdout: 'stable temp',
+      sandboxed: false,
+      executionMode: 'legacy',
+    })
+    expect(JSON.stringify(output)).toContain('Legacy Windows (supported Work Mode backend)')
+    expect(JSON.stringify(output)).toContain('not unavailable tools')
+    expect(JSON.stringify(output)).toContain('OS sandbox: not used')
+  })
   test.each(['legacy', 'mxc', 'host'] as const)(
     'normal %s commands have assessed persistent approvals bound to identity',
     async (backend) => {

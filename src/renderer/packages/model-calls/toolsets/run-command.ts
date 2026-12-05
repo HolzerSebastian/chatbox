@@ -53,6 +53,7 @@ interface RunCommandInput {
 }
 
 interface RunCommandResult {
+  executionMode?: 'sandbox' | 'legacy' | 'host'
   success: boolean
   exitCode: number | null
   stdout: string
@@ -77,6 +78,12 @@ function formatRunCommandOutput(output: unknown): string {
   const sandboxDenied = record?.sandboxDenied === true
   const escalationIgnoredReason = stringField(record, 'escalationIgnored')
   const sections = [`Exit code: ${exitCode ?? 'unknown'}`]
+  const executionMode = stringField(record, 'executionMode')
+  if (executionMode === 'legacy')
+    sections.push(
+      'Execution mode: Legacy Windows (supported Work Mode backend). Commands and file tools remain available; sandboxed:false means no OS containment, not unavailable tools or an unrestricted host retry.'
+    )
+  else if (executionMode) sections.push(`Execution mode: ${executionMode}`)
   if (typeof record?.sandboxed === 'boolean') sections.push(`OS sandbox: ${record.sandboxed ? 'enabled' : 'not used'}`)
   if (cwd) sections.push(`Working directory: ${cwd}`)
   if (stdout) sections.push(`Stdout:\n${stdout}`)
@@ -163,6 +170,7 @@ export function buildRunCommandTool(context: RunCommandContext): { tool: ToolSet
 ## Command Execution
 Use \`run_command\` for project commands, shell commands, commands required by loaded skills, and Node.js scripts. The default shell is ${shell}${isWindows ? `; prefer PowerShell. ${legacy ? 'Available Bash/WSL runs through Legacy Windows with assessed command authorization.' : 'Choose shell="bash" only when requested or needed; Windows Bash/WSL requires a separate host authorization and administrator permission.'} Windows paths with forward slashes are valid in PowerShell` : ''}.
 Every command is assessed using the configured Fast Model. Normal exact commands support Allow Once and global/chat/project Allow Always. Critical operations require a fresh decision. Folder trust does not authorize arbitrary script effects.
+- In Windows PowerShell, \`node\` invokes the bundled runtime automatically. Use \`node -e\`, \`node script.js\` and \`process.execPath\` for child Node processes; do not search the workspace or depend on an external PATH/NVM Node installation.
 ${sandboxAvailable ? '- TEMP/TMP refer to isolated session storage, not the host temporary folder. For files from an older chat or the host temp folder, use their explicit absolute path with structured file tools so scoped access can be reviewed. Do not assume changing workdir changes TEMP.' : '- Host commands use host TEMP/TMP. There is no isolated session TEMP available for these commands.'}
 - Commands start in the selected workdir; do not prepend ${isWindows ? 'cd or Set-Location' : 'cd'}.
 ${executionGuidance}
@@ -439,6 +447,7 @@ ${executionGuidance}
               stdout: output.stdout,
               stderr: output.stderr,
               cwd: executedCwd,
+              executionMode: result.executionMode ?? (result.sandboxed === false ? 'legacy' : 'sandbox'),
               sandboxed: result.sandboxed ?? true,
               ...(output.outputFile ? { outputFile: output.outputFile } : {}),
               ...(result.sandbox?.denied ? { sandboxDenied: true } : {}),
@@ -535,6 +544,7 @@ ${executionGuidance}
             stdout: output.stdout,
             stderr: output.stderr,
             cwd: result.cwd ?? cwd ?? '(user home)',
+            executionMode: 'host',
             sandboxed: false,
             ...(output.outputFile ? { outputFile: output.outputFile } : {}),
             ...(result.cancelled ? { cancelled: true } : {}),

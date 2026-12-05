@@ -75,21 +75,37 @@ function helperOperation(
 }
 
 let systemPathsCache:
-  | { systemRoot: string; programFiles: string; localAppData: string; systemDrive: string }
+  | {
+      systemRoot: string
+      programFiles: string
+      localAppData: string
+      roamingAppData: string
+      userProfile: string
+      systemDrive: string
+    }
   | undefined
 export function mxcSystemPaths(): {
   systemRoot: string
   programFiles: string
   localAppData: string
+  roamingAppData: string
+  userProfile: string
   systemDrive: string
 } {
   if (systemPathsCache) return systemPathsCache
   const result = helperOperation('--system-paths') as Record<string, unknown>
-  for (const key of ['systemRoot', 'programFiles', 'localAppData', 'systemDrive'])
+  for (const key of ['systemRoot', 'programFiles', 'localAppData', 'roamingAppData', 'userProfile', 'systemDrive'])
     if (typeof result[key] !== 'string' || !path.isAbsolute(result[key] as string))
       throw new Error('Windows did not provide valid native runtime paths')
   systemPathsCache = Object.freeze(
-    result as { systemRoot: string; programFiles: string; localAppData: string; systemDrive: string }
+    result as {
+      systemRoot: string
+      programFiles: string
+      localAppData: string
+      roamingAppData: string
+      userProfile: string
+      systemDrive: string
+    }
   )
   return systemPathsCache
 }

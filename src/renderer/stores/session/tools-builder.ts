@@ -441,6 +441,9 @@ When you create a Git commit that includes code changes, append this exact trail
     includeAgentTools && localProvider?.type === 'local' ? await platform.sandboxManagedPolicy?.() : undefined
   if (sandboxConfiguration?.fallbackReason)
     instructions += `\nLegacy Windows is active automatically because MXC is unavailable: ${JSON.stringify(sandboxConfiguration.fallbackReason)}. It uses application path checks without OS filesystem or network containment. This is not unrestricted host execution and does not require host-execution policy flags.\n`
+  if (sandboxConfiguration?.backend === 'legacy')
+    instructions +=
+      '\nLegacy Windows is the supported active Work Mode sandbox backend. It supports the registered command/script, file, bundled Node and child-process tools. executionMode="legacy" with sandboxed:false reports its lack of OS containment; it does not mean those tools are unavailable or require a host retry. A request to use the app sandbox or avoid host retries uses this selected Work Mode backend. Continue permitted tasks in Legacy and report the mode honestly. If the user specifically requires OS-enforced MXC/SRT containment and excludes Legacy, report that requirement cannot be met.\n'
   let sandboxWorkingDirectory: string | null = null
   const commandPlatform =
     includeAgentTools && (codeExecution || (!legacyCommandTools && options.commandExecution))

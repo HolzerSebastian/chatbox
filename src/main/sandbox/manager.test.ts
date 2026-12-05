@@ -39,6 +39,8 @@ vi.mock('./mxc', () => ({
     programFiles: 'C:/Program Files',
     systemDrive: 'C:/',
     localAppData: 'C:/Users/test/AppData/Local',
+    roamingAppData: 'C:/Users/test/AppData/Roaming',
+    userProfile: 'C:/Users/test',
   }),
   readWindowsManagedWorkPolicy: () => ({ runtimeReadPaths: [] }),
   isLocalWindowsPath: () => true,

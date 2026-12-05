@@ -1173,10 +1173,12 @@ export async function execCode(params: {
     envOverrides.GIT_CONFIG_NOSYSTEM = '1'
     envOverrides.GIT_CONFIG_GLOBAL = path.join(session.workingDirectory, '.kid-chat', 'gitconfig')
     if (isWindows) {
-      envOverrides.LOCALAPPDATA = mxcSystemPaths().localAppData
-      if (legacyWindows) envOverrides.APPDATA = path.join(userInfo().homedir, 'AppData', 'Roaming')
-      // Keep tool defaults inside the workspace; MXC enforces the actual boundary.
-      envOverrides.USERPROFILE = legacyWindows ? userInfo().homedir : session.workingDirectory
+      const systemPaths = mxcSystemPaths()
+      envOverrides.LOCALAPPDATA = systemPaths.localAppData
+      envOverrides.APPDATA = systemPaths.roamingAppData
+      // Windows known-folder APIs expand USERPROFILE, not just LOCALAPPDATA.
+      // Cwd and private TEMP remain independent of the real Windows profile.
+      envOverrides.USERPROFILE = envOverrides.HOME = systemPaths.userProfile
     }
   }
 
@@ -1553,6 +1555,7 @@ export async function runSandboxCommand(params: {
   return {
     ...result,
     cwd,
+    executionMode: result.sandboxed === false ? 'legacy' : 'sandbox',
     sandboxed: result.sandboxed ?? true,
     ...(retryOf ? { retryOf } : {}),
     sandbox: { denied, ...(denied ? { confidence: 'heuristic' as const } : {}) },

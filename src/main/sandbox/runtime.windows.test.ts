@@ -1,0 +1,147 @@
+import { randomUUID } from 'node:crypto'
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { createServer } from 'node:http'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+import { afterEach, describe, expect, test, vi } from 'vitest'
+
+const state = vi.hoisted(() => ({ mxc: true, supported: false }))
+vi.mock('electron', () => ({
+  app: {
+    isPackaged: false,
+    getAppPath: () => process.cwd(),
+    getPath: () => path.join(tmpdir(), `kid-chat-runtime-app-${process.pid}`),
+  },
+}))
+vi.mock('../util', () => ({ getLogger: () => ({ info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() }) }))
+vi.mock('./mxc', async (importOriginal) => {
+  const native = await importOriginal<typeof import('./mxc')>()
+  if (process.platform === 'win32') state.supported = native.probeMxc().available
+  return {
+    ...native,
+    readWindowsManagedWorkPolicy: () => DEFAULT_MANAGED_WORK_POLICY,
+    probeMxc: () => ({ available: state.mxc && state.supported, reason: 'Local runtime qualification fixture' }),
+  }
+})
+
+import { DEFAULT_MANAGED_WORK_POLICY } from '../../shared/work-mode-policy'
+import { getStatus, initSandboxWithTempDir, resetSandbox, runSandboxCommand } from './manager'
+import { mxcSystemPaths } from './mxc'
+import { configureSandboxPreferences } from './preferences'
+
+let root: string | undefined
+let sessionId: string | undefined
+afterEach(async () => {
+  if (sessionId) {
+    const temporary = getStatus(sessionId).temporaryDirectory
+    await resetSandbox(sessionId)
+    if (temporary) {
+      const sessionRoot = path.resolve(path.dirname(path.dirname(temporary)))
+      const expectedRoot = path.resolve(tmpdir(), 'chatbox-sandbox', sessionId)
+      if (path.relative(expectedRoot, sessionRoot) !== '') throw new Error('Unexpected disposable session root')
+      rmSync(sessionRoot, { recursive: true, force: true })
+    }
+  }
+  if (root) rmSync(root, { recursive: true, force: true })
+  root = sessionId = undefined
+  configureSandboxPreferences(() => undefined)
+})
+function psString(value: string): string {
+  return `'${value.replaceAll("'", "''")}'`
+}
+
+describe.skipIf(process.platform !== 'win32')('PowerShell bundled runtime: Prompt 2 functional steps', () => {
+  test.for(['mxc', 'legacy'] as const)(
+    '%s runs temp reads, bundled Node, children and reports actual network behavior',
+    { timeout: 60_000 },
+    async (mode, context) => {
+      if (mode === 'mxc' && !state.supported) return context.skip()
+      state.mxc = mode === 'mxc'
+      root = mkdtempSync(path.join(tmpdir(), 'kid-chat-powershell-runtime-'))
+      sessionId = `runtime-${randomUUID()}`
+      configureSandboxPreferences(() => ({ backend: 'mxc', trustedFolders: [] }))
+      expect(await initSandboxWithTempDir(sessionId, [root])).toMatchObject({ success: true })
+      let calls = 0
+      const run = async (command: string) => {
+        const result = await runSandboxCommand({
+          sessionId,
+          toolCallId: `call-${++calls}`,
+          command,
+          shell: 'powershell',
+          timeout: 15_000,
+        })
+        expect(result, result.stderr).toMatchObject({
+          exitCode: 0,
+          executionMode: mode === 'legacy' ? 'legacy' : 'sandbox',
+          sandboxed: mode !== 'legacy',
+        })
+        return result.stdout.trim()
+      }
+      const first = await run(
+        "$p=Join-Path $env:TEMP 'stable.txt'; Set-Content -LiteralPath $p -Value 'stable temp' -NoNewline; Write-Output $p"
+      )
+      const repeated = JSON.parse(
+        await run(
+          "[pscustomobject]@{temp=$env:TEMP;content=Get-Content -LiteralPath (Join-Path $env:TEMP 'stable.txt') -Raw} | ConvertTo-Json -Compress"
+        )
+      )
+      expect(path.dirname(first)).toBe(repeated.temp)
+      expect(repeated.content).toBe('stable temp')
+      const node = JSON.parse(
+        await run(
+          `$env:PATH='C:\\kid-chat-nonexistent-runtime'; node -e ${psString("const fs=require('fs'),p=require('path');console.log(JSON.stringify({temp:process.env.TEMP,content:fs.readFileSync(p.join(process.env.TEMP,'stable.txt'),'utf8'),runtime:process.execPath}))")}`
+        )
+      )
+      expect(node.content).toBe('stable temp')
+      expect(node.temp).toBe(repeated.temp)
+      expect(path.relative(process.execPath, node.runtime)).toBe('')
+      const childCode = "require('fs').writeFileSync('child.txt','child node')"
+      const child = JSON.parse(
+        await run(
+          `node -e ${psString(`const c=require('child_process').spawnSync(process.execPath,['-e',${JSON.stringify(childCode)}]);console.log(JSON.stringify({status:c.status,stderr:String(c.stderr)}))`)}`
+        )
+      )
+      expect(child, child.stderr).toMatchObject({ status: 0 })
+      expect(readFileSync(path.join(root, 'child.txt'), 'utf8')).toBe('child node')
+      const profile = JSON.parse(
+        await run(
+          "[pscustomobject]@{local=$env:LOCALAPPDATA;known=[Environment]::GetFolderPath('LocalApplicationData');roaming=$env:APPDATA;user=$env:USERPROFILE} | ConvertTo-Json -Compress"
+        )
+      )
+      const system = mxcSystemPaths()
+      for (const value of [profile.local, profile.known]) {
+        const relative = path.relative(system.localAppData, value)
+        if (mode === 'legacy') expect(relative).toBe('')
+        else {
+          // MXC virtualizes LocalAppData into its package beneath the real profile.
+          expect(path.isAbsolute(relative)).toBe(false)
+          expect(relative.split(path.sep)).not.toContain('..')
+          expect(relative).toMatch(/^Packages[\\/]sandbox\.[^\\/]+[\\/]AC$/i)
+        }
+      }
+      expect(path.relative(system.roamingAppData, profile.roaming)).toBe('')
+      expect(path.relative(system.userProfile, profile.user)).toBe('')
+      expect(existsSync(path.join(root, 'AppData'))).toBe(false)
+      let hits = 0
+      const server = createServer((_request, response) => {
+        hits++
+        response.end('local fixture')
+      })
+      await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+      try {
+        const address = server.address()
+        if (!address || typeof address === 'string') throw new Error('No local fixture port')
+        const url = `http://127.0.0.1:${address.port}/fixture`
+        const network = JSON.parse(
+          await run(
+            `node -e ${psString(`try { const req=require('http').get(${JSON.stringify(url)},r=>{r.resume();r.on('end',()=>console.log(JSON.stringify({result:'success',status:r.statusCode})));});req.setTimeout(5000,()=>req.destroy(new Error('timeout')));req.on('error',e=>console.log(JSON.stringify({result:'blocked',code:e.code||e.message}))); } catch(e) { console.log(JSON.stringify({result:'blocked',code:e.code||e.message})); }`)}`
+          )
+        )
+        expect(network.result).toBe(mode === 'legacy' ? 'success' : 'blocked')
+        expect(hits).toBe(mode === 'legacy' ? 1 : 0)
+      } finally {
+        await new Promise<void>((resolve) => server.close(() => resolve()))
+      }
+    }
+  )
+})

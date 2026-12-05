@@ -37,6 +37,8 @@ vi.mock('./mxc', () => ({
     programFiles: 'C:/Program Files',
     systemDrive: 'C:/',
     localAppData: USER_DATA,
+    roamingAppData: USER_DATA,
+    userProfile: USER_DATA,
   }),
   runMxc: async ({ script }: { script: string }) => {
     let stdout = ''

@@ -120,6 +120,10 @@ function formatCodeExecutionOutput(output: unknown): string {
   const errorCode = stringField(record, 'errorCode')
   const exitCode = numberField(record, 'exitCode')
   const sections = [`Exit code: ${exitCode ?? 'unknown'}`]
+  if (stringField(record, 'executionMode') === 'legacy')
+    sections.push(
+      'Execution mode: Legacy Windows (supported Work Mode backend). Script and file tools remain available; sandboxed:false means no OS containment, not unavailable tools or unrestricted host execution.'
+    )
   if (errorCode) sections.push(`Error code: ${errorCode}`)
   if (stdout) sections.push(`Stdout:\n${stdout}`)
   if (stderr) sections.push(`Stderr:\n${stderr}`)
@@ -386,6 +390,11 @@ export function buildCodeExecutionTools(context: CodeExecutionContext): {
         stderr: truncateOutput(result.stderr),
         exitCode: cancelled ? 130 : result.exitCode,
         errorCode: result.errorCode,
+        ...(result.sandboxed === false
+          ? { executionMode: 'legacy' as const }
+          : result.executionMode
+            ? { executionMode: result.executionMode }
+            : {}),
         ...(result.sandboxed === false ? { sandboxed: false } : {}),
         ...(cancelled ? { cancelled: true } : {}),
       }
