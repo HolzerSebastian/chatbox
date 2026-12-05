@@ -104,7 +104,8 @@ describe('document embedding and retrieval through the configured provider', () 
         embeddingDimension: 1536,
       })
       expect(record!.embeddedChunks).toBe(record!.totalChunks)
-      expect(state.requests[0]).toEqual({ model: 'exact.embedding:id', count: 1 })
+      expect(state.requests[0].model).toBe('exact.embedding:id')
+      if (size <= 218) expect(state.requests[0].count).toBe(1)
       if (size > 218) expect(state.requests.some((r) => r.count > 1)).toBe(true)
       expect(state.requests.every((r) => r.model === 'exact.embedding:id' && r.count <= 50)).toBe(true)
       const previousDefault = state.settings.defaultEmbeddingModel.model

@@ -1,5 +1,6 @@
 import fs from 'node:fs'
 import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest'
+import { APICallError } from 'ai'
 
 const { embedManyMock, testDir } = vi.hoisted(() => {
   const os = require('node:os') as typeof import('node:os')
@@ -70,6 +71,44 @@ afterAll(() => {
 })
 
 describe('session attachment indexing worker', () => {
+  test('honors Retry-After for rate limits and does not retry authentication failures', async () => {
+    vi.useFakeTimers()
+    const rateLimit = new APICallError({
+      message: 'rate limited',
+      url: 'https://example.test/embeddings',
+      requestBodyValues: {},
+      statusCode: 429,
+      responseHeaders: { 'retry-after': '2' },
+    })
+    embedManyMock.mockRejectedValueOnce(rateLimit).mockResolvedValueOnce({ embeddings: [[1, 0]] })
+    try {
+      const result = worker.embedManyWithRetry({} as never, ['unchanged text'])
+      await vi.advanceTimersByTimeAsync(1999)
+      expect(embedManyMock).toHaveBeenCalledTimes(1)
+      await vi.advanceTimersByTimeAsync(1)
+      expect((await result).embeddings).toEqual([[1, 0]])
+      expect(embedManyMock).toHaveBeenCalledTimes(2)
+      expect(
+        embedManyMock.mock.calls.every(
+          ([request]) => request.maxRetries === 0 && request.values[0] === 'unchanged text'
+        )
+      ).toBe(true)
+      embedManyMock.mockReset()
+      const unauthorized = new APICallError({
+        message: 'unauthorized',
+        url: 'https://example.test/embeddings',
+        requestBodyValues: {},
+        statusCode: 401,
+      })
+      embedManyMock.mockRejectedValue(unauthorized)
+      await expect(worker.embedManyWithRetry({} as never, ['text'])).rejects.toBe(unauthorized)
+      expect(embedManyMock).toHaveBeenCalledTimes(1)
+    } finally {
+      embedManyMock.mockReset()
+      vi.useRealTimers()
+    }
+  })
+
   test('fails a hung embedding request after the maximum wait time', async () => {
     vi.useFakeTimers()
     embedManyMock.mockImplementation(() => new Promise(() => undefined))

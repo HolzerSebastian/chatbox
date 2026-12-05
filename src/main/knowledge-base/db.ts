@@ -2,7 +2,7 @@ import { noopLogger } from '@mastra/core/logger'
 import fs from 'node:fs'
 import path from 'node:path'
 import type { Client } from '@libsql/client'
-import { LibSQLVector } from '@mastra/libsql'
+import { IndexingVectorStore as LibSQLVector } from '../rag-indexing-vector-store'
 import { app } from 'electron'
 
 import { getLogger } from '../util'

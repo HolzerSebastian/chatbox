@@ -14,6 +14,7 @@ export async function calculateAttachmentTokens(
   task: ComputationTask,
   signal?: AbortSignal
 ): Promise<TaskResult> {
+  const start = performance.now()
   const { sessionId, messageId, attachmentId, attachmentType, tokenizerType, contentMode = 'full' } = task
   if (signal?.aborted) return { success: false, error: 'cancelled', silent: true }
   const storageKey = attachment.storageKey
@@ -65,6 +66,7 @@ export async function calculateAttachmentTokens(
   const lineCount = lines.length
   const byteLength = new TextEncoder().encode(content).length
 
+  const tokenizationStart = performance.now()
   const tokenContent = buildAttachment({
     index: 1,
     name: sourceName,
@@ -78,6 +80,15 @@ export async function calculateAttachmentTokens(
         lowPriority: true,
       })
     : estimateTokensForTokenizerType(tokenContent, tokenizerType)
+  log.info('[RAG] Attachment tokenization performance', {
+    attachmentId,
+    contentMode,
+    tokenizerType,
+    byteLength,
+    tokens,
+    tokenizationMs: performance.now() - tokenizationStart,
+    totalMs: performance.now() - start,
+  })
 
   return {
     success: true,

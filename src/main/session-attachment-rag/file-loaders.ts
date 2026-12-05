@@ -7,11 +7,13 @@ import { SESSION_ATTACHMENT_RAG_LOG_PREFIX } from '../../shared/session-attachme
 
 import { getStoreBlob } from '../store-node'
 import { getLogger } from '../util'
+import { clearIndexingModelCache, indexEmbeddingBatches, IndexingMetrics } from '../rag-indexing'
 import { buildAttachmentChunks, buildEmbeddedText, selectAttachmentChunkingPipeline } from './chunking'
 import {
   deleteAttachmentGraph,
   deleteAttachmentIndexOrThrow,
   getSessionAttachment,
+  getDatabase,
   getVectorStore,
   hasAttachmentVectorIndex,
   listPendingSessionAttachments,
@@ -33,7 +35,6 @@ import {
 } from './model-providers'
 
 const log = getLogger('session-attachment-rag:file-loaders')
-const BATCH_SIZE = 50
 const EMBEDDING_MAX_RETRIES = 2
 const EMBEDDING_RETRY_DELAY_MS = 1000
 const DEFAULT_EMBEDDING_BATCH_TIMEOUT_MS = 60_000
@@ -71,7 +72,12 @@ function getEmbeddingBatchTimeoutMs() {
 export interface SessionAttachmentWorkerDependencies {
   getContent(storageKey: string): Promise<string | null | undefined>
   resolveEmbeddingProvider(): Promise<SessionAttachmentEmbeddingProviderResolution>
-  embedValues(model: EmbeddingModel, values: string[]): Promise<number[][]>
+  embedValues(
+    model: EmbeddingModel,
+    values: string[],
+    signal?: AbortSignal,
+    metrics?: IndexingMetrics
+  ): Promise<number[][]>
 }
 
 async function ensureAttachmentNotCanceled(attachmentId: number) {
@@ -105,18 +111,26 @@ function isTransientEmbeddingError(error: unknown): boolean {
   return false
 }
 
-export async function embedManyWithRetry(model: EmbeddingModel, values: string[]) {
+export async function embedManyWithRetry(
+  model: EmbeddingModel,
+  values: string[],
+  signal?: AbortSignal,
+  metrics?: IndexingMetrics
+) {
   let attempt = 0
   const timeoutMs = getEmbeddingBatchTimeoutMs()
   const deadline = Date.now() + timeoutMs
 
   while (true) {
+    signal?.throwIfAborted()
     const remainingMs = deadline - Date.now()
     if (remainingMs <= 0) {
       throw new SessionAttachmentEmbeddingTimeoutError(timeoutMs)
     }
 
     const abortController = new AbortController()
+    const abort = () => abortController.abort()
+    signal?.addEventListener('abort', abort, { once: true })
     let timeoutId: ReturnType<typeof globalThis.setTimeout> | undefined
     const timeoutPromise = new Promise<never>((_resolve, reject) => {
       timeoutId = globalThis.setTimeout(() => {
@@ -131,11 +145,13 @@ export async function embedManyWithRetry(model: EmbeddingModel, values: string[]
           model,
           values,
           maxRetries: 0,
+          maxParallelCalls: 1,
           abortSignal: abortController.signal,
         }),
         timeoutPromise,
       ])
     } catch (error) {
+      if (signal?.aborted) throw error
       if (error instanceof SessionAttachmentEmbeddingTimeoutError) {
         throw error
       }
@@ -148,12 +164,28 @@ export async function embedManyWithRetry(model: EmbeddingModel, values: string[]
       log.warn(
         `${SESSION_ATTACHMENT_RAG_LOG_PREFIX} [FILE] Retrying embedding batch after transient error (attempt ${attempt}/${EMBEDDING_MAX_RETRIES}): ${message}`
       )
-      const retryDelayMs = EMBEDDING_RETRY_DELAY_MS * attempt
+      const headers =
+        error && typeof error === 'object' && 'responseHeaders' in error
+          ? (error as { responseHeaders?: Record<string, string> }).responseHeaders
+          : undefined
+      const retryAfter = headers?.['retry-after']
+      const retryAfterMs = retryAfter
+        ? Number.isFinite(Number(retryAfter))
+          ? Number(retryAfter) * 1000
+          : Date.parse(retryAfter) - Date.now()
+        : 0
+      const retryDelayMs = Math.max(EMBEDDING_RETRY_DELAY_MS * attempt, retryAfterMs || 0)
       if (Date.now() + retryDelayMs >= deadline) {
         throw new SessionAttachmentEmbeddingTimeoutError(timeoutMs)
       }
-      await setTimeout(retryDelayMs)
+      await setTimeout(retryDelayMs, undefined, { signal })
+      if (metrics) {
+        metrics.retryCount++
+        metrics.requestCount++
+        metrics.batchSizes.push(values.length)
+      }
     } finally {
+      signal?.removeEventListener('abort', abort)
       if (timeoutId !== undefined) {
         globalThis.clearTimeout(timeoutId)
       }
@@ -164,7 +196,8 @@ export async function embedManyWithRetry(model: EmbeddingModel, values: string[]
 const defaultWorkerDependencies: SessionAttachmentWorkerDependencies = {
   getContent: getStoreBlob,
   resolveEmbeddingProvider: getSessionAttachmentEmbeddingProviderWithResolution,
-  embedValues: async (model, values) => (await embedManyWithRetry(model, values)).embeddings,
+  embedValues: async (model, values, signal, metrics) =>
+    (await embedManyWithRetry(model, values, signal, metrics)).embeddings,
 }
 
 function validateEmbeddingBatch(embeddings: number[][], expectedCount: number, expectedDimension?: number) {
@@ -225,82 +258,83 @@ async function embedAttachmentChunks(params: {
   embeddingModel: EmbeddingModel
   embeddingDimension: number
   dependencies: SessionAttachmentWorkerDependencies
-  prefetchedFirstEmbedding?: number[]
+  metrics: IndexingMetrics
 }) {
-  const { attachment, chunks, startIndex, embeddingModel, embeddingDimension, dependencies, prefetchedFirstEmbedding } =
-    params
+  const { attachment, chunks, startIndex, embeddingModel, embeddingDimension, dependencies, metrics } = params
   const indexName = `sa_${attachment.id}`
-
-  for (let index = startIndex; index < chunks.length; index += BATCH_SIZE) {
-    await ensureAttachmentNotCanceled(attachment.id)
-    const batchChunks = chunks.slice(index, index + BATCH_SIZE)
-    const batchValues = batchChunks.map((chunk) => chunk.embeddedText)
-    console.info('[RAG] Embedding batch', {
-      attachmentId: attachment.id,
-      modelId: typeof embeddingModel === 'string' ? embeddingModel : embeddingModel.modelId,
-      batchStart: index,
-      batchSize: batchValues.length,
-      dimension: embeddingDimension,
-    })
-    let embeddings: number[][]
-    if (index === 0 && prefetchedFirstEmbedding) {
-      embeddings = [prefetchedFirstEmbedding]
-      if (batchValues.length > 1) {
-        embeddings.push(...(await dependencies.embedValues(embeddingModel, batchValues.slice(1))))
-      }
-    } else {
-      embeddings = await dependencies.embedValues(embeddingModel, batchValues)
-    }
-    validateEmbeddingBatch(embeddings, batchValues.length, embeddingDimension)
-    await ensureAttachmentNotCanceled(attachment.id)
-
-    await runVectorWrite(() =>
-      getVectorStore().upsert({
-        indexName,
-        ids: batchChunks.map((chunk) => `${indexName}_${chunk.chunkOrder}`),
-        vectors: embeddings,
-        metadata: batchChunks.map((chunk) => ({
-          attachmentId: attachment.id,
-          parentId: chunk.parentId,
-          filename: attachment.filename,
-          sectionPath: chunk.sectionPath,
-          chunkOrder: chunk.chunkOrder,
-          text: chunk.embeddedText,
-          rawText: chunk.rawText,
-        })),
+  await indexEmbeddingBatches({
+    model: embeddingModel,
+    values: chunks.slice(startIndex).map((chunk) => chunk.embeddedText),
+    db: getDatabase(),
+    metrics,
+    dimension: embeddingDimension || undefined,
+    embed: async (values, signal) => {
+      const vectors = await dependencies.embedValues(embeddingModel, values, signal, metrics)
+      validateEmbeddingBatch(vectors, values.length, embeddingDimension || undefined)
+      return vectors
+    },
+    checkActive: async () => {
+      await ensureAttachmentNotCanceled(attachment.id)
+    },
+    initialize: async (dimension) => {
+      await runVectorWrite(() => getVectorStore().createIndex({ indexName, dimension }))
+      await updateSessionAttachmentIndexingProgress(attachment.id, {
+        indexingStage: 'embedding',
+        totalChunks: chunks.length,
+        embeddedChunks: startIndex,
+        embeddingDimension: dimension,
       })
-    )
-    await updateSessionAttachmentIndexingProgress(attachment.id, {
-      indexingStage: 'embedding',
-      totalChunks: chunks.length,
-      embeddedChunks: Math.min(index + batchChunks.length, chunks.length),
-    })
-    log.debug(
-      `${SESSION_ATTACHMENT_RAG_LOG_PREFIX} [FILE] Upserted embedding batch: attachmentId=${attachment.id}, batchStart=${index}, batchSize=${batchChunks.length}`
-    )
-
-    if (index + BATCH_SIZE < chunks.length) {
-      await setTimeout(100)
-    }
-  }
+    },
+    store: async (relativeStart, embeddings) => {
+      const index = startIndex + relativeStart
+      const batchChunks = chunks.slice(index, index + embeddings.length)
+      await runVectorWrite(() =>
+        getVectorStore().upsert({
+          indexName,
+          ids: batchChunks.map((chunk) => `${indexName}_${chunk.chunkOrder}`),
+          vectors: embeddings,
+          metadata: batchChunks.map((chunk) => ({
+            attachmentId: attachment.id,
+            parentId: chunk.parentId,
+            filename: attachment.filename,
+            sectionPath: chunk.sectionPath,
+            chunkOrder: chunk.chunkOrder,
+            text: chunk.embeddedText,
+            rawText: chunk.rawText,
+          })),
+        })
+      )
+      await metrics.measure('checkpoint', () =>
+        updateSessionAttachmentIndexingProgress(attachment.id, {
+          indexingStage: 'embedding',
+          totalChunks: chunks.length,
+          embeddedChunks: index + batchChunks.length,
+        })
+      )
+    },
+  })
 }
 
 async function processAttachmentFromScratch(
   attachment: SessionAttachmentRecord,
   embeddingResolution: SessionAttachmentEmbeddingProviderResolution,
-  dependencies: SessionAttachmentWorkerDependencies
+  dependencies: SessionAttachmentWorkerDependencies,
+  metrics: IndexingMetrics
 ) {
   log.debug(
     `${SESSION_ATTACHMENT_RAG_LOG_PREFIX} [FILE] Begin processing attachment: id=${attachment.id}, file="${attachment.filename}", parser=${attachment.parserType ?? 'unknown'}, storageKey=${attachment.attachmentStorageKey}`
   )
 
-  const content = await dependencies.getContent(attachment.attachmentStorageKey)
+  const content = await metrics.measure('contentLoad', () => dependencies.getContent(attachment.attachmentStorageKey))
   if (!content?.trim()) {
     throw new Error('Attachment content not found or empty')
   }
 
   const chunkingPipeline = selectAttachmentChunkingPipeline(attachment.filename)
-  const { parents, children } = await buildAttachmentChunks(content, attachment.filename)
+  const { parents, children } = await metrics.measure('chunking', () =>
+    buildAttachmentChunks(content, attachment.filename)
+  )
+  metrics.totalChunks = children.length
   if (parents.length === 0 || children.length === 0) {
     throw new Error('Attachment did not produce any retrievable chunks')
   }
@@ -309,28 +343,30 @@ async function processAttachmentFromScratch(
     `${SESSION_ATTACHMENT_RAG_LOG_PREFIX} [FILE] Chunking completed: attachmentId=${attachment.id}, pipeline=${chunkingPipeline}, parents=${parents.length}, children=${children.length}`
   )
 
-  await replaceAttachmentParentsAndChunks(
-    attachment.id,
-    parents.map((parent) => ({
-      parentOrder: parent.parentOrder,
-      sectionPath: parent.sectionPath,
-      docType: attachment.mimeType,
-      text: parent.text,
-      tokenEstimate: parent.tokenEstimate,
-      charCount: parent.charCount,
-    })),
-    children.map((child) => ({
-      parentOrder: child.parentOrder,
-      chunkOrder: child.chunkOrder,
-      sectionPath: child.sectionPath,
-      rawText: child.rawText,
-      embeddedText: buildEmbeddedText({
-        filename: attachment.filename,
+  await metrics.measure('chunkStorage', () =>
+    replaceAttachmentParentsAndChunks(
+      attachment.id,
+      parents.map((parent) => ({
+        parentOrder: parent.parentOrder,
+        sectionPath: parent.sectionPath,
+        docType: attachment.mimeType,
+        text: parent.text,
+        tokenEstimate: parent.tokenEstimate,
+        charCount: parent.charCount,
+      })),
+      children.map((child) => ({
+        parentOrder: child.parentOrder,
+        chunkOrder: child.chunkOrder,
         sectionPath: child.sectionPath,
-        text: child.rawText,
-      }),
-      tokenEstimate: child.tokenEstimate,
-    }))
+        rawText: child.rawText,
+        embeddedText: buildEmbeddedText({
+          filename: attachment.filename,
+          sectionPath: child.sectionPath,
+          text: child.rawText,
+        }),
+        tokenEstimate: child.tokenEstimate,
+      }))
+    )
   )
   await ensureAttachmentNotCanceled(attachment.id)
   await updateSessionAttachmentIndexingProgress(attachment.id, {
@@ -339,51 +375,41 @@ async function processAttachmentFromScratch(
     embeddedChunks: 0,
   })
 
-  const indexName = `sa_${attachment.id}`
   const embeddingModel = embeddingResolution.provider
   log.debug(
     `${SESSION_ATTACHMENT_RAG_LOG_PREFIX} [MODEL] Actual embedding model selected: attachmentId=${attachment.id}, source=${embeddingResolution.source}, model=${embeddingResolution.modelString}`
   )
 
   const chunks = await listSessionAttachmentChunks(attachment.id)
-  const firstEmbeddings = await dependencies.embedValues(embeddingModel, [chunks[0].embeddedText])
-  validateEmbeddingBatch(firstEmbeddings, 1)
-  const embeddingDimension = firstEmbeddings[0].length
-  await ensureAttachmentNotCanceled(attachment.id)
-  log.debug(
-    `${SESSION_ATTACHMENT_RAG_LOG_PREFIX} [FILE] Embedding initialized: attachmentId=${attachment.id}, dimension=${embeddingDimension}, totalChunks=${chunks.length}`
-  )
   await updateSessionAttachmentIndexingProgress(attachment.id, {
     indexingStage: 'embedding',
     totalChunks: chunks.length,
     embeddedChunks: 0,
     embeddingModel: embeddingResolution.modelString,
-    embeddingDimension,
   })
-  await runVectorWrite(() =>
-    getVectorStore().createIndex({
-      indexName,
-      dimension: embeddingDimension,
-    })
-  )
 
   await embedAttachmentChunks({
     attachment,
     chunks,
     startIndex: 0,
     embeddingModel,
-    embeddingDimension,
+    embeddingDimension: 0,
     dependencies,
-    prefetchedFirstEmbedding: firstEmbeddings[0],
+    metrics,
   })
 }
 
-async function processAttachment(attachmentId: number, dependencies: SessionAttachmentWorkerDependencies) {
+async function processAttachment(
+  attachmentId: number,
+  dependencies: SessionAttachmentWorkerDependencies,
+  metrics: IndexingMetrics
+) {
   const attachment = await ensureAttachmentNotCanceled(attachmentId)
-  const embeddingResolution = await dependencies.resolveEmbeddingProvider()
+  const embeddingResolution = await metrics.measure('providerResolution', () => dependencies.resolveEmbeddingProvider())
   const continuation = await getContinuationPlan(attachment, embeddingResolution.modelString)
 
   if (continuation) {
+    metrics.totalChunks = continuation.chunks.length
     log.info(
       `${SESSION_ATTACHMENT_RAG_LOG_PREFIX} [FILE] Continuing attachment indexing: attachmentId=${attachment.id}, embeddedChunks=${continuation.embeddedChunks}, totalChunks=${continuation.chunks.length}`
     )
@@ -400,6 +426,7 @@ async function processAttachment(attachmentId: number, dependencies: SessionAtta
         embeddingModel: embeddingResolution.provider,
         embeddingDimension: continuation.embeddingDimension,
         dependencies,
+        metrics,
       })
     } catch (error) {
       if (!(error instanceof SessionAttachmentEmbeddingDimensionMismatchError)) {
@@ -408,14 +435,15 @@ async function processAttachment(attachmentId: number, dependencies: SessionAtta
       log.warn(
         `${SESSION_ATTACHMENT_RAG_LOG_PREFIX} [FILE] Embedding space changed; rebuilding attachment index: attachmentId=${attachment.id}, error=${error.message}`
       )
+      await clearIndexingModelCache(embeddingResolution.provider, getDatabase())
       await deleteAttachmentIndexOrThrow(attachment.id)
       await resetSessionAttachmentIndexingCheckpoint(attachment.id)
-      await processAttachmentFromScratch(attachment, embeddingResolution, dependencies)
+      await processAttachmentFromScratch(attachment, embeddingResolution, dependencies, metrics)
     }
   } else {
     await deleteAttachmentIndexOrThrow(attachment.id)
     await resetSessionAttachmentIndexingCheckpoint(attachment.id)
-    await processAttachmentFromScratch(attachment, embeddingResolution, dependencies)
+    await processAttachmentFromScratch(attachment, embeddingResolution, dependencies, metrics)
   }
 
   await updateSessionAttachmentIndexingProgress(attachmentId, {
@@ -437,6 +465,8 @@ export async function processPendingAttachmentsOnce(
   }
 
   for (const attachment of pending) {
+    const metrics = new IndexingMetrics()
+    let outcome = 'failed'
     try {
       log.debug(
         `${SESSION_ATTACHMENT_RAG_LOG_PREFIX} [FILE] Transition pending -> indexing: attachmentId=${attachment.id}, file="${attachment.filename}"`
@@ -448,7 +478,7 @@ export async function processPendingAttachmentsOnce(
         )
         continue
       }
-      await processAttachment(attachment.id, dependencies)
+      await processAttachment(attachment.id, dependencies, metrics)
       await ensureAttachmentNotCanceled(attachment.id)
       log.debug(
         `${SESSION_ATTACHMENT_RAG_LOG_PREFIX} [FILE] Transition indexing -> ready: attachmentId=${attachment.id}, file="${attachment.filename}"`
@@ -458,11 +488,13 @@ export async function processPendingAttachmentsOnce(
         await ensureAttachmentNotCanceled(attachment.id)
         throw new Error(`Failed to mark attachment ${attachment.id} ready`)
       }
+      outcome = 'ready'
     } catch (error) {
       if (error instanceof SessionAttachmentCanceledError) {
         log.debug(
           `${SESSION_ATTACHMENT_RAG_LOG_PREFIX} [FILE] Attachment canceled during processing: attachmentId=${attachment.id}, file="${attachment.filename}"`
         )
+        outcome = 'canceled'
         await deleteAttachmentGraph(attachment.id)
         continue
       }
@@ -476,6 +508,8 @@ export async function processPendingAttachmentsOnce(
       )
       console.error('[RAG] Attachment indexing failed', { attachmentId: attachment.id, error: message })
       await markSessionAttachmentFailed(attachment.id, message)
+    } finally {
+      metrics.report({ attachmentId: attachment.id }, outcome)
     }
   }
 }

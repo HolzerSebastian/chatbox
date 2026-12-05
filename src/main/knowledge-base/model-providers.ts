@@ -9,6 +9,7 @@ import { parseKnowledgeBaseModelString } from '../../shared/utils/knowledge-base
 import { createModelDependencies, createModel } from '../adapters'
 
 import { cache } from '../cache'
+import { configureIndexingModel } from '../rag-indexing'
 import { getDefaultEmbeddingModelString, getDefaultRerankModelString } from '../rag-default-models'
 import { getSettings, store } from '../store-node'
 import { getLogger } from '../util'
@@ -27,6 +28,14 @@ export async function createEmbeddingProviderFromModelString(modelString: string
   const model = await createModel(modelSettings)
   const embedding = getTextEmbeddingModel(model)
   const apiHost = (model as unknown as { options?: { apiHost?: string } }).options?.apiHost
+  configureIndexingModel(embedding, {
+    providerId,
+    apiHost,
+    settings: {
+      settings: modelSettings,
+      modelOptions: (model as unknown as { options?: unknown }).options,
+    },
+  })
   let endpoint: string | undefined
   try {
     if (apiHost) {
