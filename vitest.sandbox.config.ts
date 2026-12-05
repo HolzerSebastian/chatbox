@@ -9,7 +9,7 @@ export default defineConfig({
     include: [
       'src/**/*.{test,spec}.{ts,tsx}',
       'packages/**/*.{test,spec}.{ts,tsx}',
-      'test/sandbox-validation/*.test.ts',
+      'test/sandbox-validation/*.{test,spec}.{ts,tsx}',
     ],
     exclude: ['**/node_modules/**', '**/dist/**'],
     env: { NODE_ENV: 'test' },

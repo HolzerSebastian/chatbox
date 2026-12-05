@@ -67,7 +67,7 @@ export function buildPowerShellStdinScript(code: string, nodeExecPath?: string):
     : ''
   // -Command - otherwise exits successfully after a failed native command when stdin
   // reaches EOF. Preserve the native exit code even when a later print succeeds.
-  return `${POWERSHELL_UTF8_PREAMBLE}\n${nodeShim}$global:chatboxCommandSucceeded = $true\ntry {\n& {\n${code}\n$global:chatboxCommandSucceeded = $?\n}\nif ($null -ne $LASTEXITCODE -and $LASTEXITCODE -ne 0) { exit $LASTEXITCODE }\nif (-not $global:chatboxCommandSucceeded) { exit 1 }\n} catch {\n[Console]::Error.WriteLine($_.ToString())\nexit 1\n}\n\n`
+  return `${POWERSHELL_UTF8_PREAMBLE}\n${nodeShim}$global:chatboxCommandSucceeded = $true\n$chatboxInitialErrorCount = $Error.Count\ntry {\n& {\n${code}\n$global:chatboxCommandSucceeded = $?\n}\nif ($null -ne $LASTEXITCODE -and $LASTEXITCODE -ne 0) { exit $LASTEXITCODE }\nif (-not $global:chatboxCommandSucceeded -or $Error.Count -gt $chatboxInitialErrorCount) { exit 1 }\n} catch {\n[Console]::Error.WriteLine($_.ToString())\nexit 1\n}\n\n`
 }
 
 /**

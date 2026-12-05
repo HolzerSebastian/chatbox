@@ -371,7 +371,7 @@ describe('run_command', () => {
     } catch (error) {
       pause = getToolCallPause(error)
     }
-    expect(pause?.pauseReason).toMatchObject({ type: 'file_mutation_approval', capability })
+    expect(pause?.pauseReason).toMatchObject({ type: 'file_mutation_approval', capability, command: input.command })
     if (!pause) throw new Error('Expected file scope approval')
     await expect(
       buildTool().execute!(input, {

@@ -643,6 +643,47 @@ describe('PendingActionBar', () => {
     })
   })
 
+  it.each(['sandbox', 'legacy', 'host'] as const)(
+    'displays the exact Python script and its %s execution mode',
+    (executionMode) => {
+      const command =
+        'python -c \'import os,pathlib;print(pathlib.Path(os.environ["TEMP"]).joinpath("stable.txt").read_text())\''
+      const labels = {
+        sandbox: 'OS sandbox',
+        legacy: 'Legacy Windows (no OS containment)',
+        host: 'Unrestricted host execution',
+      }
+      const part = pausedPart({
+        toolName: 'run_command',
+        toolCallId: 'python-ui',
+        args: { command },
+        pauseReason: {
+          type: 'user_exec_approval',
+          command,
+          workdir: 'C:/KidChatSandbox-project',
+          approvalPolicy: 'rememberable',
+          assessment: {
+            summary: 'Reads Python private TEMP',
+            reason: 'Scripted UI fixture',
+            riskLevel: 'medium',
+            critical: false,
+            decision: 'review',
+            provider: 'scripted',
+            model: 'scripted-fast',
+            executionMode,
+          },
+        },
+      })
+      renderBar(makeSession([part]))
+      expect(screen.getByText(command)).toBeTruthy()
+      expect(screen.getByTestId('approval-execution-mode').textContent).toBe(labels[executionMode])
+      armBar()
+      fireEvent.click(screen.getByRole('button', { name: 'Deny' }))
+      expect(currentGenerationService.stopPausedToolCall).toHaveBeenCalledOnce()
+      expect(currentGenerationService.continuePausedToolCall).not.toHaveBeenCalled()
+    }
+  )
+
   it('swallows decision clicks until the decision has been visible for a beat', () => {
     renderBar(makeSession([commandApproval]))
 
@@ -652,6 +693,35 @@ describe('PendingActionBar', () => {
     armBar()
     fireEvent.click(screen.getByTestId(TestId.toolCall.approve))
     expect(currentGenerationService.continuePausedToolCall).toHaveBeenCalledTimes(1)
+  })
+  it('shows the exact command alongside a scoped resource review', () => {
+    const command = "Get-Content -LiteralPath 'C:/KidChatSandbox-outside/read.txt'"
+    const part = pausedPart({
+      toolName: 'run_command',
+      toolCallId: 'scoped-command',
+      args: { command },
+      pauseReason: {
+        type: 'file_mutation_approval',
+        title: 'Read access',
+        preview: 'filesystem read: C:/KidChatSandbox-outside/read.txt',
+        command,
+        commandWorkdir: 'C:/KidChatSandbox-project',
+        capability: {
+          kind: 'filesystem',
+          access: 'read',
+          path: 'C:/KidChatSandbox-outside/read.txt',
+          canonicalPath: 'C:/KidChatSandbox-outside/read.txt',
+          resourceType: 'file',
+          platform: 'win32',
+          executionMode: 'sandbox',
+          policyKey: 'a'.repeat(64),
+        },
+      },
+    })
+    renderBar(makeSession([part]))
+    expect(screen.getByText(command)).toBeTruthy()
+    expect(screen.getByText('filesystem read: C:/KidChatSandbox-outside/read.txt')).toBeTruthy()
+    expect(screen.getByText('C:/KidChatSandbox-project')).toBeTruthy()
   })
 
   it('saves Allow Always before resuming the tool call', async () => {

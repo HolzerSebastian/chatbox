@@ -27,13 +27,24 @@ export function describeCommandIdentity(params: {
   if (process.platform === 'win32' && !isLocalWindowsPath(params.cwd))
     throw new Error('Command approval requires a local directory')
   const canonicalCwd = realpathSync.native(params.cwd)
-  if (!statSync(canonicalCwd).isDirectory()) throw new Error('Command approval requires an existing directory')
+  const directory = statSync(canonicalCwd, { bigint: true })
+  if (!directory.isDirectory()) throw new Error('Command approval requires an existing directory')
   const policy = getManagedWorkPolicy()
   // Preserve existing exact grants when the new policy option is omitted/disabled.
   const { useLegacyWindowsSandbox, ...previousPolicyFields } = policy
   const policyIdentity = { ...previousPolicyFields, ...(useLegacyWindowsSandbox ? { useLegacyWindowsSandbox } : {}) }
   const mode = params.executionMode === 'host' ? 'host' : effectiveSandboxBackend(undefined, policy)
   return createHash('sha256')
-    .update(JSON.stringify([1, params.command, canonicalCwd, params.shell, mode, policyIdentity]))
+    .update(
+      JSON.stringify([
+        2,
+        params.command,
+        canonicalCwd,
+        `${directory.dev}:${directory.ino}:${directory.birthtimeNs}`,
+        params.shell,
+        mode,
+        policyIdentity,
+      ])
+    )
     .digest('hex')
 }

@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, renameSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
@@ -16,12 +16,32 @@ import { describeCommandIdentity } from './command-identity'
 
 let root: string
 beforeEach(() => {
-  root = mkdtempSync(path.join(tmpdir(), 'kid-chat-command-identity-'))
+  root = mkdtempSync(path.join(tmpdir(), 'KidChatSandbox-command-identity-'))
   state.available = true
   state.policy = { ...DEFAULT_MANAGED_WORK_POLICY }
 })
 afterEach(() => rmSync(root, { recursive: true, force: true }))
 describe('remembered exact command boundaries', () => {
+  test('replacing an approved command directory at the same path invalidates its exact grant', () => {
+    const cwd = path.join(root, 'cwd')
+    mkdirSync(cwd)
+    const request = { command: 'custom command', cwd, shell: 'powershell', executionMode: 'work-mode' as const }
+    const before = describeCommandIdentity(request)
+    renameSync(cwd, path.join(root, 'previous-cwd'))
+    mkdirSync(cwd)
+    expect(describeCommandIdentity(request)).not.toBe(before)
+  })
+  test.each([
+    ['python', 'powershell', "python -c 'print(1)'", "python -c 'print(2)'"],
+    ['node', 'node', 'console.log(1)', 'console.log(2)'],
+    ['powershell', 'powershell', "Write-Output 'one'", "Write-Output 'two'"],
+  ])(
+    '%s arbitrary scripts retain exact bytes independently of folder capabilities',
+    (_runtime, shell, command, changed) => {
+      const request = { command, cwd: root, shell, executionMode: 'work-mode' as const }
+      expect(describeCommandIdentity(request)).not.toBe(describeCommandIdentity({ ...request, command: changed }))
+    }
+  )
   test('binds command, canonical directory, shell, execution mode and managed policy', () => {
     const request = { command: 'custom command', cwd: root, shell: 'powershell', executionMode: 'work-mode' as const }
     const identity = describeCommandIdentity(request)

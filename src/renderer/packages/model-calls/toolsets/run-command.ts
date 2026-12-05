@@ -263,11 +263,17 @@ ${executionGuidance}
           approvalWorkdir?: string
           approvalRetryOf?: string
           approvalCommandIdentity?: string
+          approvalCommand?: string
+          approvalCapability?: unknown
+          approvalCapabilities?: unknown
         }
         const alreadyApproved = approvalContext.approved === true
         let assessment: CommandApprovalAssessment | undefined
+        const fileApproval = !!approvalContext.approvalCapability || !!approvalContext.approvalCapabilities
         const assessedApprovalMatches = (cwd: string | undefined) =>
           alreadyApproved &&
+          (!approvalContext.approvalCommand || approvalContext.approvalCommand === input.command) &&
+          (!fileApproval || approvalContext.approvalCommand === input.command) &&
           approvalContext.approvalWorkdir === cwd &&
           (!approvalContext.approvalCommandIdentity ||
             approvalContext.approvalCommandIdentity === assessment?.commandIdentity) &&
@@ -392,7 +398,10 @@ ${executionGuidance}
                 { ...toolOptions, forceApproval: plan.assessment?.risk === 'medium' } as never
               )
             } catch (error) {
-              if (error instanceof FileMutationApprovalPausedError) error.commandWorkdir = cwd
+              if (error instanceof FileMutationApprovalPausedError) {
+                error.commandWorkdir = cwd
+                error.command = input.command
+              }
               throw error && typeof error === 'object' ? attachCommandAssessment(error, assessment) : error
             }
           }

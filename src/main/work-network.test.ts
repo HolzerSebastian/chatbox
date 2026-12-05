@@ -6,9 +6,23 @@ vi.mock('./sandbox/mxc', () => ({ readWindowsManagedWorkPolicy: readPolicy }))
 vi.mock('./work-mode-policy', () => ({ readUnixManagedWorkPolicy: readPolicy }))
 
 import { DEFAULT_MANAGED_WORK_POLICY } from '../shared/work-mode-policy'
-import { authorizeNetworkDestination, fetchApprovedWorkUrl, isPublicAddress } from './work-network'
+import { authorizeNetworkDestination, fetchApprovedWorkUrl, isPublicAddress, WorkUrlApprovals } from './work-network'
 
 describe('managed Work Mode network destinations', () => {
+  test('URL approvals cannot cross concurrent chats/calls or consume the intended invocation token', () => {
+    const approvals = new WorkUrlApprovals(),
+      invocation = { url: 'http://127.0.0.1:1234/fixture?a=1', sessionId: 'chat', toolCallId: 'intended' }
+    const token = approvals.issue(1, invocation)
+    for (const changed of [
+      { sessionId: 'other' },
+      { toolCallId: 'other' },
+      { url: 'http://127.0.0.1:1234/fixture?a=2' },
+    ])
+      expect(() => approvals.consume(1, { ...invocation, ...changed, token })).toThrow('fresh full-URL')
+    expect(() => approvals.consume(2, { ...invocation, token })).toThrow('fresh full-URL')
+    expect(approvals.consume(1, { ...invocation, token })).toBe(invocation.url)
+    expect(() => approvals.consume(1, { ...invocation, token })).toThrow('fresh full-URL')
+  })
   test('Internet and Localhost allows only loopback exceptions and checks every DNS answer', () => {
     const policy = { ...DEFAULT_MANAGED_WORK_POLICY, networkMode: 'internet_and_localhost' as const }
     for (const address of ['127.0.0.1', '127.0.0.2', '::1', '::ffff:127.0.0.1', '::ffff:7f00:1'])

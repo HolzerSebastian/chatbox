@@ -13,7 +13,7 @@ import { classifyPowerShell, probeMxc, readWindowsManagedWorkPolicy, runMxc } fr
 
 const roots: string[] = []
 function nativeContext() {
-  const root = mkdtempSync(path.join(tmpdir(), 'kid-chat-mxc-life-'))
+  const root = mkdtempSync(path.join(tmpdir(), 'KidChatSandbox-mxc-life-'))
   roots.push(root)
   return {
     argv: [process.execPath],
@@ -87,7 +87,7 @@ describe.skipIf(process.platform !== 'win32')('MXC real OS enforcement', () => {
   })
   test('a scoped outside read does not authorize write or delete; a scoped write is separate', async () => {
     const context = nativeContext()
-    const other = mkdtempSync(path.join(tmpdir(), 'kid-chat-mxc-resource-'))
+    const other = mkdtempSync(path.join(tmpdir(), 'KidChatSandbox-mxc-resource-'))
     roots.push(other)
     const file = path.join(other, 'source.txt')
     writeFileSync(file, 'source')
@@ -171,7 +171,7 @@ describe.skipIf(process.platform !== 'win32')('MXC real OS enforcement', () => {
       probeMxc(),
       'Publish native/mxc-runner and install a supported Windows update before running this suite'
     ).toMatchObject({ available: true })
-    const base = mkdtempSync(path.join(tmpdir(), 'kid-chat-mxc-test-'))
+    const base = mkdtempSync(path.join(tmpdir(), 'KidChatSandbox-mxc-test-'))
     roots.push(base)
     const workspace = path.join(base, 'workspace')
     mkdirSync(workspace)

@@ -15,6 +15,15 @@ node scripts/sandbox-validation/run.mjs --suite all --build-native
 # Fail if any requested native qualification was skipped
 node scripts/sandbox-validation/run.mjs --suite native --require-native
 
+# Real workflows and disposable desktop approval UI, with both release gates
+node scripts/sandbox-validation/run.mjs --suite all --build-native --ui --require-native --require-python
+
+# Select a specific already-installed local Python interpreter
+node scripts/sandbox-validation/run.mjs --suite native --require-python --python-runtime 'C:\Program Files\Python312\python.exe'
+
+# UI only, using the current helper and an isolated QA profile
+node scripts/sandbox-validation/ui.mjs
+
 # Automatically rerun when relevant source files change
 node scripts/sandbox-validation/run.mjs --watch
 ```
@@ -29,7 +38,35 @@ Each run retains a timestamped directory under `test/output/sandbox-validation/`
 
 Exit 1 means a failed stage, missing test report, invalid live configuration, exhausted budget or failed live grade expectation. Exit 0 means all executed checks passed; the report says `incomplete` when checks were skipped. `--require-native` turns an incomplete native qualification into exit 1, independently of unrelated platform-specific regression skips. Native runs include a separate `nativeQualification` status. An unavailable MXC helper/backend never counts as a successful containment qualification; Legacy functional checks can still run on an unsupported Windows build. Builds use the existing helper preparation component, then tests run sequentially. A .NET 10 SDK is required for native preparation and the in-memory policy validation executable. No real ACL deployment tests are included.
 
-The scenario coverage reuses the documented approval prompts: read/write scope, changed content, grant revocation and identity, Smart Approval versus Always Ask, failed/unknown assessment handling, fresh deletion/URL/host consent, backend selection/locking/fallback, relative roots, TEMP, bundled Node, children, exit codes, outside-resource confinement and offline MXC processes. The live suite also grades Python reads without executing Python. Python runtime execution, WSL, ARM64, macOS/Linux containment, real approval dialog visibility and restart persistence remain separate qualification work.
+The scenario coverage reuses the documented approval prompts: read/write scope, changed content, grant revocation and identity, Smart Approval versus Always Ask, failed/unknown assessment handling, fresh deletion/URL/host consent, backend selection/locking/fallback, relative roots, TEMP, bundled Node, installed Python, children, exit codes, outside-resource confinement and offline MXC processes. The live suite grades synthetic interpreter reads without executing them; real interpreter execution belongs to the native workflows and isolated UI suite.
+
+## Complete workflows and isolated desktop UI
+
+`test/sandbox-validation/workflows.windows.test.ts` uses production command tools and native authorization enforcement with scripted assessment responses. It runs PowerShell, bundled Node and installed Python through project reads/writes, cross-invocation private TEMP, relative paths, profile/runtime observations, child execution, failure propagation, loopback networking and approved outside reads. It covers real MXC and two real Legacy execution scenarios; administrator/fallback selection inputs are fixtures, not machine-policy changes. Python children use `sys.executable` without a shell. Runtime admission markers distinguish an MXC runtime-read denial from a script failure after launch. A blocked interpreter never retries through unrestricted host execution.
+
+`--ui` launches its own disposable Electron QA instance, a separate user-data directory and a loopback scripted model server. It uses production generation, tools, approval buttons, remembered grants and restart continuation. The harness records DOM observations and actual mouse decisions separately from execution receipts. Deny/Allow Once/global/chat/project, changed arbitrary scripts, outside reads, private TEMP, scoped file writes, revocation, timers, critical/deletion/URL consent and backend selection are exercised. UI is an explicit opt-in: the default regression command still opens no application. The harness stops only its owned process tree and retains its `KidChatSandbox-*` directories. It must never attach to a user's existing application. Do not edit watched application/fixture sources while this test runs: a QA reload invalidates observations.
+
+QA windows normally open inactive. The UI harness explicitly activates only its owned QA window through a caller-checked QA endpoint, waits for the approval surface to arm, checks the hit target and records trusted pointer/click events. An acknowledged mouse dispatch alone is not an approval observation. Approved operations wait for the scripted final response and compare its tool result with the real receipt; denial stops generation and records the denied result without a model/backend retry.
+
+Python is external and is never installed by validation. Discovery uses `--python-runtime ABSOLUTE_PATH`, an explicit absolute `SANDBOX_VALIDATION_PYTHON`, PATH or the classic Windows launcher's interpreter listing, after native local-path validation. The argument overrides the environment for this run and its children. WindowsApps Store aliases are identified without launch. Reports distinguish missing Python, aliases/unverified paths, failed discovery/launch, blocked runtime reads and workload failures. `--require-python` requires successful Python workflows in all three modes and a successful isolated UI run; it implicitly requests UI. Missing or skipped Python qualification exits 1. `--require-native` requires the native workflows/policy checks and, when requested, UI, without treating Legacy success as MXC containment. These gates cover source QA on the current architecture, not a trusted packaged deployment.
+
+If native admission proves that installed Python is blocked by MXC runtime-read policy, the pipeline skips interpreter-dependent UI qualification with that prerequisite reason. A syntax/quoting/workload failure after launch remains a failure and cannot use this skip path. Neither case retries through host execution.
+
+`workflow-receipts.json` and `ui-receipts.json` retain scenario/runtime/version, requested backend and actual execution mode, cwd/TEMP observations, authorization source/scope, UI decisions, exit code, stdout/stderr, verified file effects and prerequisite/failure reasons. Scripted final reports are checked against execution and contents. Scripted flow success does not qualify live model behavior or assessment quality; bounded live evaluation remains a separate opt-in.
+
+Native preparation needs the installed .NET 10 SDK and a current architecture-matched helper. MXC needs a supported Windows build and runtime-read access to the installed interpreter. `installationQualification` records packaged prerequisites separately: the repository's beforePack dependency installer is not run during local qualification. ARM64 execution, trusted installed deployment, unsupported-OS fallback UI, macOS/Linux/WSL and late handle-pinned replacement races still require their actual qualification environments.
+
+Critical host UI scenarios exercise the MXC Bash pre-launch escalation, fresh manual consent and denial. `ui.hostQualification` separately records actual host execution or a protected-installation/two-flag prerequisite block. A passing manual-consent boundary test is not evidence that a blocked host workload executed. This host qualification is separate from native OS-confinement qualification.
+
+## Local qualification on 2026-12-05
+
+The complete command above exited **0**, with `nativeQualification: passed` and `pythonQualification: passed` on Windows/x64. Results: **666 regression tests, 38 native/workflow tests, 26 isolated UI scenarios, 22 runner contracts and 15 in-memory managed-policy checks passed; zero failures**. The overall report remains `incomplete` for 14 regression skips: 11 platform-specific cases, two privilege-dependent file-symlink fixtures and one optional public-network check. No native or requested UI qualification was skipped. TypeScript, script syntax and diff checks passed. No live model calls were made.
+
+PowerShell **7.6.10**, installed Node **22.14.0**, bundled Electron Node **22.16.0**, external Python **3.12.1**, and the installed .NET SDK **10.0.101** were used. Each of the three complete native workflows recorded 23 steps. UI verified global/chat/project persistence across restart, actual trusted button clicks, final reports matching real tool results, manual host execution and Legacy/MXC switching. Host execution succeeded after fresh critical consent, reported `host`/`sandboxed=false`, and its fixture effect was verified. Legacy reported no OS containment.
+
+Retained full report directory: `test/output/sandbox-validation/KidChatSandbox-2026-12-05T19-16-02-116Z-34040/`. It contains `report.md`, `report.json`, `workflow-receipts.json`, `native-receipts.json`, `ui-receipts.json`, logs, screenshots and Vitest/JUnit results. The strict missing-Python run is retained at `KidChatSandbox-2026-12-05T18-40-47-245Z-36560/`; it exited 1 with Python qualification `incomplete` and prerequisite skips rather than product failures.
+
+Implementation and source QA on this architecture are verified. Trusted packaged/installed deployment remains blocked because `release/app/node_modules` is absent and the beforePack hook would install packages. ARM64, actual unsupported-OS/administrator-locked fallback UI, macOS/Linux/WSL enforcement and late handle-pinned replacement races remain unqualified. Scripted verification does not certify live model behavior. The separate repository-wide documentation check still reports 18 existing missing-entrypoint/index/link issues; this work does not repair those unrelated documents.
 
 ## Automatic triggers
 

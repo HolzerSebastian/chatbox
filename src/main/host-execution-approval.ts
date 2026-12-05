@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { realpathSync } from 'node:fs'
 import path from 'node:path'
 import { hostExecutionPermitted } from '../shared/work-mode-policy'
-import { assertCommandIdentity } from './sandbox/command-identity'
+import { assertCommandIdentity, describeCommandIdentity } from './sandbox/command-identity'
 import { readWindowsManagedWorkPolicy } from './sandbox/mxc'
 import type { UserExecParams } from './skills/user-exec-runner'
 import { readUnixManagedWorkPolicy } from './work-mode-policy'
@@ -36,6 +36,12 @@ function identity(owner: number, params: UserExecParams): string {
     { command: params.command, cwd: params.cwd, shell, executionMode: 'host' },
     params.commandIdentity
   )
+  const nativeIdentity = describeCommandIdentity({
+    command: params.command,
+    cwd: params.cwd,
+    shell,
+    executionMode: 'host',
+  })
   return JSON.stringify([
     owner,
     params.sessionId,
@@ -47,7 +53,7 @@ function identity(owner: number, params: UserExecParams): string {
     params.timeout ?? 120_000,
     params.retryOf ?? null,
     params.injectBundledNode === true,
-    params.commandIdentity ?? null,
+    nativeIdentity,
   ])
 }
 
@@ -66,8 +72,8 @@ export class HostExecutionApprovals {
     assertHostExecutionPermitted()
     const token = params.hostApprovalToken ?? ''
     const grant = this.grants.get(token)
-    this.grants.delete(token)
     if (!grant || grant.expires < Date.now() || grant.identity !== identity(owner, params))
       throw new Error('A fresh Allow Once decision is required for this exact host invocation')
+    this.grants.delete(token)
   }
 }

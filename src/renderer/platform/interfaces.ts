@@ -235,8 +235,13 @@ export interface Platform extends Storage {
   sandboxValidateTrustedFolder?(
     path: string
   ): Promise<import('@shared/work-mode-policy').SandboxPreferences['trustedFolders'][number]>
-  sandboxApproveUrl?(url: string): Promise<string>
-  sandboxFetchUrl?(params: { url: string; token: string }): Promise<import('@shared/work-mode-policy').WorkUrlResult>
+  sandboxApproveUrl?(params: { url: string; sessionId: string; toolCallId: string }): Promise<string>
+  sandboxFetchUrl?(params: {
+    url: string
+    token: string
+    sessionId: string
+    toolCallId: string
+  }): Promise<import('@shared/work-mode-policy').WorkUrlResult>
   sandboxApproveFileAccess?(params: {
     sessionId: string
     toolCallId: string

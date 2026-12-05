@@ -4,6 +4,7 @@ import path from 'node:path'
 import type { SkillInfo, SkillMetadata } from '@shared/types/skills'
 import { app } from 'electron'
 import { getLogger } from '../util'
+import { getChatboxQaRuntime } from '../qa-runtime'
 import { builtinSkills } from './builtin'
 import { parseSkillFile } from './parser'
 import { isValidSkillName } from './validation'
@@ -287,6 +288,7 @@ function buildMetadataFromDetail(detail: RemoteSkillDetail): SkillMetadata {
  * @returns 是否有快照被更新
  */
 export async function syncBuiltinSkills(lang?: string): Promise<boolean> {
+  if (process.env.CHATBOX_QA_OFFLINE === '1' && getChatboxQaRuntime().enabled) return false
   ensureBuiltinSeeded()
 
   const origin = getApiOrigin()

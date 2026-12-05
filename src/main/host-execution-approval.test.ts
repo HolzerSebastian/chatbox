@@ -13,7 +13,7 @@ import { describeCommandIdentity } from './sandbox/command-identity'
 
 let cwd: string
 beforeEach(() => {
-  cwd = mkdtempSync(path.join(tmpdir(), 'kid-chat-host-test-'))
+  cwd = mkdtempSync(path.join(tmpdir(), 'KidChatSandbox-host-test-'))
   readPolicy.mockReturnValue({
     ...DEFAULT_MANAGED_WORK_POLICY,
     networkMode: 'unrestricted',
@@ -81,6 +81,7 @@ describe('main-process host authorization', () => {
     expect(() => approvals.consume(1, { ...params, hostApprovalToken: token })).toThrow('fresh Allow Once')
     const changed = approvals.issue(1, params)
     expect(() => approvals.consume(2, { ...params, hostApprovalToken: changed })).toThrow('fresh Allow Once')
+    approvals.consume(1, { ...params, hostApprovalToken: changed })
     const another = approvals.issue(1, params)
     expect(() => approvals.consume(1, { ...params, command: 'echo changed', hostApprovalToken: another })).toThrow(
       'fresh Allow Once'
@@ -93,5 +94,17 @@ describe('main-process host authorization', () => {
     const token = approvals.issue(1, params)
     readPolicy.mockReturnValue(DEFAULT_MANAGED_WORK_POLICY)
     expect(() => approvals.consume(1, { ...params, hostApprovalToken: token })).toThrow('managed policy')
+  })
+  test('policy changes invalidate tokens even when the caller omitted its optional command identity', () => {
+    const approvals = new HostExecutionApprovals(),
+      params = { command: 'echo fixture', cwd, sessionId: 'chat', toolCallId: 'call' }
+    const token = approvals.issue(1, params)
+    readPolicy.mockReturnValue({
+      ...DEFAULT_MANAGED_WORK_POLICY,
+      allowHostExecution: true,
+      allowUnrestrictedHostExecution: true,
+      networkMode: 'internet_only',
+    })
+    expect(() => approvals.consume(1, { ...params, hostApprovalToken: token })).toThrow('fresh Allow Once')
   })
 })

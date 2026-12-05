@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import {
+  activateQaWindow,
   getQaWindowPlacementMode,
   QA_WINDOW_EDGE_PX,
   QA_WINDOW_HEIGHT,
@@ -11,6 +12,21 @@ const primary = { id: 1, workArea: { x: 0, y: 0, width: 1440, height: 900 } }
 const secondary = { id: 2, workArea: { x: 1440, y: 0, width: 1920, height: 1080 } }
 const upper = { id: 3, workArea: { x: 0, y: 0, width: 1440, height: 900 } }
 const lower = { id: 4, workArea: { x: 0, y: 900, width: 1440, height: 900 } }
+
+it('activates only an owned disposable QA window and rejects normal or foreign callers', () => {
+  const window = { show: vi.fn(), focus: vi.fn(), webContents: { focus: vi.fn() } }
+  for (const [enabled, caller, target] of [
+    [false, window.webContents, window],
+    [true, {}, window],
+    [true, window.webContents, null],
+  ] as const)
+    expect(() => activateQaWindow(enabled, caller, target)).toThrow('owning disposable QA')
+  expect(window.show).not.toHaveBeenCalled()
+  activateQaWindow(true, window.webContents, window)
+  expect(window.show).toHaveBeenCalledOnce()
+  expect(window.focus).toHaveBeenCalledOnce()
+  expect(window.webContents.focus).toHaveBeenCalledOnce()
+})
 
 describe('getQaWindowPlacementMode', () => {
   it('parks by default and only centers on an explicit value', () => {

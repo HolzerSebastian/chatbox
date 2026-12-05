@@ -12,6 +12,11 @@ export const ApprovalAssessmentSchema = z.object({
   failed: z.boolean().optional(),
 })
 export type ApprovalAssessment = z.infer<typeof ApprovalAssessmentSchema>
+export function approvalExecutionModeLabel(mode: NonNullable<ApprovalAssessment['executionMode']>): string {
+  return { sandbox: 'OS sandbox', legacy: 'Legacy Windows (no OS containment)', host: 'Unrestricted host execution' }[
+    mode
+  ]
+}
 export function approvalRiskLabel(risk: ApprovalAssessment['riskLevel']): string {
   return { low: '🟢 Low risk', medium: '🟡 Medium risk', high: '🔴 High risk', unknown: '⚠️ Unknown risk' }[risk]
 }

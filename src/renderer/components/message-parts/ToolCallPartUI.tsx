@@ -1,7 +1,7 @@
 import { isApprovalPauseReason } from '@chatbox/core/message-approval'
 import NiceModal from '@ebay/nice-modal-react'
 import { Alert, Box, Button, Code, Collapse, Group, Paper, Stack, Text, Tooltip, UnstyledButton } from '@mantine/core'
-import { approvalRiskLabel } from '@shared/approval-assessment'
+import { approvalExecutionModeLabel, approvalRiskLabel } from '@shared/approval-assessment'
 import { BUILT_IN_BROWSER_TOOL_NAME, builtInBrowserCommandOf } from '@shared/built-in-browser'
 import { workExecutionFeedback } from '@shared/mobile-work/execution-feedback'
 import { ChatboxAIAPIError } from '@shared/models/errors'
@@ -1366,7 +1366,7 @@ const PausedToolCallDetails: FC<{ part: MessageToolCallPart }> = ({ part }) => {
       : pauseReason?.type === 'command_escalation_approval'
         ? `${pauseReason.command}\n\n${pauseReason.justification}\n\nWorking directory: ${pauseReason.workdir}`
         : pauseReason?.type === 'file_mutation_approval'
-          ? fileMutationSummary
+          ? `${pauseReason.command ? `${pauseReason.command}\n\n` : ''}${fileMutationSummary}`
           : pauseReason?.type === 'app_action_approval'
             ? pauseReason.details?.type === 'file_deletion'
               ? `${pauseReason.preview}\n\n${pauseReason.details.targets.map((target) => target.path).join('\n')}`
@@ -1384,6 +1384,11 @@ const PausedToolCallDetails: FC<{ part: MessageToolCallPart }> = ({ part }) => {
       <Text size="xs" c="chatbox-secondary">
         {title}
       </Text>
+      {pauseReason && 'assessment' in pauseReason && pauseReason.assessment?.executionMode && (
+        <Text size="xs" c="chatbox-secondary">
+          {t(approvalExecutionModeLabel(pauseReason.assessment.executionMode))}
+        </Text>
+      )}
       <Text size="xs" c="chatbox-tertiary">
         {t('Respond in the action bar at the bottom.')}
       </Text>

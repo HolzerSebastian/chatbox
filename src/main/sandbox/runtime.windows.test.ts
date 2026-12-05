@@ -10,7 +10,7 @@ vi.mock('electron', () => ({
   app: {
     isPackaged: false,
     getAppPath: () => process.cwd(),
-    getPath: () => path.join(tmpdir(), `kid-chat-runtime-app-${process.pid}`),
+    getPath: () => path.join(tmpdir(), `KidChatSandbox-runtime-app-${process.pid}`),
   },
 }))
 vi.mock('../util', () => ({ getLogger: () => ({ info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() }) }))
@@ -64,7 +64,7 @@ describe.skipIf(process.platform !== 'win32')('PowerShell bundled runtime: Promp
     async (mode, context) => {
       if (mode === 'mxc' && !state.supported) return context.skip()
       state.mxc = mode === 'mxc'
-      root = mkdtempSync(path.join(tmpdir(), 'kid-chat-powershell-runtime-'))
+      root = mkdtempSync(path.join(tmpdir(), 'KidChatSandbox-powershell-runtime-'))
       sessionId = `runtime-${randomUUID()}`
       configureSandboxPreferences(() => ({ backend: 'mxc', trustedFolders: [] }))
       expect(await initSandboxWithTempDir(sessionId, [root])).toMatchObject({ success: true })

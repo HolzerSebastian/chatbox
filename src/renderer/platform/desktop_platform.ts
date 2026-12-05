@@ -441,12 +441,14 @@ export default class DesktopPlatform implements Platform {
   }): Promise<string> {
     return this.ipc.invoke('sandbox:approve-file-access', params)
   }
-  public sandboxApproveUrl(url: string): Promise<string> {
-    return this.ipc.invoke('sandbox:approve-url', url)
+  public sandboxApproveUrl(params: { url: string; sessionId: string; toolCallId: string }): Promise<string> {
+    return this.ipc.invoke('sandbox:approve-url', params)
   }
   public sandboxFetchUrl(params: {
     url: string
     token: string
+    sessionId: string
+    toolCallId: string
   }): Promise<import('@shared/work-mode-policy').WorkUrlResult> {
     return this.ipc.invoke('sandbox:fetch-url', params)
   }

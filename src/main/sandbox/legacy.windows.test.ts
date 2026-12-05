@@ -8,7 +8,7 @@ vi.mock('electron', () => ({
   app: {
     isPackaged: false,
     getAppPath: () => process.cwd(),
-    getPath: () => path.join(tmpdir(), `kid-chat-legacy-test-app-${process.pid}`),
+    getPath: () => path.join(tmpdir(), `KidChatSandbox-legacy-test-app-${process.pid}`),
   },
 }))
 vi.mock('../util', () => ({ getLogger: () => ({ info: vi.fn(), error: vi.fn(), warn: vi.fn(), debug: vi.fn() }) }))
@@ -26,7 +26,7 @@ afterEach(async () => {
 })
 describe.skipIf(process.platform !== 'win32')('native Windows legacy compatibility', () => {
   test('legacy is gated, reports lack of containment, and administrator revocation restores MXC on the next launch', async () => {
-    const root = mkdtempSync(path.join(tmpdir(), 'kid-chat-legacy-local-'))
+    const root = mkdtempSync(path.join(tmpdir(), 'KidChatSandbox-legacy-local-'))
     roots.push(root)
     const workspace = path.join(root, 'workspace')
     const outside = path.join(root, 'outside')

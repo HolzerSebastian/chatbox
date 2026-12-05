@@ -287,6 +287,11 @@ export const MessageToolCallPartSchema = z.object({
         capabilities: z.array(FileAccessCapabilitySchema).min(1).max(32).optional(),
         /** Previously reviewed command cwd while this exact invocation awaits file access. */
         commandWorkdir: z.string().optional(),
+        command: z.string().optional(),
+        commandIdentity: z
+          .string()
+          .regex(/^[a-f0-9]{64}$/)
+          .optional(),
         approvalPolicy: z.enum(['once', 'rememberable']).optional(),
         title: z.string(),
         preview: z.string(),

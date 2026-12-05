@@ -1,10 +1,50 @@
 import { lookup } from 'node:dns/promises'
+import { randomUUID } from 'node:crypto'
 import http from 'node:http'
 import https from 'node:https'
 import { BlockList, isIP } from 'node:net'
 import type { ManagedWorkPolicy, WorkUrlResult } from '../shared/work-mode-policy'
 import { readWindowsManagedWorkPolicy } from './sandbox/mxc'
 import { readUnixManagedWorkPolicy } from './work-mode-policy'
+
+export class WorkUrlApprovals {
+  private grants = new Map<
+    string,
+    { owner: number; url: string; sessionId: string; toolCallId: string; expires: number }
+  >()
+  issue(owner: number, params: { url: string; sessionId: string; toolCallId: string }): string {
+    if (!params.sessionId || !params.toolCallId) throw new Error('Network approval requires a chat and invocation')
+    const parsed = new URL(params.url)
+    if (!['http:', 'https:'].includes(parsed.protocol) || parsed.username || parsed.password)
+      throw new Error('Only credential-free HTTP/S is supported')
+    for (const [key, value] of this.grants) if (value.expires < Date.now()) this.grants.delete(key)
+    if (this.grants.size >= 256) throw new Error('Too many pending network approvals')
+    const token = randomUUID()
+    this.grants.set(token, {
+      owner,
+      url: params.url,
+      sessionId: params.sessionId,
+      toolCallId: params.toolCallId,
+      expires: Date.now() + 60_000,
+    })
+    return token
+  }
+  consume(owner: number, params: { url: string; sessionId: string; toolCallId: string; token: string }): string {
+    const grant = this.grants.get(params.token)
+    if (
+      !grant ||
+      grant.owner !== owner ||
+      grant.url !== params.url ||
+      grant.sessionId !== params.sessionId ||
+      grant.toolCallId !== params.toolCallId ||
+      grant.expires < Date.now()
+    )
+      throw new Error('A fresh full-URL approval for this invocation is required')
+    this.grants.delete(params.token)
+    return grant.url
+  }
+}
+export const workUrlApprovals = new WorkUrlApprovals()
 
 const blocked = new BlockList()
 for (const [network, prefix] of [

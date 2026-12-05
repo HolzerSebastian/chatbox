@@ -41,6 +41,23 @@ function message(parts: Message['contentParts']): Message {
 }
 
 describe('generation flow', () => {
+  it('binds a command-associated file pause to the reviewed bytes and native identity', () => {
+    const pause = getToolCallPause({
+      name: 'FileMutationApprovalPausedError',
+      toolCallId: 'file-command',
+      title: 'Read',
+      preview: 'resource',
+      command: 'python -c original',
+      commandWorkdir: 'C:/KidChatSandbox-project',
+      commandIdentity: 'a'.repeat(64),
+    })
+    expect(pause?.pauseReason).toMatchObject({ command: 'python -c original', commandIdentity: 'a'.repeat(64) })
+    expect(createPausedToolCallExecutionContext(pause!, 'file-command')).toMatchObject({
+      approvalCommand: 'python -c original',
+      approvalCommandIdentity: 'a'.repeat(64),
+    })
+    expect(createPausedToolCallExecutionContext(pause!, 'other')).not.toHaveProperty('approvalCommand')
+  })
   it.each([
     { name: 'UserExecApprovalPausedError', toolCallId: 'call', command: 'cmd' },
     {

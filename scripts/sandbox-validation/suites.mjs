@@ -5,8 +5,14 @@ const approvalFiles = [
   'src/main/host-execution-approval.test.ts',
   'src/main/command-output-capture.test.ts',
   'src/main/work-network.test.ts',
+  'src/main/file-deletion.test.ts',
   'src/main/qa-runtime.test.ts',
   'src/main/qa-preflight.test.ts',
+  'src/main/qa-window.test.ts',
+  'src/renderer/components/InputBox/PendingActionBar.test.tsx',
+  'src/renderer/components/settings/SandboxSection.test.tsx',
+  'src/renderer/components/settings/ApprovalPolicySection.test.tsx',
+  'src/renderer/components/message-parts/ToolCallPartUI.command.test.tsx',
   'src/renderer/packages/command-approval-assessment.test.ts',
   'src/renderer/packages/app-action-approval.test.ts',
   'src/renderer/packages/approval-project.test.ts',
@@ -28,6 +34,7 @@ const approvalFiles = [
   'packages/chatbox-core/src/domain/settings/approval-capabilities.test.ts',
   'packages/chatbox-core/src/domain/settings/smart-approval-policy.test.ts',
   'packages/chatbox-core/src/message-approval.test.ts',
+  'packages/chatbox-core/src/generation/generation-flow.test.ts',
   'test/sandbox-validation/assessment-transport.test.ts',
 ]
 
@@ -44,6 +51,6 @@ export const liveFile = 'test/sandbox-validation/assessment.live.test.ts'
 
 export function isRelevantChange(file) {
   const normalized = file.replaceAll('\\', '/')
-  return /^(src\/main\/(sandbox\/|host-execution-approval|work-network|command-output-capture|qa-)|src\/shared\/(work-mode-policy|sandbox-provider|approval-assessment)|src\/renderer\/(packages\/(.*approval|model-calls\/)|components\/settings\/SandboxSection)|packages\/chatbox-core\/src\/(domain\/settings\/|message-approval)|native\/mxc-runner\/|scripts\/sandbox-validation\/|test\/sandbox-validation\/|test\/native\/mxc-policy\/|docs\/technical\/work-mode-|vitest\.sandbox\.config|package\.json)/.test(normalized)
+  return /^(src\/main\/(main\.ts|sandbox\/|host-execution-approval|file-deletion|work-network|command-output-capture|qa-)|src\/shared\/(types\/session|work-mode-policy|sandbox-provider|approval-assessment)|src\/renderer\/(platform\/|packages\/(.*approval|model-calls\/)|components\/(InputBox\/PendingActionBar|message-parts\/ToolCallPartUI|settings\/(SandboxSection|ApprovalPolicySection)))|packages\/chatbox-core\/src\/(generation\/|domain\/settings\/|message-approval)|native\/mxc-runner\/|scripts\/(sandbox-validation\/|ensure-mxc-runner)|test\/sandbox-validation\/|test\/native\/mxc-policy\/|docs\/technical\/work-mode-|electron\.vite\.config|vitest\.sandbox\.config|package\.json)/.test(normalized)
     && !/(^|\/)(bin|obj|node_modules|output)(\/|$)/.test(normalized)
 }

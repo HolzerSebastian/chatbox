@@ -4,23 +4,33 @@ import { createRequire } from 'node:module'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { isRelevantChange, legacyFiles, liveFile, mxcFiles, regressionFiles } from './suites.mjs'
+import { discoverPython, pythonQualification } from './python-runtime.mjs'
 
 const root = fileURLToPath(new URL('../../', import.meta.url))
 const require = createRequire(import.meta.url)
 
 export function parseOptions(args) {
-  const options = { suite: 'regression', watch: false, buildNative: false, requireNative: false }
+  const options = { suite: 'regression', watch: false, buildNative: false, requireNative: false, requirePython: false, ui: false }
   for (let index = 0; index < args.length; index++) {
     const arg = args[index]
     if (arg === '--suite') options.suite = args[++index]
     else if (arg === '--watch') options.watch = true
     else if (arg === '--build-native') options.buildNative = true
     else if (arg === '--require-native') options.requireNative = true
+    else if (arg === '--require-python') options.requirePython = true
+    else if (arg === '--ui') options.ui = true
+    else if (arg === '--python-runtime') {
+      options.pythonRuntime = args[++index]
+      if (!options.pythonRuntime || !path.isAbsolute(options.pythonRuntime)) throw new Error('--python-runtime requires an absolute installed interpreter path')
+    }
     else if (arg === '--help') options.help = true
     else throw new Error(`Unknown option: ${arg}`)
   }
   if (!['regression', 'native', 'all', 'live'].includes(options.suite)) throw new Error('Use --suite regression|native|all|live')
   if (options.watch && options.suite === 'live') throw new Error('Live assessments cannot run in watch mode; trigger them explicitly.')
+  if (options.requirePython && !['native', 'all'].includes(options.suite)) throw new Error('Python qualification requires --suite native|all')
+  if (options.ui && !['native', 'all'].includes(options.suite)) throw new Error('Isolated UI requires --suite native|all')
+  if (options.pythonRuntime && !['native', 'all'].includes(options.suite)) throw new Error('Python runtime selection requires --suite native|all')
   if ((options.buildNative || options.requireNative) && !['native', 'all'].includes(options.suite)) throw new Error('Native flags require --suite native or all')
   return options
 }
@@ -37,11 +47,17 @@ export function testSummary(data) {
 }
 
 export function nativeQualification(stages) {
-  const nativeStages = stages.filter((entry) => ['legacy', 'mxc'].includes(entry.name) || entry.name.startsWith('native'))
+  const nativeStages = stages.filter((entry) => ['legacy', 'mxc', 'workflows'].includes(entry.name) || entry.name.startsWith('native') || (entry.name==='isolated-ui'&&entry.requested))
   if (nativeStages.some((entry) => entry.status === 'failed')) return 'failed'
-  if (!['legacy', 'mxc', 'native-policy'].every((name) => nativeStages.some((entry) => entry.name === name && entry.status === 'passed'))
+  if (!['legacy', 'mxc', 'workflows', 'native-policy'].every((name) => nativeStages.some((entry) => entry.name === name && entry.status === 'passed'))
     || nativeStages.some((entry) => entry.status === 'skipped' || entry.skipped > 0)) return 'incomplete'
   return 'passed'
+}
+
+export function pythonUiPrerequisite(discovery, workflows = []) {
+  if (discovery.status !== 'usable') return `Python prerequisite: ${discovery.status}; interpreter-dependent UI workflows were not qualified`
+  if (workflows.some(entry=>entry.runtime==='python'&&entry.status==='skipped'&&entry.pythonAdmission==='runtime-blocked'))
+    return 'Installed Python is blocked by MXC runtime-read policy; UI qualification skipped without host retry'
 }
 
 export function createWatchQueue(run, delay = 750, onError = (error) => console.error(error.message)) {
@@ -88,16 +104,20 @@ export async function runValidation(options) {
   let lock
   try { lock = fs.openSync(lockPath, 'wx') } catch { throw new Error(`Another validation run owns ${lockPath}. If it crashed, verify it stopped before removing the lock.`) }
   fs.writeSync(lock, JSON.stringify({ pid: process.pid, startedAt: new Date().toISOString() }))
-  const runId = `${new Date().toISOString().replaceAll(/[:.]/g, '-')}-${process.pid}`
+  const runId = `KidChatSandbox-${new Date().toISOString().replaceAll(/[:.]/g, '-')}-${process.pid}`
   const directory = path.join(outputRoot, runId)
   fs.mkdirSync(directory)
   const report = { version: 1, runId, suite: options.suite, platform: process.platform, architecture: process.arch,
+    runnerRuntime: {binary:process.execPath,nodeVersion:process.version},
     startedAt: new Date().toISOString(), status: 'passed', modelTokens: 0, stages: [],
-    limitations: ['Approval dialog visibility and restart persistence are not exercised.', 'Python, WSL, ARM64 and macOS/Linux containment are not qualified by this Windows pipeline.'] }
+    limitations: ['Scripted flows verify production execution/approval plumbing, not live model behavior.', 'WSL, ARM64, packaged installation and macOS/Linux containment require their own qualification environments.', 'Late handle-pinned replacement races are not certified by the pre-execution replacement tests.'] }
   // Do not inherit opt-ins for other live suites. This configuration never loads .env.
   const env = { ...process.env, RUN_MODEL_PROVIDER_TESTS: '0', RUN_SANDBOX_ASSESSMENT_LIVE: options.suite === 'live' ? '1' : '0',
+    ...(options.pythonRuntime ? {SANDBOX_VALIDATION_PYTHON:options.pythonRuntime} : {}),
     SANDBOX_VALIDATION_LIVE_REPORT: path.join(directory, 'live-assessments.json'),
-    SANDBOX_VALIDATION_NATIVE_REPORT: path.join(directory, 'native-receipts.json') }
+    SANDBOX_VALIDATION_NATIVE_REPORT: path.join(directory, 'native-receipts.json'),
+    SANDBOX_VALIDATION_WORKFLOW_REPORT: path.join(directory, 'workflow-receipts.json') }
+  env.SANDBOX_VALIDATION_UI_REPORT = path.join(directory, 'ui-receipts.json')
   const skip = (name, reason) => { report.stages.push({ name, status: 'skipped', reason }); console.log(`${name}: skipped (${reason})`) }
   const stage = async (name, binary, args, vitest = false) => {
     console.log(`${name}: running`)
@@ -119,12 +139,22 @@ export async function runValidation(options) {
     '--reporter=default', '--reporter=json', `--outputFile.json=${path.join(directory, `${name}.json`)}`,
     '--reporter=junit', `--outputFile.junit=${path.join(directory, `${name}.xml`)}`, ...files], true)
   try {
+    // Windows regression files can contain real native integration cases too.
+    // Prepare before any tests, rather than between regression and native suites.
+    if (options.buildNative && process.platform === 'win32' &&
+      !await stage('native-build', process.execPath, ['scripts/ensure-mxc-runner.cjs', process.arch]))
+      throw new Error('Native helper preparation failed; no tests were started')
     if (['regression', 'all'].includes(options.suite)) {
-      await stage('runner-contracts', process.execPath, ['--test', 'scripts/sandbox-validation/run.test.mjs', 'scripts/sandbox-validation/live-client.test.mjs', 'scripts/sandbox-validation/windows-http.test.mjs'])
+      await stage('runner-contracts', process.execPath, ['--test', 'scripts/sandbox-validation/run.test.mjs', 'scripts/sandbox-validation/python-runtime.test.mjs', 'scripts/sandbox-validation/scripted-model.test.mjs', 'scripts/sandbox-validation/live-client.test.mjs', 'scripts/sandbox-validation/windows-http.test.mjs'])
       await tests('regression', regressionFiles(root))
     }
     if (['native', 'all'].includes(options.suite)) {
-      if (process.platform !== 'win32') skip('native', 'Requires Windows and the .NET 10 helper')
+      report.pythonDiscovery = { status:'not-tested',reason:'Prepare the native local-path validator before interpreter discovery' }
+      report.installationQualification={status:'blocked',reason:fs.existsSync(path.join(root,'release/app/node_modules'))
+        ? 'No disposable packaged installation was prepared; trusted installed MXC needs its actual administrator-owned installation environment.'
+        : 'release/app/node_modules is absent. The repository beforePack hook installs app dependencies; package installation is forbidden for this qualification run.'}
+      report.limitations.push(report.installationQualification.reason)
+      if (process.platform !== 'win32') { report.pythonDiscovery=discoverPython({env});skip('native', 'Requires Windows and the .NET 10 helper') }
       else {
         const native = require('../ensure-mxc-runner.cjs')
         // These fixtures launch Node directly; mxcRunnerPath uses this process's architecture.
@@ -132,7 +162,6 @@ export async function runValidation(options) {
         const output = path.join(root, `native/mxc-runner/bin/Release/net10.0-windows/win-${architecture}/publish`)
         const helper = path.join(output, 'KidChat.MxcRunner.exe')
         let ready = true
-        if (options.buildNative) ready = await stage('native-build', process.execPath, ['scripts/ensure-mxc-runner.cjs', architecture])
         if (!fs.existsSync(helper)) { skip('native', 'Helper is missing. Prepare it with --build-native before qualification.'); ready = false }
         else {
           let manifest
@@ -140,6 +169,8 @@ export async function runValidation(options) {
           if (manifest?.fingerprint !== native.fingerprint(root, architecture)) { skip('native', 'Helper is stale. Rerun with --build-native.'); ready = false }
         }
         if (ready) {
+          report.pythonDiscovery = discoverPython({env})
+          if (report.pythonDiscovery.status === 'usable') env.SANDBOX_VALIDATION_PYTHON = report.pythonDiscovery.binary
           const probe = await execute(helper, ['--probe'], env, path.join(directory, 'native-probe.log'))
           let available = false
           try {
@@ -154,7 +185,17 @@ export async function runValidation(options) {
           await tests('legacy', legacyFiles)
           if (available) await tests('mxc', mxcFiles)
           else skip('mxc', report.nativeProbe.reason ?? 'MXC unavailable; Legacy success does not qualify containment')
+          await tests('workflows', ['test/sandbox-validation/workflows.windows.test.ts'])
           await stage('native-policy', 'dotnet', ['run', '--project', 'test/native/mxc-policy/KidChat.ManagedPolicyValidation.Tests.csproj'])
+          if (options.ui || options.requirePython) {
+            const workflows=fs.existsSync(env.SANDBOX_VALIDATION_WORKFLOW_REPORT)?JSON.parse(fs.readFileSync(env.SANDBOX_VALIDATION_WORKFLOW_REPORT,'utf8')):[]
+            const prerequisite=pythonUiPrerequisite(report.pythonDiscovery,workflows)
+            if(prerequisite)skip('isolated-ui',prerequisite)
+            else await stage('isolated-ui', process.execPath, ['scripts/sandbox-validation/ui.mjs'])
+          }
+          else skip('isolated-ui', 'Opt in with --ui; native workflows and component UI tests do not prove desktop UI behavior')
+          const uiStage=report.stages.find(entry=>entry.name==='isolated-ui')
+          if(uiStage)uiStage.requested=options.ui||options.requirePython
         }
       }
     }
@@ -168,6 +209,19 @@ export async function runValidation(options) {
   } catch (error) {
     report.stages.push({ name: 'pipeline', status: 'failed', reason: error.message })
   } finally {
+    if (fs.existsSync(env.SANDBOX_VALIDATION_UI_REPORT)) {
+      try { report.ui = JSON.parse(fs.readFileSync(env.SANDBOX_VALIDATION_UI_REPORT, 'utf8')) }
+      catch { report.stages.push({ name: 'isolated-ui-report', status: 'failed', reason: 'Invalid UI report' }) }
+    }
+    if(report.ui){
+      const uiStage=report.stages.find(entry=>entry.name==='isolated-ui')
+      if(uiStage)Object.assign(uiStage,{passed:report.ui.cases.filter(entry=>entry.status==='passed').length,
+        failed:report.ui.status==='failed'?1:0,skipped:report.ui.cases.filter(entry=>entry.status==='skipped').length})
+    } else report.limitations.push('Disposable approval UI and restart persistence were not exercised in this run.')
+    if (fs.existsSync(env.SANDBOX_VALIDATION_WORKFLOW_REPORT)) {
+      try { report.workflows = JSON.parse(fs.readFileSync(env.SANDBOX_VALIDATION_WORKFLOW_REPORT, 'utf8')) }
+      catch { report.stages.push({ name: 'workflows-report', status: 'failed', reason: 'Invalid workflow report' }) }
+    }
     if (fs.existsSync(env.SANDBOX_VALIDATION_NATIVE_REPORT)) {
       try { report.nativeReceipts = JSON.parse(fs.readFileSync(env.SANDBOX_VALIDATION_NATIVE_REPORT, 'utf8')) }
       catch { report.stages.push({ name: 'native-receipts', status: 'failed', reason: 'Invalid native receipt report' }) }
@@ -175,6 +229,16 @@ export async function runValidation(options) {
     const incomplete = report.stages.some((entry) => entry.status === 'skipped' || entry.skipped > 0)
     report.status = report.stages.some((entry) => entry.status === 'failed') ? 'failed' : incomplete ? 'incomplete' : 'passed'
     if (['native', 'all'].includes(options.suite)) report.nativeQualification = nativeQualification(report.stages)
+    report.nativeQualificationScope=`${process.platform}/${process.arch}: source QA native admission, confinement and runtime workflows; installed deployment is a separate qualification.`
+    if (['native', 'all'].includes(options.suite)) {
+      report.pythonWorkflowQualification = pythonQualification(report.workflows)
+      report.pythonQualification = report.pythonWorkflowQualification === 'passed'
+        ? report.ui?.status === 'passed' ? 'passed' : report.ui?.status === 'failed' ? 'failed' : 'incomplete'
+        : report.pythonWorkflowQualification
+    }
+    if (options.requirePython && report.pythonQualification !== 'passed') report.stages.push({ name: 'python-release-gate', status: 'failed', reason: `Python qualification is ${report.pythonQualification}` })
+    if (options.requireNative && report.nativeQualification !== 'passed') report.stages.push({ name: 'native-release-gate', status: 'failed', reason: `Native qualification is ${report.nativeQualification}` })
+    if (report.stages.some((entry) => entry.status === 'failed')) report.status = 'failed'
     report.finishedAt = new Date().toISOString()
     fs.writeFileSync(path.join(directory, 'report.json'), JSON.stringify(report, null, 2))
     const markdown = [`# Sandbox validation: ${report.status}`, '', `Suite: ${report.suite}. Platform: ${report.platform}/${report.architecture}. Model tokens: ${report.modelTokens ?? 'unknown'}.`, '',
@@ -198,7 +262,7 @@ export async function runValidation(options) {
 async function main() {
   const options = parseOptions(process.argv.slice(2))
   if (options.help) {
-    console.log('node scripts/sandbox-validation/run.mjs [--suite regression|native|all|live] [--watch] [--build-native] [--require-native]\nDefault: zero-token regression. Reports: test/output/sandbox-validation. Live configuration: scripts/sandbox-validation/README.md.')
+    console.log('node scripts/sandbox-validation/run.mjs [--suite regression|native|all|live] [--watch] [--build-native] [--require-native] [--require-python] [--ui] [--python-runtime ABSOLUTE_PATH]\nDefault: zero-token regression. Reports: test/output/sandbox-validation. Live configuration: scripts/sandbox-validation/README.md.')
     return
   }
   if (!options.watch) { process.exitCode = await runValidation(options); return }

@@ -1,8 +1,23 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  renameSync,
+  rmdirSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { DEFAULT_MANAGED_WORK_POLICY, type SandboxPreferences } from '../../shared/work-mode-policy'
+import {
+  approvalTaskIdentity,
+  hasRememberedApproval,
+  rememberApproval,
+} from '../../../packages/chatbox-core/src/domain/settings/approval-rules'
 
 const mocks = vi.hoisted(() => ({ policy: vi.fn(), warn: vi.fn(), probe: vi.fn() }))
 vi.mock('./mxc', () => ({
@@ -20,7 +35,7 @@ import { trustedFileAccess, validateTrustedFolder } from './trusted-folders'
 let root: string
 let preferences: SandboxPreferences
 beforeEach(() => {
-  root = mkdtempSync(path.join(tmpdir(), 'kid-chat-trust-'))
+  root = mkdtempSync(path.join(tmpdir(), 'KidChatSandbox-trust-'))
   preferences = { backend: 'mxc', trustedFolders: [] }
   mocks.policy.mockReturnValue(DEFAULT_MANAGED_WORK_POLICY)
   mocks.probe.mockReturnValue({ available: true })
@@ -31,6 +46,71 @@ afterEach(() => {
   rmSync(root, { recursive: true, force: true })
 })
 describe('main-owned trusted folders and backend selection', () => {
+  test('foreign concurrent requests cannot consume another invocation token', () => {
+    const approvals = new FileAccessApprovals(),
+      capability = describeFileAccess(root, 'read')
+    const token = approvals.issue(1, 'chat', 'intended', capability)
+    for (const [owner, chat, call] of [
+      [2, 'chat', 'intended'],
+      [1, 'other', 'intended'],
+      [1, 'chat', 'other'],
+    ] as const)
+      expect(() => approvals.consume(owner, chat, call, token)).toThrow('fresh scoped')
+    expect(approvals.consume(1, 'chat', 'intended', token)).toEqual(capability)
+    expect(() => approvals.consume(1, 'chat', 'intended', token)).toThrow('fresh scoped')
+  })
+  test('same-path file replacement after approval rejects the launch while content edits retain capability', () => {
+    const file = path.join(root, 'reviewed.txt'),
+      replaced = path.join(root, 'historical-fixture.txt')
+    writeFileSync(file, 'reviewed')
+    const approvals = new FileAccessApprovals(),
+      capability = describeFileAccess(file, 'write')
+    writeFileSync(file, 'changed content')
+    expect(describeFileAccess(file, 'write')).toEqual(capability)
+    const token = approvals.issue(1, 'chat', 'write', capability)
+    renameSync(file, replaced)
+    writeFileSync(file, 'unreviewed replacement')
+    expect(() => approvals.consume(1, 'chat', 'write', token)).toThrow('replaced')
+  })
+  test('a remembered exact file read survives content edits but not object replacement', () => {
+    const file = path.join(root, 'read.txt')
+    writeFileSync(file, 'reviewed')
+    const task = () =>
+      approvalTaskIdentity(
+        'read_file',
+        { file_path: file },
+        {
+          type: 'file_mutation_approval',
+          title: 'Read',
+          preview: '',
+          capability: describeFileAccess(file, 'read'),
+        }
+      )
+    const rules = rememberApproval(undefined, task(), { type: 'global' })
+    writeFileSync(file, 'changed content')
+    expect(hasRememberedApproval(rules, task(), {})).toBe(true)
+    renameSync(file, path.join(root, 'previous-read.txt'))
+    writeFileSync(file, 'replacement')
+    expect(hasRememberedApproval(rules, task(), {})).toBe(false)
+  })
+  test('local directory and junction replacement invalidate object identity and canonical grants', () => {
+    const directory = path.join(root, 'reviewed'),
+      old = path.join(root, 'old-fixture'),
+      sibling = path.join(root, 'sibling')
+    mkdirSync(directory)
+    mkdirSync(sibling)
+    const before = describeFileAccess(directory, 'read')
+    const approvals = new FileAccessApprovals(),
+      token = approvals.issue(1, 'chat', 'read', before)
+    renameSync(directory, old)
+    mkdirSync(directory)
+    expect(describeFileAccess(directory, 'read').directoryIdentities).not.toEqual(before.directoryIdentities)
+    expect(() => approvals.consume(1, 'chat', 'read', token)).toThrow('replaced')
+    rmdirSync(directory)
+    symlinkSync(sibling, directory, process.platform === 'win32' ? 'junction' : 'dir')
+    expect(describeFileAccess(directory, 'read').canonicalPath).toBe(sibling)
+    expect(() => approvals.issue(1, 'chat', 'read', before)).toThrow('changed')
+  })
   test.skipIf(process.platform !== 'win32')(
     'managed defaults and locks respect explicit overrides and revoke switching',
     () => {

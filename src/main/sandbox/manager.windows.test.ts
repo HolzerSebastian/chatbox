@@ -128,7 +128,7 @@ describe.skipIf(process.platform !== 'win32')('native Windows sandbox tools', ()
     expect(() => approvals.consume(1, sessionId, 'read-call', token)).toThrow('fresh scoped resource approval')
   })
   test('consumed exact write grants create missing outside files and remain valid for subsequent writes', async () => {
-    const outside = mkdtempSync(path.join(tmpdir(), 'kid-chat-native-write-'))
+    const outside = mkdtempSync(path.join(tmpdir(), 'KidChatSandbox-native-write-'))
     const file = path.join(outside, 'repeat.txt')
     const capability = describeFileAccess(file, 'write')
     const approvals = new FileAccessApprovals()
@@ -169,7 +169,7 @@ describe.skipIf(process.platform !== 'win32')('native Windows sandbox tools', ()
     }
   }, 30_000)
   test('trusted reads use exact scoped permissions, do not mount other files, and revoked automatic tokens fail', async () => {
-    const trusted = mkdtempSync(path.join(tmpdir(), 'kid-chat-native-trusted-'))
+    const trusted = mkdtempSync(path.join(tmpdir(), 'KidChatSandbox-native-trusted-'))
     try {
       const file = path.join(trusted, 'data.txt')
       const sibling = path.join(trusted, 'sibling.txt')

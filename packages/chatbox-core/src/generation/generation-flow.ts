@@ -46,6 +46,7 @@ export function createPausedToolCallExecutionContext(
   approvalCapabilities?: FileAccessCapability[]
   approvalDetails?: AppActionApprovalDetails
   approvalCommandIdentity?: string
+  approvalCommand?: string
   abortSignal?: AbortSignal
 } {
   // Approval is scoped to the exact call the user reviewed. Never infer authorization
@@ -53,9 +54,14 @@ export function createPausedToolCallExecutionContext(
   const approved = part.toolCallId === approvedToolCallId
   return {
     ...(approved &&
-    (part.pauseReason?.type === 'user_exec_approval' || part.pauseReason?.type === 'command_escalation_approval') &&
+    (part.pauseReason?.type === 'user_exec_approval' ||
+      part.pauseReason?.type === 'command_escalation_approval' ||
+      part.pauseReason?.type === 'file_mutation_approval') &&
     part.pauseReason.commandIdentity
       ? { approvalCommandIdentity: part.pauseReason.commandIdentity }
+      : {}),
+    ...(approved && part.pauseReason && 'command' in part.pauseReason && typeof part.pauseReason.command === 'string'
+      ? { approvalCommand: part.pauseReason.command }
       : {}),
     toolCallId: part.toolCallId,
     approved,
@@ -121,6 +127,7 @@ interface FileMutationPauseError {
   capability?: unknown
   capabilities?: unknown
   commandWorkdir?: string
+  command?: string
 }
 
 /** Narrow the optional stats an older or third-party tool may omit or malform. */
@@ -271,6 +278,7 @@ export function getToolCallPause(error: unknown): {
         title: error.title,
         preview: error.preview,
         ...(typeof error.commandWorkdir === 'string' ? { commandWorkdir: error.commandWorkdir } : {}),
+        ...(typeof error.command === 'string' ? { command: error.command } : {}),
         ...(FileAccessCapabilitySchema.array().min(1).max(32).safeParse(error.capabilities).success
           ? { capabilities: FileAccessCapabilitySchema.array().parse(error.capabilities) }
           : {}),

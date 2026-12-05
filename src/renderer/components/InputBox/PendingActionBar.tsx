@@ -8,7 +8,7 @@ import {
   requiresManualApproval,
 } from '@chatbox/core/message-approval'
 import { Box, Button, Checkbox, Group, Loader, Menu, Spoiler, Text, UnstyledButton } from '@mantine/core'
-import { approvalRiskLabel } from '@shared/approval-assessment'
+import { approvalExecutionModeLabel, approvalRiskLabel } from '@shared/approval-assessment'
 import { AutomationStateAttr, TestId } from '@shared/automation/testids'
 import type { FileDeletionApprovalDetails } from '@shared/file-deletion'
 import type { ImageGenerationApprovalDetails, Message } from '@shared/types'
@@ -111,7 +111,9 @@ function getWorkdir(interaction: PendingPauseInteraction): string | undefined {
   const { pauseReason } = interaction
   return pauseReason.type === 'user_exec_approval' || pauseReason.type === 'command_escalation_approval'
     ? pauseReason.workdir
-    : undefined
+    : pauseReason.type === 'file_mutation_approval'
+      ? pauseReason.commandWorkdir
+      : undefined
 }
 
 const PayloadBlock: FC<{ children: string; mono?: boolean }> = ({ children, mono = true }) => (
@@ -318,6 +320,10 @@ const FileMutationBody: FC<{ pauseReason: Extract<ApprovalPauseReason, { type: '
 
   return (
     <>
+      {pauseReason.command && <PayloadBlock>{pauseReason.command}</PayloadBlock>}
+      {(pauseReason.capability || pauseReason.capabilities) && pauseReason.preview && (
+        <PayloadBlock>{pauseReason.preview}</PayloadBlock>
+      )}
       {stats && (
         <Group gap={8} wrap="nowrap">
           {stats.mode === 'write' ? (
@@ -856,6 +862,11 @@ const PendingActionBarContent: FC<PendingActionContentProps> = ({ sessionId, mes
               {t(approvalRiskLabel(current.pauseReason.assessment.riskLevel))}
             </Text>
             <Text size="sm">{current.pauseReason.assessment.summary}</Text>
+            {current.pauseReason.assessment.executionMode && (
+              <Text size="xs" data-testid="approval-execution-mode">
+                {t(approvalExecutionModeLabel(current.pauseReason.assessment.executionMode))}
+              </Text>
+            )}
             {current.pauseReason.assessment.failed && (
               <Text size="xs" c="chatbox-error">
                 {t('Fast Model assessment unavailable')}

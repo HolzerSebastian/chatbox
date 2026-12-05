@@ -74,6 +74,8 @@ describe('controlled network tool', () => {
       messages: [],
     }
     await expect(tool.execute!(input, approval as never)).resolves.toMatchObject({ file_path: capability.path })
+    expect(issue).toHaveBeenCalledWith({ url: input.url, sessionId: 'chat', toolCallId: 'call' })
+    expect(fetchUrl).toHaveBeenCalledWith({ url: input.url, sessionId: 'chat', toolCallId: 'call', token: 'url-token' })
     expect(exec).toHaveBeenCalledWith(
       expect.objectContaining({ fileAccessToken: 'file-token', code: expect.stringContaining('/wCA') })
     )

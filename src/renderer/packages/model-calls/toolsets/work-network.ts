@@ -71,9 +71,10 @@ export function buildWorkNetworkTool(context: {
       options.abortSignal?.throwIfAborted()
       if (!platform.sandboxApproveUrl || !platform.sandboxFetchUrl)
         throw new Error('Controlled network access is unavailable')
-      const token = await platform.sandboxApproveUrl(url)
+      const invocation = { url, sessionId: context.sessionId, toolCallId: options.toolCallId }
+      const token = await platform.sandboxApproveUrl(invocation)
       options.abortSignal?.throwIfAborted()
-      const response = await platform.sandboxFetchUrl({ url, token })
+      const response = await platform.sandboxFetchUrl({ ...invocation, token })
       options.abortSignal?.throwIfAborted()
       if (
         destination &&

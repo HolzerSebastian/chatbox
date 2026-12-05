@@ -5,6 +5,7 @@ import './pdfjs-globals'
 
 // Validate QA profile and task isolation before any Electron module can touch userData.
 import { CHATBOX_QA_PREFLIGHT } from './qa-preflight'
+import { isQaLoopbackUrl } from './qa-runtime'
 
 // solve electron breaking changes, see https://www.electronjs.org/docs/latest/breaking-changes#behavior-changed-directory-databases-in-userdata-will-be-deleted
 // since 1.21.0, and this NEEDS to be the first import that initializes Electron's app module.
@@ -69,7 +70,7 @@ import MenuBuilder from './menu'
 import { registerOAuthHandlers } from './oauth'
 import * as proxy from './proxy'
 import { getMainRuntimePolicy } from './qa-runtime'
-import { getQaWindowPlacementMode, resolveQaWindowBounds } from './qa-window'
+import { activateQaWindow, getQaWindowPlacementMode, resolveQaWindowBounds } from './qa-window'
 import { runRipgrepSearch } from './ripgrep-search'
 import { cleanupSandboxResources, registerSandboxHandlers } from './sandbox'
 import { isLocalWindowsPath } from './sandbox/mxc'
@@ -761,8 +762,15 @@ if (quitForInstallRequested) {
     .whenReady()
     .then(async () => {
       protectApplicationPath(app.getPath('userData'))
+      const offlineQa = MAIN_RUNTIME_POLICY.isQa && process.env.CHATBOX_QA_OFFLINE === '1'
+      if (offlineQa) {
+        session.defaultSession.webRequest.onBeforeRequest(
+          { urls: ['http://*/*', 'https://*/*', 'ws://*/*', 'wss://*/*'] },
+          (details, callback) => callback({ cancel: !isQaLoopbackUrl(details.url) })
+        )
+      }
       // Main is a separate JS context from the renderer, so it selects its own Chatbox API origin.
-      startChatboxAPIOriginProbing({ fetch: mainFetch })
+      if (!offlineQa) startChatboxAPIOriginProbing({ fetch: mainFetch })
       await knowledgeBaseInitPromise
       await createWindow()
       startupWindowCreated = true
@@ -952,6 +960,9 @@ ipcMain.handle('openLink', (event, link) => {
 })
 ipcMain.handle('window:is-focused', () => {
   return Boolean(mainWindow?.isFocused())
+})
+ipcMain.handle('qa:activate-window', (event) => {
+  activateQaWindow(MAIN_RUNTIME_POLICY.isQa, event.sender, mainWindow)
 })
 ipcMain.handle('ensureShortcutConfig', (event, json) => {
   const config: ShortcutSetting = JSON.parse(json)

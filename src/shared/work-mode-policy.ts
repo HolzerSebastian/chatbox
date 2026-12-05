@@ -51,6 +51,13 @@ export const FileAccessCapabilitySchema = z
     platform: z.enum(['win32', 'darwin', 'linux']),
     policyKey: z.string().regex(/^[a-f0-9]{64}$/),
     executionMode: z.enum(['sandbox', 'legacy']),
+    // Native directory object identities invalidate grants after local replacement.
+    // Optional for reading historical settings; fresh main-owned plans always supply it.
+    directoryIdentities: z.record(z.string(), z.string().regex(/^[a-f0-9]{64}$/)).optional(),
+    fileIdentity: z
+      .string()
+      .regex(/^[a-f0-9]{64}$/)
+      .optional(),
   })
   .strict()
 export type FileAccessCapability = z.infer<typeof FileAccessCapabilitySchema>
@@ -59,7 +66,17 @@ export type FileAccessCapability = z.infer<typeof FileAccessCapabilitySchema>
 export function sameFileAccessCapability(left: unknown, right: unknown): boolean {
   const a = FileAccessCapabilitySchema.safeParse(left)
   const b = FileAccessCapabilitySchema.safeParse(right)
-  return a.success && b.success && JSON.stringify(a.data) === JSON.stringify(b.data)
+  const ordered = (value: FileAccessCapability) => ({
+    ...value,
+    ...(value.directoryIdentities
+      ? {
+          directoryIdentities: Object.fromEntries(
+            Object.entries(value.directoryIdentities).sort(([x], [y]) => x.localeCompare(y))
+          ),
+        }
+      : {}),
+  })
+  return a.success && b.success && JSON.stringify(ordered(a.data)) === JSON.stringify(ordered(b.data))
 }
 export interface WorkUrlResult {
   status: number

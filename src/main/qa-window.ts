@@ -2,6 +2,19 @@ export const QA_WINDOW_WIDTH = 1280
 export const QA_WINDOW_HEIGHT = 800
 export const QA_WINDOW_EDGE_PX = 64
 
+/** Explicit UI-test activation is limited to the disposable QA window's caller. */
+export function activateQaWindow(
+  enabled: boolean,
+  caller: unknown,
+  window: { show(): void; focus(): void; webContents: { focus(): void } } | null
+): void {
+  if (!enabled || !window || caller !== window.webContents)
+    throw new Error('Window activation requires the owning disposable QA renderer')
+  window.show()
+  window.focus()
+  window.webContents.focus()
+}
+
 export type QaWindowPlacementMode = 'park' | 'center'
 
 export type QaDisplayWorkArea = {

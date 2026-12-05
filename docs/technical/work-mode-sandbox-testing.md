@@ -2,6 +2,28 @@
 
 Use a disposable **local** folder and Work Mode. Never use production files, credentials, network shares, or mapped drives for these tests. Change `TEST_ID` and the fixture paths to start another independent test. Record the tool result, approval choice, `sandboxed` flag, exit code, and error; an agent's explanation alone is not proof of enforcement.
 
+## Automated workflows and release gates
+
+Run the complete deterministic pipeline from the repository root using installed Node:
+
+```powershell
+node scripts/sandbox-validation/run.mjs --suite all --build-native --ui --require-native --require-python
+```
+
+The default `node scripts/sandbox-validation/run.mjs` runs regressions without launching the desktop or calling a model. Native workflows use real command tools, native authorization and PowerShell/bundled Node/installed Python execution, with scripted assessments. The isolated UI opt-in uses a loopback scripted model server and production generation/approval continuation. It launches only its own QA instance with separate user data, interacts with actual buttons, restarts that instance for persistence, and retains UI observations separately from receipts. Never use this harness to attach to or restart an existing user application. Freeze watched source/fixture edits during UI execution.
+
+Reports under `test/output/sandbox-validation/KidChatSandbox-*` include `report.md`, `report.json`, `workflow-receipts.json`, `ui-receipts.json`, logs and Vitest/JUnit results. Inspect scenario, runtime/version, actual backend/mode, cwd/TEMP, authorization source/scope, decision, exit code, stdout/stderr and verified effects. Scripted agent reports are checked against actual contents; live model behavior is not inferred. Bounded live Fast Model evaluation remains `--suite live` and must be configured explicitly; see [validation runner](../../scripts/sandbox-validation/README.md).
+
+Python discovery distinguishes usable installed Python, no interpreter, WindowsApps Store aliases, discovery/launch failure, MXC runtime-read denial and syntax/script failure after successful launch. `SANDBOX_VALIDATION_PYTHON` can select an absolute local installed interpreter. No runtime installation or host escalation retry is allowed. `--require-python` requests UI and fails unless Python completes MXC, administrator-selected Legacy and automatic-fallback Legacy workflows plus isolated UI. `--require-native` fails missing native prerequisites or skipped requested qualification. Legacy success reports `legacy`/`sandboxed=false` and cannot qualify MXC confinement.
+
+`--python-runtime ABSOLUTE_PATH` selects an already-installed interpreter for the run and its children, overriding the environment. The strict missing-interpreter check on 2026-12-05 used an intentionally nonexistent local path: 35 native tests and 15 policy checks passed, three workflows remained prerequisite skips, Python qualification was `incomplete`, UI was skipped, and the Python release gate exited 1. A Vitest skip is preserved as a prerequisite skip in workflow receipts, never relabelled as a product failure.
+
+Native helpers are prepared before tests, never while tests run. Qualification requires a current matching helper, supported Windows/MXC, an installed Python accessible under runtime-read policy, and .NET 10 for helper/policy preparation. Source QA on the current architecture is separate from trusted packaged installation, ARM64 execution and unsupported-OS fallback UI. The report records installation prerequisites as blocked rather than running the beforePack package installer. No machine policy/ACL changes or network-filesystem fixtures are part of this pipeline.
+
+Verified on Windows/x64 on 2026-12-05: the complete pipeline exited 0 and both strict native/Python gates passed. It passed 666 regressions, 38 native/workflow tests, 26 actual isolated UI scenarios, 22 runner contracts and 15 in-memory policy checks, with zero failures. Fourteen unrelated regression prerequisites/platform cases were skipped; no native or requested UI qualification was skipped. PowerShell 7.6.10, installed Node 22.14.0, bundled Node 22.16.0 and Python 3.12.1 participated. All three remembered-grant scopes were checked across QA restart. Critical host consent resulted in real host execution and verified fixture contents. TypeScript and syntax/diff checks passed; no live model calls were used.
+
+Full receipts and screenshots are retained under `test/output/sandbox-validation/KidChatSandbox-2026-12-05T19-16-02-116Z-34040/`. Trusted packaged/installed deployment is blocked by missing staged app dependencies and the forbidden beforePack installer. ARM64, actual administrator-locked/unsupported-OS fallback UI, macOS/Linux/WSL enforcement, live model behavior and late handle-pinned races remain separate qualification work.
+
 ## Configuration and prerequisites
 
 The preferred backend and active backend are separate. Settings → Agent → Sandbox and agent instructions identify automatic Legacy fallback and its probe reason. On Windows, MXC needs a supported Windows update: minimum builds are 24H2 **26100.9278**, 25H2 **26200.9278**, 26H2 **26300.9550**, or 26H1 **28000.2804**. For example, 24H2 build 26100.8246 automatically uses Legacy Windows, even when `allowSandboxSwitching` and both host flags are false. No administrator change is needed to use Legacy operations. Update Windows before qualifying MXC containment; Legacy provides application path checks without OS filesystem/network containment.

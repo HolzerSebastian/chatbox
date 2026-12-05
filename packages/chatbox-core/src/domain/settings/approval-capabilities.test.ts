@@ -20,6 +20,36 @@ const task = (value = capability, content = 'test') =>
     capability: value,
   } as ApprovalPauseReason)
 describe('capability approval persistence', () => {
+  test('directory object replacement cannot inherit descendants and historical path-only grants need review', () => {
+    const directory = {
+      ...capability,
+      access: 'read' as const,
+      directoryIdentities: { 'd:/workspace': '1'.repeat(64) },
+    }
+    const grant = task(directory as never)
+    const rules = rememberApproval(undefined, grant, { type: 'chat', id: 'chat' })
+    const child = {
+      ...directory,
+      path: 'D:/workspace/child.txt',
+      canonicalPath: 'D:/workspace/child.txt',
+      resourceType: 'file',
+    }
+    expect(hasRememberedApproval(rules, task(child as never), { sessionId: 'chat' })).toBe(true)
+    expect(
+      hasRememberedApproval(
+        rules,
+        task({ ...child, directoryIdentities: { 'd:/workspace': '2'.repeat(64) } } as never),
+        { sessionId: 'chat' }
+      )
+    ).toBe(false)
+    expect(
+      hasRememberedApproval(
+        rememberApproval(undefined, task({ ...capability, access: 'read' } as never), { type: 'global' }),
+        task(child as never),
+        {}
+      )
+    ).toBe(false)
+  })
   test('reviewing an old exact Legacy grant restores metadata without refreshing its date', () => {
     const legacyTask = task({ ...capability, executionMode: 'legacy' } as never)
     const initial = rememberApproval(undefined, legacyTask, { type: 'global' }, 1000)

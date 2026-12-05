@@ -9,7 +9,7 @@ vi.mock('electron', () => ({
   app: {
     isPackaged: false,
     getAppPath: () => process.cwd(),
-    getPath: () => path.join(tmpdir(), `kid-chat-fallback-app-${process.pid}`),
+    getPath: () => path.join(tmpdir(), `KidChatSandbox-fallback-app-${process.pid}`),
   },
 }))
 vi.mock('../util', () => ({ getLogger: () => ({ info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() }) }))
@@ -56,7 +56,7 @@ afterEach(async () => {
 
 describe.skipIf(process.platform !== 'win32')('automatic Legacy fallback with native local fixtures', () => {
   test('runs project commands and bundled Node with private TEMP while every administrator flag is false', async () => {
-    root = mkdtempSync(path.join(tmpdir(), 'kid-chat-fallback-local-'))
+    root = mkdtempSync(path.join(tmpdir(), 'KidChatSandbox-fallback-local-'))
     sessionId = `fallback-${randomUUID()}`
     const preferences = { backend: 'mxc' as const, trustedFolders: [] }
     configureSandboxPreferences(() => preferences)

@@ -9,7 +9,23 @@ import {
   getChatboxQaRuntime,
   getChatboxQaTaskId,
   getMainRuntimePolicy,
+  isQaLoopbackUrl,
 } from './qa-runtime'
+
+describe('offline QA networking', () => {
+  it('permits fixture loopback endpoints and rejects external names and lookalikes', () => {
+    for (const url of ['http://127.0.0.1:1234/fixture', 'ws://localhost:2345/', 'https://[::1]/'])
+      expect(isQaLoopbackUrl(url)).toBe(true)
+    for (const url of [
+      'https://example.com/',
+      'http://localhost.example.com/',
+      'http://192.168.0.1/',
+      'file:///fixture',
+      'bad URL',
+    ])
+      expect(isQaLoopbackUrl(url)).toBe(false)
+  })
+})
 
 describe('getChatboxQaRuntime', () => {
   it('returns a validated task id only for the explicit QA mode', () => {

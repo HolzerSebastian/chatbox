@@ -211,6 +211,16 @@ function matchesFileCapability(rules: ApprovalRules, task: string, context: Appr
       return false
     const root = normalized(allowed.canonicalPath),
       target = normalized(requested.canonicalPath)
+    const allowedIdentities = allowed.directoryIdentities as Record<string, string> | undefined
+    const requestedIdentities = requested.directoryIdentities as Record<string, string> | undefined
+    // A fresh native plan cannot inherit an old grant lacking object identities.
+    if (!!allowedIdentities !== !!requestedIdentities) return false
+    if (
+      allowedIdentities &&
+      (!requestedIdentities ||
+        Object.entries(allowedIdentities).some(([resource, identity]) => requestedIdentities[resource] !== identity))
+    )
+      return false
     // Native planning canonicalizes each request; only path-segment containment can inherit a directory capability.
     return root.length > 1 && (target === root || target.startsWith(`${root}/`))
   })

@@ -1,11 +1,11 @@
-import { randomUUID } from 'node:crypto'
 import path from 'node:path'
 import { ipcMain } from 'electron'
 import { assessFileCommand } from '../../shared/folder-trust'
 import type { SandboxExecLanguage } from '../../shared/sandbox-provider'
 import { getSettings } from '../store-node'
+import { getChatboxQaPreflight } from '../qa-runtime'
 import { getLogger } from '../util'
-import { fetchApprovedWorkUrl } from '../work-network'
+import { fetchApprovedWorkUrl, workUrlApprovals } from '../work-network'
 import { describeCommandIdentity } from './command-identity'
 import { describeFileAccess, fileAccessApprovals } from './file-access'
 import {
@@ -45,9 +45,13 @@ import { bufferToArrayBuffer, readSandboxFileBase64, readSandboxFileBytes } from
 import { trustedFileAccess, validateTrustedFolder } from './trusted-folders'
 
 const log = getLogger('sandbox:ipc-handlers')
-const approvedUrls = new Map<string, { owner: number; url: string; expires: number }>()
 
 export function registerSandboxIPCHandlers() {
+  ipcMain.handle('sandbox:qa-isolation', () => {
+    const qa = getChatboxQaPreflight()
+    if (!qa.runtime.enabled) throw new Error('This endpoint requires a disposable QA runtime')
+    return qa
+  })
   ipcMain.handle('sandbox:command-identity', (_event, params: Parameters<typeof describeCommandIdentity>[0]) =>
     describeCommandIdentity(params)
   )
@@ -91,23 +95,14 @@ export function registerSandboxIPCHandlers() {
       }
     }
   )
-  ipcMain.handle('sandbox:approve-url', (event, url: string) => {
-    const parsed = new URL(url)
-    if (!['http:', 'https:'].includes(parsed.protocol) || parsed.username || parsed.password)
-      throw new Error('Only credential-free HTTP/S is supported')
-    for (const [key, value] of approvedUrls) if (value.expires < Date.now()) approvedUrls.delete(key)
-    if (approvedUrls.size >= 256) throw new Error('Too many pending network approvals')
-    const token = randomUUID()
-    approvedUrls.set(token, { owner: event.sender.id, url, expires: Date.now() + 60_000 })
-    return token
-  })
-  ipcMain.handle('sandbox:fetch-url', (event, params: { url: string; token: string }) => {
-    const grant = approvedUrls.get(params.token)
-    approvedUrls.delete(params.token)
-    if (!grant || grant.owner !== event.sender.id || grant.url !== params.url || grant.expires < Date.now())
-      throw new Error('A fresh full-URL approval is required')
-    return fetchApprovedWorkUrl(params.url)
-  })
+  ipcMain.handle('sandbox:approve-url', (event, params: { url: string; sessionId: string; toolCallId: string }) =>
+    workUrlApprovals.issue(event.sender.id, params)
+  )
+  ipcMain.handle(
+    'sandbox:fetch-url',
+    (event, params: { url: string; token: string; sessionId: string; toolCallId: string }) =>
+      fetchApprovedWorkUrl(workUrlApprovals.consume(event.sender.id, params))
+  )
   ipcMain.handle(
     'sandbox:plan-file-access',
     async (_event, params: { sessionId: string; path: string; access: 'read' | 'write' }) => {

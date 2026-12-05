@@ -25,6 +25,25 @@ function canonicalTarget(file: string): string {
   return path.join(realpathSync.native(ancestor), ...suffix)
 }
 
+function resourceIdentity(file: string): string {
+  const metadata = statSync(file, { bigint: true })
+  return createHash('sha256').update(`${metadata.dev}:${metadata.ino}:${metadata.birthtimeNs}`).digest('hex')
+}
+
+function directoryIdentities(file: string): Record<string, string> {
+  const identities: Record<string, string> = {}
+  let directory = existsSync(file) && statSync(file).isDirectory() ? file : path.dirname(file)
+  while (!existsSync(directory)) directory = path.dirname(directory)
+  for (;;) {
+    const canonical = realpathSync.native(directory)
+    const key = process.platform === 'win32' ? canonical.replaceAll('\\', '/').toLowerCase() : canonical
+    identities[key] = resourceIdentity(canonical)
+    const parent = path.dirname(directory)
+    if (parent === directory) return identities
+    directory = parent
+  }
+}
+
 export function describeFileAccess(
   file: string,
   access: 'read' | 'write',
@@ -75,6 +94,10 @@ export function describeFileAccess(
     policyKey: createHash('sha256')
       .update(JSON.stringify([1, policyIdentity, backend]))
       .digest('hex'),
+    directoryIdentities: directoryIdentities(canonicalPath),
+    ...(access === 'read' && existsSync(canonicalPath) && statSync(canonicalPath).isFile()
+      ? { fileIdentity: resourceIdentity(canonicalPath) }
+      : {}),
   }
 }
 
@@ -110,6 +133,7 @@ export class FileAccessApprovals {
       toolCallId: string
       capability: FileAccessCapability
       automatic: boolean
+      resourceIdentity?: string
       expires: number
     }
   >()
@@ -123,12 +147,19 @@ export class FileAccessApprovals {
     for (const [key, grant] of this.grants) if (grant.expires < Date.now()) this.grants.delete(key)
     if (this.grants.size >= 256) throw new Error('Too many pending resource approvals')
     const token = randomUUID()
-    this.grants.set(token, { owner, sessionId, toolCallId, capability, automatic, expires: Date.now() + 60_000 })
+    this.grants.set(token, {
+      owner,
+      sessionId,
+      toolCallId,
+      capability,
+      automatic,
+      resourceIdentity: existsSync(capability.canonicalPath) ? resourceIdentity(capability.canonicalPath) : undefined,
+      expires: Date.now() + 60_000,
+    })
     return token
   }
   consume(owner: number, sessionId: string, toolCallId: string, token: string): FileAccessCapability {
     const grant = this.grants.get(token)
-    this.grants.delete(token)
     if (
       !grant ||
       grant.owner !== owner ||
@@ -137,6 +168,11 @@ export class FileAccessApprovals {
       grant.expires < Date.now()
     )
       throw new Error('A fresh scoped resource approval is required')
+    this.grants.delete(token)
+    const currentIdentity = existsSync(grant.capability.canonicalPath)
+      ? resourceIdentity(grant.capability.canonicalPath)
+      : undefined
+    if (currentIdentity !== grant.resourceIdentity) throw new Error('Resource was replaced after approval')
     if (!sameFileAccessCapability(describeFileAccess(grant.capability.path, grant.capability.access), grant.capability))
       throw new Error('Resource or policy changed after approval')
     if (grant.automatic && !trustedFileAccess(grant.capability.path, grant.capability.access).automatic)
