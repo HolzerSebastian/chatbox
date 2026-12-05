@@ -137,15 +137,21 @@ describe('account API origin', () => {
     expect(afetch.mock.calls[0][1].signal).toBe(signal)
   })
 
+  it.each([requestLoginTicketId, () => checkLoginStatus('ticket')])(
+    'rejects legacy device login without sending a request',
+    async (call) => {
+      await expect(call()).rejects.toThrow('Legacy device login is disabled')
+      expect(afetch).not.toHaveBeenCalled()
+    }
+  )
+
   it.each([
-    ['/api/auth/request_login_ticket', () => requestLoginTicketId()],
     ['/api/auth/send_email_login_code', () => sendEmailLoginCode({ email: 'user@example.test' })],
     [
       '/api/auth/login_or_signup_with_email_code',
       () => loginOrSignupWithEmailCode({ email: 'user@example.test', code: '1' }),
     ],
     ['/api/auth/web_auth_token/generate', () => getWebAuthToken()],
-    ['/api/auth/login_status', () => checkLoginStatus('ticket')],
     ['/api/auth/token_refresh', () => refreshAccessToken({ refreshToken: 'refresh' })],
     ['/api/user/profile', () => getUserProfile()],
     ['/api/license/list_by_user', () => listLicensesByUser()],

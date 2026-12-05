@@ -27,7 +27,6 @@ import {
   type Config,
   type CopilotDetail,
   type ModelProvider,
-  ProviderModelInfoSchema,
   type RemoteConfig,
   type SessionRagConfig,
   type Settings,
@@ -741,32 +740,6 @@ export async function reportContent(_params: { id: string; type: string; details
   throw new Error('Content reporting is disabled in this build')
 }
 
-const ProviderInfoResponseSchema = z.object({
-  success: z.boolean(),
-  data: z.record(z.string(), ProviderModelInfoSchema.nullable()),
-})
-
-export async function getProviderModelsInfo(params: { modelIds: string[] }) {
-  const afetch = await getAfetch()
-  const res = await afetch(
-    `${getAPIOrigin()}/api/provider_models_info`,
-    {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        ...(await getChatboxHeaders()),
-      },
-      body: JSON.stringify(params),
-    },
-    {
-      parseChatboxRemoteError: true,
-      retry: 2,
-    }
-  )
-  const json = ProviderInfoResponseSchema.parse(await res.json())
-  return json.data
-}
-
 export async function requestLoginTicketId() {
   throw new Error('Legacy device login is disabled. Use email-code login.')
 }
@@ -860,48 +833,8 @@ export async function getWebAuthToken(): Promise<string> {
   return json.data.web_auth_token
 }
 
-export async function checkLoginStatus(ticketId: string) {
-  type Response = {
-    data: {
-      status?: 'success' | 'rejected' | 'pending'
-      access_token?: string
-      refresh_token?: string
-    }
-    success: boolean
-  }
-  const afetch = await getAfetch()
-  const res = await afetch(
-    `${getAPIOrigin()}/api/auth/login_status`,
-    {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        ...(await getChatboxHeaders()),
-      },
-      body: JSON.stringify({ ticket_id: ticketId }),
-    },
-    {
-      parseChatboxRemoteError: true,
-      retry: 2,
-    }
-  )
-  const json: Response = await res.json()
-  const responseStatus = json.data.status
-  const accessToken = json.data.access_token || null
-  const refreshToken = json.data.refresh_token || null
-
-  let status: 'pending' | 'success' | 'rejected' = 'pending'
-  if (responseStatus === 'success' && accessToken && refreshToken) {
-    status = 'success'
-  } else if (responseStatus === 'rejected') {
-    status = 'rejected'
-  }
-
-  return {
-    status,
-    accessToken,
-    refreshToken,
-  }
+export async function checkLoginStatus(_ticketId: string): Promise<never> {
+  throw new Error('Legacy device login is disabled. Use email-code login.')
 }
 
 export async function refreshAccessToken(params: { refreshToken: string }) {
