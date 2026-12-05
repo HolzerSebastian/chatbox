@@ -12,6 +12,11 @@ vi.mock('../command-output-capture', () => ({
 }))
 vi.mock('../util', () => ({ getLogger: () => ({ info: vi.fn(), warn: vi.fn(), error: vi.fn() }) }))
 vi.mock('../sandbox/login-shell-env', () => ({ getLoginShellPathIfReady: () => undefined }))
+// Shell resolution must also be a fixture: child_process is mocked, so a real Windows
+// resolver cannot probe PowerShell before these lifecycle tests reach their fake child.
+vi.mock('../windows-powershell', () => ({
+  resolveWindowsPowerShell: () => ({ cmd: 'fixture-powershell', args: ['-NoProfile', '-Command', '-'] }),
+}))
 
 import { cancelUserExecCommand, executeUserExecCommand } from './user-exec-runner'
 

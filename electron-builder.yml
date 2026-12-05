@@ -18,6 +18,10 @@ electronLanguages:
   - nb
   - tr
 asar: true
+# Block Node inspector flags and SIGUSR1 before packaged JavaScript starts.
+# Keep RunAsNode and custom CA support for the bundled command runner/providers.
+electronFuses:
+  enableNodeCliInspectArguments: false
 asarUnpack:
   - "**/*.{node,dll}"
   - "**/node_modules/libsql/**"

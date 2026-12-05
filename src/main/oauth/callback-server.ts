@@ -3,14 +3,12 @@ import { disabledLogger as log } from '../../shared/utils/disabled-logger'
 
 export interface CallbackResult {
   code: string
-  state?: string
+  state: string
   /** RFC 9207 issuer identifier; the MCP SDK rejects the callback without it when the server advertises support */
   iss?: string
 }
 
 const OAUTH_CALLBACK_TIMEOUT_MS = 5 * 60 * 1000 // 5 minutes
-
-const ACCEPTED_PATHS = ['/callback', '/auth/callback', '/oauth2callback']
 
 /**
  * Creates a local HTTP server to receive OAuth callbacks.
@@ -19,12 +17,18 @@ const ACCEPTED_PATHS = ['/callback', '/auth/callback', '/oauth2callback']
  */
 export function createCallbackServer(
   port: number,
+  expected: { state: string; path: string },
   signal?: AbortSignal,
   host = '127.0.0.1'
 ): { promise: Promise<CallbackResult>; close: () => void } {
+  if (!['127.0.0.1', 'localhost'].includes(host) || !expected.state || !expected.path.startsWith('/')) {
+    throw new Error('Invalid OAuth callback configuration')
+  }
+  if (signal?.aborted) {
+    return { promise: Promise.reject(new Error('OAuth login aborted')), close: () => {} }
+  }
   let server: http.Server | null = null
   let resolved = false
-  let resolvePromise: (value: CallbackResult) => void
   let rejectPromise: (reason: Error) => void
   let timeoutId: ReturnType<typeof setTimeout> | null = null
 
@@ -40,15 +44,45 @@ export function createCallbackServer(
   }
 
   const promise = new Promise<CallbackResult>((resolve, reject) => {
-    resolvePromise = resolve
     rejectPromise = reject
 
     server = http.createServer((req, res) => {
-      const url = new URL(req.url || '/', `http://${host}:${port}`)
+      const origin = `http://${host}:${(server?.address() as import('node:net').AddressInfo)?.port ?? port}`
+      let url: URL
+      try {
+        url = new URL(req.url || '/', origin)
+      } catch {
+        res.writeHead(400)
+        res.end('Invalid callback URL')
+        return
+      }
+      // Reject DNS rebinding, cross-origin fetches and unsolicited callbacks without consuming
+      // the pending login. Browser OAuth redirects are GET navigations with no Origin header.
+      if (
+        req.method !== 'GET' ||
+        req.headers.host !== new URL(origin).host ||
+        (req.headers.origin !== undefined && req.headers.origin !== origin) ||
+        url.origin !== origin
+      ) {
+        res.writeHead(403)
+        res.end('Invalid callback request')
+        return
+      }
 
-      if (ACCEPTED_PATHS.includes(url.pathname)) {
+      if (url.pathname === expected.path) {
+        if (
+          url.searchParams.getAll('state').length !== 1 ||
+          url.searchParams.get('state') !== expected.state ||
+          ['code', 'iss', 'error', 'error_description'].some((key) => url.searchParams.getAll(key).length > 1)
+        ) {
+          res.writeHead(400)
+          res.end('Invalid authorization state or parameters')
+          return
+        }
+        res.setHeader('Cache-Control', 'no-store')
+        res.setHeader('Referrer-Policy', 'no-referrer')
+        res.setHeader('Content-Security-Policy', "default-src 'none'; frame-ancestors 'none'")
         const code = url.searchParams.get('code')
-        const state = url.searchParams.get('state')
         const iss = url.searchParams.get('iss')
         const error = url.searchParams.get('error')
         const errorDescription = url.searchParams.get('error_description')
@@ -67,15 +101,12 @@ export function createCallbackServer(
           )
           if (!resolved) {
             resolved = true
-            resolve({ code, state: state || undefined, iss: iss || undefined })
+            resolve({ code, state: expected.state, iss: iss || undefined })
           }
         } else {
           res.writeHead(400, { 'Content-Type': 'text/html' })
           res.end('<html><body><h1>Missing authorization code</h1></body></html>')
-          if (!resolved) {
-            resolved = true
-            reject(new Error('Missing authorization code in callback'))
-          }
+          return
         }
 
         // Close server after handling callback
@@ -95,6 +126,7 @@ export function createCallbackServer(
       if (!resolved) {
         resolved = true
         reject(err)
+        close()
       }
     })
 
@@ -109,14 +141,6 @@ export function createCallbackServer(
   })
 
   if (signal) {
-    if (signal.aborted) {
-      close()
-      // Return already-rejected promise
-      return {
-        promise: Promise.reject(new Error('OAuth login aborted')),
-        close,
-      }
-    }
     signal.addEventListener(
       'abort',
       () => {

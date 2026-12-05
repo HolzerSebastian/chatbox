@@ -1,6 +1,8 @@
+import './runtime-security-init'
+
 // Polyfill browser canvas globals (DOMMatrix/Path2D/ImageData) that pdfjs-dist
-// references at top level. Must run before any module that loads pdfjs, so keep
-// this as the very first import. See pdfjs-globals.ts for details.
+// references at top level. Must run before any module that loads pdfjs, immediately
+// after the runtime security preflight. See pdfjs-globals.ts for details.
 import './pdfjs-globals'
 import '../shared/utils/disable-console'
 

@@ -1,5 +1,7 @@
 # Security and unsolicited-network assessment
 
+The [2026-12-05 final audit](security-privacy-final-audit-2026-12-05.md) rechecks these boundaries and fixes MCP callback state validation and packaged debugging exposure. Its verification and limits supersede the corresponding recommendations below; this document retains the earlier assessment's evidence.
+
 Assessment date: 2026-12-04. This extends the [repeat network audit](network-request-review-2026-12-04.md), [telemetry removal](telemetry-removal.md), [request review](network-request-review.md) and historical [address inventory](network-addresses.md). The working tree was clean at the start of this assessment; the changes described here remain uncommitted.
 
 ## Verdict on the requested guarantees

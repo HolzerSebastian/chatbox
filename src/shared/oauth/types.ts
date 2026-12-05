@@ -35,6 +35,7 @@ export const OAuthIpcChannels = {
 /** Parameters received on the MCP OAuth loopback redirect. */
 export interface MCPAuthorizationCallback {
   code: string
+  state: string
   iss?: string
 }
 

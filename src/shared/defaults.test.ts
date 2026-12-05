@@ -27,8 +27,11 @@ describe('defaults', () => {
     expect(result.autoUpdate).toBe(false)
   })
 
-  it('settings() requires users to opt into error reporting', () => {
-    expect(settings().allowReportingAndTracking).toBe(false)
+  it('settings() disables reporting and software updates', () => {
+    const result = settings()
+    expect(result.allowReportingAndTracking).toBe(false)
+    expect(result.autoUpdate).toBe(false)
+    expect(result.betaUpdate).toBe(false)
   })
 
   it('uses default interface colors for legacy settings', () => {
