@@ -3,6 +3,16 @@ import { describe, expect, it } from 'vitest'
 import { buildAdminSettingsTree, createAdminSettingsPatch, selectableLeaves } from './admin-settings-export'
 
 describe('admin settings export', () => {
+  it('exports Fast Model using its deployment-facing name while keeping the app storage key', () => {
+    const tree = buildAdminSettingsTree({ ...defaults(), threadNamingModel: { provider: 'mine', model: 'fast' } })
+    const page = tree.find((node) => node.label === 'Default Models')!
+    const fast = page.children?.flatMap((node) => node.children ?? []).find((node) => node.label === 'Fast Model')!
+    const patch = createAdminSettingsPatch(tree, new Set(selectableLeaves(fast).map((node) => node.id)))
+    expect(patch.operations).toEqual([
+      { path: ['settings', 'fastModel', 'provider'], value: 'mine' },
+      { path: ['settings', 'fastModel', 'model'], value: 'fast' },
+    ])
+  })
   it('exports nothing when no checkboxes are selected', () => {
     expect(createAdminSettingsPatch(buildAdminSettingsTree(defaults()), new Set()).operations).toEqual([])
   })

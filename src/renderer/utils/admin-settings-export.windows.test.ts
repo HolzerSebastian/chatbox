@@ -21,6 +21,7 @@ it.skipIf(process.platform !== 'win32')(
     try {
       const tree = buildAdminSettingsTree({
         ...defaults(),
+        threadNamingModel: { provider: 'mine', model: 'fast-shared' },
         customProviders: [{ id: 'mine', name: 'Shared Provider', isCustom: true, type: ModelProviderType.OpenAI }],
         providers: { mine: { apiHost: 'https://example.com', models: [{ modelId: 'a', nickname: 'Shared model' }] } },
         extension: { webSearch: { provider: 'tavily' } },
@@ -31,6 +32,7 @@ it.skipIf(process.platform !== 'win32')(
           .filter((node) => {
             const operationPath = node.operation?.path ?? []
             return (
+              operationPath[1] === 'threadNamingModel' ||
               operationPath[1] === 'customProviders' ||
               operationPath[3] === 'models' ||
               (operationPath[1] === 'extension' && operationPath[3] === 'provider')
@@ -80,6 +82,8 @@ it.skipIf(process.platform !== 'win32')(
       const result = JSON.parse(readFileSync(configFile, 'utf8'))
       expect(result.settings.language).toBe('de')
       expect(result.settings.__version).toBe(9)
+      expect(result.settings.threadNamingModel).toEqual({ provider: 'mine', model: 'fast-shared' })
+      expect(result.settings).not.toHaveProperty('fastModel')
       expect(result.settings.extension.webSearch).toEqual({ provider: 'tavily', tavilyApiKey: 'keep-search-key' })
       expect(result.settings.providers.mine.apiKey).toBe('keep')
       expect(result.settings.providers.mine.models).toEqual([

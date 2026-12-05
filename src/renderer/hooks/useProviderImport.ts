@@ -31,20 +31,33 @@ export function useProviderImport(providers: ProviderInfo[]) {
       setImportError(null)
 
       const text = await navigator.clipboard.readText()
-      const config = parseProviderFromJson(text)
-
-      if (!config) {
-        setImportError(t('Invalid provider configuration format'))
-        return
-      }
-
-      // Check if provider already exists
-      checkExistingProvider(config.id)
-
-      setImportedConfig(config)
-      setImportModalOpened(true)
+      importText(text)
     } catch (err) {
       setImportError(t('Failed to read from clipboard'))
+    } finally {
+      setIsImporting(false)
+    }
+  }
+
+  const importText = (text: string) => {
+    const config = parseProviderFromJson(text.replace(/^\uFEFF/, ''))
+    if (!config) {
+      setImportError(t('Invalid provider configuration format'))
+      return
+    }
+    checkExistingProvider(config.id)
+    setImportedConfig(config)
+    setImportModalOpened(true)
+  }
+
+  const handleFileImport = async (file: File | null) => {
+    if (!file) return
+    setIsImporting(true)
+    setImportError(null)
+    try {
+      importText(await file.text())
+    } catch {
+      setImportError(t('Failed to read provider configuration file'))
     } finally {
       setIsImporting(false)
     }
@@ -68,6 +81,7 @@ export function useProviderImport(providers: ProviderInfo[]) {
     existingProvider,
     checkExistingProvider,
     handleClipboardImport,
+    handleFileImport,
     handleCancelImport,
   }
 }

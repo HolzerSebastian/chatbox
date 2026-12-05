@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { MantineProvider } from '@mantine/core'
-import { ModelProviderType } from '@shared/types'
+import { ModelProviderEnum, ModelProviderType } from '@shared/types'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { afterEach, expect, it, vi } from 'vitest'
@@ -65,4 +65,18 @@ it('offers both right-click actions and exports the same credential-free JSON', 
   fireEvent.contextMenu(screen.getByRole('link'), { clientX: 20, clientY: 30 })
   fireEvent.click(await screen.findByRole('menuitem', { name: 'Export JSON' }))
   await waitFor(() => expect(mocks.save).toHaveBeenCalledWith('my-provider.json', json))
+})
+
+it('does not expose the export menu for an unconfigured Chatbox AI preset', () => {
+  render(
+    <MantineProvider>
+      <ProviderList
+        providers={[{ id: ModelProviderEnum.ChatboxAI, name: 'Chatbox AI', type: ModelProviderType.ChatboxAI }]}
+        onAddProvider={() => {}}
+      />
+    </MantineProvider>
+  )
+  fireEvent.contextMenu(screen.getByRole('link'))
+  expect(screen.queryByRole('menuitem', { name: 'Copy to Clipboard' })).toBeNull()
+  expect(mocks.write).not.toHaveBeenCalled()
 })

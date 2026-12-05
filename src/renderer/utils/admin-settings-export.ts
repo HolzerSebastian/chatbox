@@ -1,5 +1,6 @@
 import { SystemProviders } from '@shared/defaults'
 import { ProviderSettingsSchema, type Settings, SettingsSchema } from '@shared/types'
+import { isChatboxAIConfigured } from './chatbox-ai-configured'
 
 export type AdminPathSegment = string | { key: 'id' | 'modelId'; value: string }
 export interface AdminSettingOperation {
@@ -27,7 +28,7 @@ export const ADMIN_SETTINGS_GROUPS: Group[] = [
     'Text models',
     [
       ['defaultChatModel', 'Chat Model'],
-      ['threadNamingModel', 'Thread Naming Model'],
+      ['threadNamingModel', 'Fast Model'],
       ['searchTermConstructionModel', 'Search Term Construction Model'],
       ['ocrModel', 'OCR Model'],
       ['defaultEmbeddingModel', 'Embedding Model'],
@@ -216,7 +217,7 @@ function humanize(key: string) {
   return key.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/^./, (letter) => letter.toUpperCase())
 }
 
-export function buildAdminSettingsTree(settings: Settings): AdminSettingNode[] {
+export function buildAdminSettingsTree(settings: Settings, accessToken?: string | null): AdminSettingNode[] {
   const pages: AdminSettingNode[] = []
   const usedPaths = new Set<string>()
   const section = (pageLabel: string, sectionLabel: string) => {
@@ -237,6 +238,8 @@ export function buildAdminSettingsTree(settings: Settings): AdminSettingNode[] {
     ...Object.keys(settings.providers ?? {}),
     ...(settings.customProviders ?? []).map((p) => p.id),
   ])
+  if (isChatboxAIConfigured(settings.licenseKey, accessToken)) providerIds.add('chatbox-ai')
+  else providerIds.delete('chatbox-ai')
   for (const id of providerIds) {
     const base = baseProviders.find((provider) => provider.id === id)
     const children = section('Model Provider', base?.name ?? id)
@@ -310,6 +313,11 @@ export function createAdminSettingsPatch(tree: AdminSettingNode[], selected: Rea
     operations: tree
       .flatMap(selectableLeaves)
       .filter((node) => selected.has(node.id))
-      .map((node) => node.operation!),
+      .map((node) => {
+        const operation = node.operation!
+        return operation.path[1] === 'threadNamingModel'
+          ? { ...operation, path: ['settings', 'fastModel', ...operation.path.slice(2)] }
+          : operation
+      }),
   }
 }

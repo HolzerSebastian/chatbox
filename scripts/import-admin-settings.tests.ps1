@@ -31,7 +31,9 @@ try {
             @{ path = @('settings', 'providers', 'mine', 'useProxy'); value = $false },
             @{ path = @('settings', 'extension', 'webSearch', 'queritTimeRange'); value = $null },
             @{ path = @('settings', 'temperature'); unset = $true },
-            @{ path = @('settings', 'favoritedModels'); value = @() }
+            @{ path = @('settings', 'favoritedModels'); value = @() },
+            @{ path = @('settings', 'fastModel', 'provider'); value = 'mine' },
+            @{ path = @('settings', 'fastModel', 'model'); value = 'fast' }
         )
     }
     Invoke-TestImport
@@ -46,6 +48,7 @@ try {
     Assert-Test ($null -eq $result['settings']['extension']['webSearch']['queritTimeRange']) 'Null value lost.'
     Assert-Test (!$result['settings'].ContainsKey('temperature')) 'Unset property remained.'
     Assert-Test ($result['settings']['favoritedModels'].Count -eq 0) 'Empty array was not preserved.'
+    Assert-Test ($result['settings']['threadNamingModel']['model'] -eq 'fast' -and $result['settings']['threadNamingModel']['provider'] -eq 'mine' -and !$result['settings'].ContainsKey('fastModel')) 'Fast Model was not mapped to the app storage key.'
     Assert-Test ($result['settings']['language'] -eq 'de' -and $result['settings']['theme'] -eq 2 -and $result['settings']['__version'] -eq 9 -and $result['configs']['uuid'] -eq 'unchanged') 'Unselected config changed.'
     Assert-Test (@(Get-ChildItem $testRoot -Filter '*.admin-backup-*.json').Count -eq 1) 'Original backup missing.'
 

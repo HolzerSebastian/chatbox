@@ -146,7 +146,9 @@ function Assert-AdminPatch {
 
 function Set-AdminSettingPath {
     param([System.Collections.IDictionary]$Config, $Operation)
-    $path = $Operation['path']
+    $path = @($Operation['path'])
+    # Export-facing name; the application's existing storage key stays compatible.
+    if ($path[1] -ceq 'fastModel') { $path[1] = 'threadNamingModel' }
     $unset = $Operation.ContainsKey('unset') -and $Operation['unset'] -eq $true
     $current = $Config
     for ($index = 0; $index -lt $path.Count - 1; $index++) {

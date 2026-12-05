@@ -97,6 +97,7 @@ export function ProviderList({ providers, onAddProvider }: ProviderListProps) {
               params={{ providerId: provider.id }}
               className={'block no-underline'}
               onContextMenu={(event) => {
+                if (provider.id === ModelProviderEnum.ChatboxAI && !activatedProviderIds.has(provider.id)) return
                 if (
                   !activatedProviderIds.has(provider.id) &&
                   !provider.isCustom &&
