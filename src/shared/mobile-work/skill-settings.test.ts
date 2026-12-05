@@ -37,10 +37,12 @@ it('shows only content skills and strips device preferences while preserving con
   ).toEqual({ spreadsheets: true, documents: false })
 })
 
-it('enables product info for existing settings and persists explicit opt-out', () => {
-  expect(isMobileSkillEnabled('chatbox-product-info', schema.parse({}).mobileSkillPreferences)).toBe(true)
+it('defaults product info to disabled and persists explicit choices', () => {
+  expect(isMobileSkillEnabled('chatbox-product-info', schema.parse({}).mobileSkillPreferences)).toBe(false)
   const restored = schema.parse(
     JSON.parse(JSON.stringify({ mobileSkillPreferences: { 'chatbox-product-info': false } }))
   )
   expect(isMobileSkillEnabled('chatbox-product-info', restored.mobileSkillPreferences)).toBe(false)
+  const enabled = schema.parse(JSON.parse(JSON.stringify({ mobileSkillPreferences: { 'chatbox-product-info': true } })))
+  expect(isMobileSkillEnabled('chatbox-product-info', enabled.mobileSkillPreferences)).toBe(true)
 })

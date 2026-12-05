@@ -25,6 +25,12 @@ describe('defaults', () => {
     expect(result.messageLayout).toBe('bubble')
     expect(result.extension.webSearch.provider).toBe('bing')
     expect(result.autoUpdate).toBe(false)
+    expect(result.skills.enabledSkillNames).not.toContain('chatbox-product-info')
+  })
+
+  it('preserves an explicit product info skill choice', () => {
+    const enabled = SettingsSchema.parse({ ...settings(), skills: { enabledSkillNames: ['chatbox-product-info'] } })
+    expect(enabled.skills.enabledSkillNames).toContain('chatbox-product-info')
   })
 
   it('settings() disables reporting and software updates', () => {

@@ -9,7 +9,7 @@ export type MobileSkillId = (typeof MOBILE_SKILL_IDS)[number]
 export type MobileSkillPreferences = Partial<Record<MobileSkillId, boolean>>
 
 export function isMobileSkillEnabled(name: MobileSkillId, preferences?: MobileSkillPreferences): boolean {
-  return preferences?.[name] ?? (name !== 'spreadsheets' && name !== 'presentations')
+  return preferences?.[name] ?? (name !== 'chatbox-product-info' && name !== 'spreadsheets' && name !== 'presentations')
 }
 
 export function mobileSkillLabels(t: (key: string) => string) {
