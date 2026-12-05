@@ -1,5 +1,33 @@
 !include LogicLib.nsh
 
+; Shared convention with src/main/managed-configuration.ts. Every administrator-
+; managed file, including future configuration, belongs in ProgramData\KidChat.
+!define KID_ADMIN_DIRECTORY "KidChat"
+
+!macro customInstall
+  Push $R8
+  Push $R9
+  StrCpy $R9 $OUTDIR
+  ; Per-machine installation: NSIS resolves common AppData through Windows APIs.
+  SetShellVarContext all
+  StrCpy $R8 "$APPDATA\${KID_ADMIN_DIRECTORY}"
+  CreateDirectory "$R8"
+  SetOutPath "$R8"
+  ; Seed only missing files. Upgrades must preserve NinjaOne-managed policies.
+  IfFileExists "$R8\AGENTS.md" kidAdministratorInstructionsPresent
+  ClearErrors
+  File /oname=AGENTS.md "${PROJECT_DIR}\src\shared\kid-defaults\System-Agents.md"
+  ${If} ${Errors}
+    DetailPrint "Could not install administrator instructions in $R8"
+    SetErrorLevel 2
+    Abort
+  ${EndIf}
+  kidAdministratorInstructionsPresent:
+  SetOutPath "$R9"
+  Pop $R9
+  Pop $R8
+!macroend
+
 ; electron-builder's default close request sends WM_CLOSE on some Windows
 ; installations. Chatbox remains alive after its last window closes because it
 ; owns a tray icon, so ask the running instance to quit explicitly first.

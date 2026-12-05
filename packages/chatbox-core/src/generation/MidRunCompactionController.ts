@@ -9,8 +9,8 @@ import {
 } from '../application/token-estimation/math'
 import {
   collectToolCallIds,
-  estimateModelMessageTokens,
   estimateModelMessagesTokens,
+  estimateModelMessageTokens,
   findKeptContentPartStartIndex,
   findKeptModelMessageStartIndex,
   firstToolCallIdInMessages,
@@ -90,7 +90,7 @@ export class MidRunCompactionController {
     const fixedTokens =
       overhead +
       estimateModelMessagesTokens(
-        effective.filter((message) => message.role === 'system'),
+        effective.filter((message) => message.role === 'system' || isPersistentInstructionMessage(message)),
         this.countMessage
       )
     const effectiveStart = findKeptModelMessageStartIndex(
@@ -169,3 +169,5 @@ export class MidRunCompactionController {
     }
   }
 }
+
+import { isPersistentInstructionMessage } from '@shared/services/kid-instructions'

@@ -1,7 +1,9 @@
+import path from 'node:path'
 import type { SkillMetadata } from '@shared/types/skills'
 import fs from 'fs'
 import { parseDocument } from 'yaml'
 import { getLogger } from '../util'
+import { isSameFileIdentity } from '../workspace-instructions'
 import { isValidSkillName } from './validation'
 
 const log = getLogger('skills:parser')
@@ -15,9 +17,47 @@ interface ParsedSkillFile {
  * Parse a SKILL.md file, extracting frontmatter metadata and body content.
  * Returns null for malformed files (missing name or description).
  */
-export function parseSkillFile(skillMdPath: string, directoryName?: string): ParsedSkillFile | null {
+export function parseSkillFile(
+  skillMdPath: string,
+  directoryName?: string,
+  workspaceRoot?: string
+): ParsedSkillFile | null {
   try {
-    const content = fs.readFileSync(skillMdPath, 'utf-8')
+    let content: string
+    if (!workspaceRoot) content = fs.readFileSync(skillMdPath, 'utf-8')
+    else {
+      const withinRoot = () => {
+        const relative = path.relative(workspaceRoot, fs.realpathSync(skillMdPath))
+        return !relative.startsWith('..') && !path.isAbsolute(relative)
+      }
+      const info = fs.lstatSync(skillMdPath)
+      if (!info.isFile() || info.isSymbolicLink() || !withinRoot() || info.size > 256 * 1024) return null
+      const handle = fs.openSync(
+        skillMdPath,
+        fs.constants.O_RDONLY | (process.platform === 'win32' ? 0 : fs.constants.O_NOFOLLOW)
+      )
+      try {
+        const opened = fs.fstatSync(handle)
+        if (
+          !opened.isFile() ||
+          !withinRoot() ||
+          !isSameFileIdentity(fs.statSync(skillMdPath), opened) ||
+          opened.size > 256 * 1024
+        )
+          return null
+        const bytes = new Uint8Array(256 * 1024 + 1)
+        let length = 0
+        while (length < bytes.length) {
+          const read = fs.readSync(handle, bytes, length, bytes.length - length, length)
+          if (!read) break
+          length += read
+        }
+        if (length > 256 * 1024 || !withinRoot() || !isSameFileIdentity(fs.statSync(skillMdPath), opened)) return null
+        content = new TextDecoder('utf-8', { fatal: true }).decode(bytes.subarray(0, length))
+      } finally {
+        fs.closeSync(handle)
+      }
+    }
     // Skill metadata is data. Never let a frontmatter language choose an executable parser.
     const normalized = content.replace(/^\uFEFF/, '')
     const match = normalized.match(/^---[ \t]*(?:yaml|yml)?[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/)

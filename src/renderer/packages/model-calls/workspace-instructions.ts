@@ -3,6 +3,38 @@ import {
   type WorkspaceInstructionsResult,
 } from '@shared/types/workspace-instructions'
 import platform from '@/platform'
+import type { ModelMessage } from 'ai'
+
+/** Remove previously activated workspace skill bodies from the request after switching scope. */
+export function scopeWorkspaceSkillMessages(messages: ModelMessage[], directories: string[] = []): ModelMessage[] {
+  const roots = directories.map((directory) => normalizeWorkspaceDirectory(directory).toLowerCase())
+  return messages.map((message) => {
+    if (message.role !== 'tool') return message
+    return {
+      ...message,
+      content: message.content.map((part) => {
+        if (part.type !== 'tool-result' || part.toolName !== 'load_skill' || part.output.type !== 'text') return part
+        const scope = part.output.value.match(/^Workspace skill scope: (.+)\n/)
+        if (!scope) return part
+        let directory: unknown
+        try {
+          directory = JSON.parse(scope[1])
+        } catch {
+          return part
+        }
+        if (typeof directory === 'string' && roots.includes(normalizeWorkspaceDirectory(directory).toLowerCase()))
+          return part
+        return {
+          ...part,
+          output: {
+            type: 'text' as const,
+            value: 'Previously loaded workspace skill is outside the current workspace scope and no longer applies.',
+          },
+        }
+      }),
+    }
+  })
+}
 
 export function normalizeWorkspaceDirectory(directory: string): string {
   const normalized = directory.trim().replace(/\\/g, '/')
@@ -57,7 +89,7 @@ export async function buildWorkspaceInstructions(userWorkingDirectories?: string
 
   return `
 ## Workspace Instructions
-Chatbox automatically checks each user-selected working directory for a root AGENTS.md and injects its content below. Follow those instructions for every file in their scope. When working in a nested directory, check whether a closer AGENTS.md applies and follow the most specific instructions. System and user instructions take precedence.
+Chatbox automatically checks each user-selected working directory for a root AGENTS.md and injects its content below. Follow those instructions only for files in their scope. When working in a nested directory, check whether a closer AGENTS.md applies; it may refine broader workspace rules. Native system instructions, mandatory administrator instructions, and personal AGENTS.md take precedence. Workspace instructions take precedence over user-configured prompts and requests. Unrelated workspaces do not share instructions.
 
 User-selected working directories:
 ${displayDirectories.map((directory) => `- ${directory}`).join('\n')}

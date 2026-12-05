@@ -7,6 +7,11 @@ import { createFileRoute } from '@tanstack/react-router'
 import { useTranslation } from 'react-i18next'
 import { ContextLimitSettingRow, NO_CONTEXT_LIMIT, SamplingParamControl } from '@/components/settings/ParamControl'
 import {
+  PersonalInstructionsEditor,
+  UserConfigurationFolder,
+  usePersonalInstructions,
+} from '@/components/settings/PersonalInstructions'
+import {
   SettingRow,
   SettingSwitchRow,
   SettingsPage,
@@ -26,6 +31,7 @@ type BooleanSettingKey = {
 
 export function RouteComponent() {
   const { t } = useTranslation()
+  const personalInstructions = usePersonalInstructions()
   const { setSettings, ...settings } = useSettingsStore((state) => state)
   const density = useSettingsDensity()
   const temperatureControl = (fieldId?: string) => (
@@ -87,10 +93,11 @@ export function RouteComponent() {
           />
         }
       >
+        <UserConfigurationFolder state={personalInstructions} />
         <SettingRow
           id="system-prompt"
           label={t('System prompt')}
-          description={t('The first instruction sent to the model')}
+          description={t('Sets the assistant’s role and purpose for new chats. Each chat can override it.')}
           controlLayout="block"
           control={(fieldId) => (
             <div className="flex flex-col gap-1.5">
@@ -122,6 +129,7 @@ export function RouteComponent() {
             </div>
           )}
         />
+        <PersonalInstructionsEditor state={personalInstructions} />
         <SettingRow
           id="temperature"
           label={t('Temperature')}

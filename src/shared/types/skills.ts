@@ -70,6 +70,8 @@ export interface SkillMetadata {
  * - source: Optional source metadata (builtin, local, marketplace, github, chat, claude-code)
  */
 export interface SkillInfo extends SkillMetadata {
+  /** Ephemeral workspace catalog; never added to the global skill cache/settings. */
+  workspaceDirectory?: string
   path: string
   isBuiltin: boolean
   source?: SkillSource

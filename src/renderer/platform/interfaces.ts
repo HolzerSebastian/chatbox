@@ -165,6 +165,7 @@ export interface Platform extends Storage {
     error?: string
   }>
   readWorkspaceInstructions?(directories: string[]): Promise<WorkspaceInstructionsResult>
+  readPersistentInstructions?(): Promise<import('@shared/types/kid-instructions').PersistentInstructions>
   fsList?(params: { dirPath: string }): Promise<{ success: boolean; content?: string; error?: string }>
   fsSearch?(params: {
     pattern: string

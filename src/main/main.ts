@@ -12,10 +12,11 @@ import { CHATBOX_QA_PREFLIGHT } from './qa-preflight'
 // solve electron breaking changes, see https://www.electronjs.org/docs/latest/breaking-changes#behavior-changed-directory-databases-in-userdata-will-be-deleted
 // since 1.21.0, and this NEEDS to be the first import that initializes Electron's app module.
 import './legacy-database-migration'
+import { registerFileTransferIpc } from './file-transfer-ipc'
 import { trustApplicationRenderer, trustedRendererUrl } from './ipc-security-init'
+import { registerInstructionHandlers } from './kid-instructions'
 import { isAllowedExternalLink, secureApplicationNavigation } from './renderer-security'
 import { isSandboxPreviewNavigationAllowed } from './sandbox/preview-server'
-import { registerFileTransferIpc } from './file-transfer-ipc'
 
 /* eslint global-require: off, no-console: off, promise/always-return: off */
 
@@ -43,7 +44,6 @@ import {
   Tray,
 } from 'electron'
 import electronDebug from 'electron-debug'
-import { disabledLogger as log } from '../shared/utils/disabled-logger'
 import os from 'os'
 import path from 'path'
 // @ts-expect-error - source-map-support doesn't have type definitions
@@ -53,6 +53,7 @@ import { applyDevLaunchHashToUrl, buildDevLaunchHash, parseDevLaunchOptions } fr
 import type { FileEditRequest } from '../shared/file-edits'
 import { KNOWN_LOCAL_PARSER_ERROR_CODES } from '../shared/file-parse-errors'
 import { VIEW_IMAGE_MAX_READ_BYTES } from '../shared/tools/view-image'
+import { disabledLogger as log } from '../shared/utils/disabled-logger'
 
 import { registerAgentPersonaHandlers } from './agent-persona/ipc-handlers'
 
@@ -859,6 +860,7 @@ app.on('open-url', async (_event, url) => {
 // --------- IPC 监听 ---------
 
 registerFileTransferIpc()
+registerInstructionHandlers()
 
 ipcMain.handle('getStoreValue', (event, key) => {
   return store.get(key)

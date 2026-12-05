@@ -72,10 +72,15 @@ export function discoverSkills(skillsDir: string): SkillInfo[] {
 export function discoverExternalAgentSkills(
   skillsDir: string,
   excludeNames: Set<string>,
-  sourceType: 'claude-code' | 'agents'
+  sourceType: 'claude-code' | 'agents',
+  workspaceRoot?: string
 ): SkillInfo[] {
   if (!fs.existsSync(skillsDir)) {
     return []
+  }
+  if (workspaceRoot) {
+    const relative = path.relative(workspaceRoot, fs.realpathSync(skillsDir))
+    if (relative.startsWith('..') || path.isAbsolute(relative)) return []
   }
 
   const agentSkills: SkillInfo[] = []
@@ -104,13 +109,22 @@ export function discoverExternalAgentSkills(
         continue
       }
       if (seenRealPaths.has(realPath)) continue
+      if (workspaceRoot) {
+        const relative = path.relative(workspaceRoot, realPath)
+        if (relative.startsWith('..') || path.isAbsolute(relative)) continue
+      }
       seenRealPaths.add(realPath)
 
       const skillMdPath = path.join(entryPath, 'SKILL.md')
       if (!fs.existsSync(skillMdPath)) continue
+      if (workspaceRoot) {
+        const relative = path.relative(workspaceRoot, fs.realpathSync(skillMdPath))
+        if (relative.startsWith('..') || path.isAbsolute(relative) || fs.statSync(skillMdPath).size > 256 * 1024)
+          continue
+      }
 
       // Parse with relaxed validation — don't pass directoryName to avoid strict name matching
-      const parsed = parseSkillFile(skillMdPath)
+      const parsed = workspaceRoot ? parseSkillFile(skillMdPath, undefined, workspaceRoot) : parseSkillFile(skillMdPath)
       if (!parsed) continue
 
       const normalizedName = normalizeClaudeSkillName(parsed.metadata.name, entry.name)

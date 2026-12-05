@@ -1,6 +1,7 @@
 import type { SkillMetadata } from '../types/skills'
 
 export interface LoadedSkill {
+  workspaceDirectory?: string
   instructions: string
   skillRoot?: string
   files?: string[]
@@ -23,6 +24,8 @@ export function formatLoadSkillOutput(output: unknown): string {
   const filesValue = record?.files
   const files = Array.isArray(filesValue) ? filesValue.filter((file): file is string => typeof file === 'string') : []
   const sections = [instructions]
+  const workspaceDirectory = stringField('workspaceDirectory')
+  if (workspaceDirectory) sections.unshift(`Workspace skill scope: ${JSON.stringify(workspaceDirectory)}`)
   if (skillRoot)
     sections.push(`Skill root: ${skillRoot}\nReplace <SKILL_ROOT> with this absolute path when using referenced files.`)
   if (files.length > 0) sections.push(`Available skill files:\n${files.map((file) => `- ${file}`).join('\n')}`)

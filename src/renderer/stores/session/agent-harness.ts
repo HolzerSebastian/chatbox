@@ -1,6 +1,11 @@
 import { createMemoryToolContext, type MemoryToolContext } from '@chatbox/core/application/memory'
 import type { SessionContextBeforeTarget, SessionHeader } from '@chatbox/core/ports'
-import { buildAgentPersonaPrompt, buildMemoriesSection } from '@shared/agent-persona/prompt'
+import {
+  buildAgentIdentityPrompt,
+  buildAgentPersonaPrompt,
+  buildMemoriesSection,
+  buildSoulSection,
+} from '@shared/agent-persona/prompt'
 import { buildContext, flattenToolCallPartsToText, selectMessagesBeforeTarget } from '@shared/context'
 import type { AttachmentPolicy } from '@shared/context/attachments'
 import type { AttachmentResolver } from '@shared/context/types'
@@ -47,6 +52,7 @@ import {
   convertToModelMessages,
   injectModelSystemPrompt,
 } from '@/packages/model-calls/message-utils'
+import { buildWorkspaceInstructions, scopeWorkspaceSkillMessages } from '@/packages/model-calls/workspace-instructions'
 import { getOS } from '@/packages/navigator'
 import platform from '@/platform'
 import { createSandboxProvider } from '@/sandbox'
@@ -282,7 +288,7 @@ export async function prepareAgentGenerationHarness(
   // Agent mode owns its identity header: session-level system messages are
   // dropped from the transcript. A Copilot's prompt is frozen into the snapshot
   // and spliced into the Soul section instead.
-  if (effectiveAgentMode === 'on') {
+  if (effectiveAgentMode === 'on' && !platform.readPersistentInstructions) {
     promptMsgs = promptMsgs.filter((message) => message.role !== 'system')
   }
 
@@ -333,6 +339,7 @@ export async function prepareAgentGenerationHarness(
   const {
     tools,
     instructions: toolInstructions,
+    skillCatalog,
     prepareStepMessages,
   } = await buildToolsForSession(model, {
     signal,
@@ -353,7 +360,9 @@ export async function prepareAgentGenerationHarness(
     onAgentModeActivated: () => {
       sideEffects?.lockAgentMode?.('load_skill')
     },
-    workspaceInstructionsOverride: promptContextSnapshot?.workspaceInstructions,
+    workspaceInstructionsOverride: platform.readPersistentInstructions
+      ? ''
+      : promptContextSnapshot?.workspaceInstructions,
     globalSettings,
     memoryScope,
   })
@@ -373,6 +382,7 @@ export async function prepareAgentGenerationHarness(
   // registered for this model.
   if (
     effectiveAgentMode !== 'on' &&
+    !platform.readPersistentInstructions &&
     memoryEnabled &&
     promptContextSnapshot &&
     promptContextSnapshot.memories.length > 0
@@ -445,6 +455,82 @@ export async function prepareAgentGenerationHarness(
     injectedMessages = injectModelSystemPrompt(model.modelId, promptMsgs, instructions, 'system', systemPrompt)
   }
 
+  if (platform.readPersistentInstructions) {
+    // Keep user-authored prompts/personas out of the organisational system role.
+    const personalPersona =
+      effectiveAgentMode === 'on' && promptContextSnapshot
+        ? buildSoulSection(promptContextSnapshot.soul, promptContextSnapshot.copilotPersona) +
+          buildMemoriesSection(memoryEnabled ? promptContextSnapshot.memories : [])
+        : promptContextSnapshot
+          ? buildMemoriesSection(memoryEnabled ? promptContextSnapshot.memories : [], {
+              includeToolGuidance: 'save_memory' in tools,
+            })
+          : ''
+    const nativeText =
+      effectiveAgentMode === 'on' && promptContextSnapshot
+        ? `${buildAgentIdentityPrompt({ platformType: platform.type, os: getOS() })}\n${instructions}${injectDefaultMetadata ? `\n${buildModelSystemPrompt(model.modelId, '', { conversationStartedAt, conversationStartUtcOffsetMinutes: promptContextSnapshot.capturedUtcOffsetMinutes })}` : ''}`
+        : systemPrompt
+    const userPrompts = promptMsgs
+      .filter((message) => {
+        // The Copilot's frozen overlay already carries its prompt once in Work Mode.
+        if (effectiveAgentMode !== 'on' || message.role !== 'system' || !promptContextSnapshot?.copilotPersona)
+          return true
+        const text = message.contentParts
+          .filter((part) => part.type === 'text')
+          .map((part) => part.text)
+          .join('\n')
+          .trim()
+        return text !== promptContextSnapshot.copilotPersona.trim()
+      })
+      .map((message) =>
+        message.role === 'system'
+          ? {
+              ...message,
+              role: 'user' as const,
+              contentParts: [
+                {
+                  type: 'text' as const,
+                  text: `User-configured system prompt (lowest-priority configuration):\n${message.contentParts
+                    .filter((part) => part.type === 'text')
+                    .map((part) => part.text)
+                    .join('\n')}`,
+                },
+              ],
+            }
+          : message
+      )
+    injectedMessages = [
+      {
+        id: 'native-request-instructions',
+        role: 'system',
+        timestamp: Date.now(),
+        contentParts: [{ type: 'text', text: nativeText }],
+      },
+      ...(personalPersona
+        ? [
+            {
+              id: 'persona-request-instructions',
+              role: 'user' as const,
+              timestamp: Date.now(),
+              contentParts: [{ type: 'text' as const, text: personalPersona }],
+            },
+          ]
+        : []),
+      ...(skillCatalog
+        ? [
+            {
+              id: 'skill-catalog-request',
+              role: 'user' as const,
+              timestamp: Date.now(),
+              contentParts: [{ type: 'text' as const, text: skillCatalog }],
+            },
+          ]
+        : []),
+      ...userPrompts,
+    ]
+    systemPrompt = nativeText
+  }
+
   // Time reminders ride ephemeral `<system-reminder>`s injected at conversation
   // gaps (≥30 min of silence before a user message) instead of on every request.
   // Each is derived from persisted message timestamps, so rebuilds reproduce the
@@ -485,7 +571,7 @@ export async function prepareAgentGenerationHarness(
     reasoningReplay.replayNamespaces.includes('anthropic'),
     model.modelId
   )
-  const coreMessages = await convertToModelMessages(injectedMessages, {
+  let coreMessages = await convertToModelMessages(injectedMessages, {
     modelSupportVision: model.isSupportVision(),
     ...reasoningReplay,
     preserveReasoning: disableClaudeThinkingForResume ? false : reasoningReplay.preserveReasoning,
@@ -538,6 +624,20 @@ export async function prepareAgentGenerationHarness(
       const stepMessages = await prepareStepMessages(prepareOptions.messages)
       return stepMessages === prepareOptions.messages ? base : { ...base, messages: stepMessages }
     }
+  }
+
+  if (platform.readPersistentInstructions && model.preparePersistentInstructions) {
+    chatOptions.workspaceInstructions = () => buildWorkspaceInstructions(settings.workingDirectories)
+    coreMessages = scopeWorkspaceSkillMessages(coreMessages, settings.workingDirectories)
+    const basePrepareStep = chatOptions.prepareStep
+    chatOptions.prepareStep = async (step) => {
+      const base = await basePrepareStep?.(step)
+      return {
+        ...base,
+        messages: scopeWorkspaceSkillMessages(base?.messages ?? step.messages, settings.workingDirectories),
+      }
+    }
+    coreMessages = await model.preparePersistentInstructions(coreMessages, chatOptions)
   }
 
   return {
