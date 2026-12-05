@@ -69,7 +69,7 @@ function releasedSourceRoot(): string {
     .update(readFileSync(__filename))
     .digest('hex')
     .slice(0, 16)
-  const root = path.join(os.tmpdir(), `chatbox-released-${key}`)
+  const root = path.join(os.tmpdir(), `KidChatSandbox-released-${key}`)
   if (existsSync(path.join(root, '.ready'))) return root
   const staging = `${root}.${process.pid}`
   rmSync(staging, { recursive: true, force: true })

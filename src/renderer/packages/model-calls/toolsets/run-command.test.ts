@@ -197,43 +197,46 @@ describe('run_command', () => {
     ).rejects.toMatchObject({ approvalPolicy: 'once', assessment: { critical: true } })
     expect(runCommand).not.toHaveBeenCalled()
   })
-  test('Smart Approval consults the Fast Model even for a known workspace command', async () => {
-    sandboxPlanCommandMock.mockResolvedValue({
-      backend: 'legacy',
-      unknown: false,
-      operations: [],
-      assessment: { automatic: true, risk: 'low' },
-    })
-    const assessCommand = vi.fn().mockResolvedValue({
-      assessment: {
-        summary: 'Reads project data.',
-        reason: 'Read only.',
-        riskLevel: 'low',
-        critical: false,
-        decision: 'approve',
-        provider: 'openai',
-        model: 'fast',
-      },
-      safe: true,
-      commandIdentity: 'a'.repeat(64),
-    })
-    const runCommand = vi.fn().mockResolvedValue({ exitCode: 0, stdout: 'data', stderr: '', sandboxed: false })
-    const { tool } = buildRunCommandTool({
-      sessionId: 'chat',
-      platform: 'win32',
-      backend: 'legacy',
-      provider: Object.assign(createProvider(runCommand), { type: 'local' as const }),
-      ensureSandbox: vi.fn().mockResolvedValue({ success: true }),
-      assessCommand,
-      workingDirectories: ['/workspace/project'],
-      approvalMode: 'smart',
-      requestSmartApproval: vi.fn(),
-    })
-    expect(
-      await tool.execute!({ command: 'Get-Content data.txt' }, { toolCallId: 'read', messages: [] } as never)
-    ).toMatchObject({ success: true })
-    expect(assessCommand).toHaveBeenCalledOnce()
-  })
+  test.each([false, true])(
+    'Smart Approval consults the Fast Model for bounded reads, including interpreter syntax unknown=%s',
+    async (unknown) => {
+      sandboxPlanCommandMock.mockResolvedValue({
+        backend: 'legacy',
+        unknown,
+        operations: [],
+        assessment: { automatic: true, risk: 'low' },
+      })
+      const assessCommand = vi.fn().mockResolvedValue({
+        assessment: {
+          summary: 'Reads project data.',
+          reason: 'Read only.',
+          riskLevel: 'low',
+          critical: false,
+          decision: 'approve',
+          provider: 'openai',
+          model: 'fast',
+        },
+        safe: true,
+        commandIdentity: 'a'.repeat(64),
+      })
+      const runCommand = vi.fn().mockResolvedValue({ exitCode: 0, stdout: 'data', stderr: '', sandboxed: false })
+      const { tool } = buildRunCommandTool({
+        sessionId: 'chat',
+        platform: 'win32',
+        backend: 'legacy',
+        provider: Object.assign(createProvider(runCommand), { type: 'local' as const }),
+        ensureSandbox: vi.fn().mockResolvedValue({ success: true }),
+        assessCommand,
+        workingDirectories: ['/workspace/project'],
+        approvalMode: 'smart',
+        requestSmartApproval: vi.fn(),
+      })
+      expect(
+        await tool.execute!({ command: 'Get-Content data.txt' }, { toolCallId: 'read', messages: [] } as never)
+      ).toMatchObject({ success: true })
+      expect(assessCommand).toHaveBeenCalledOnce()
+    }
+  )
   test('explains the unavailable backend reason without claiming sandbox execution', async () => {
     const reason = 'Windows build 26100.8246 requires a supported Windows update'
     const { tool, description } = buildRunCommandTool({

@@ -41,6 +41,43 @@ beforeEach(() => {
 })
 
 describe('command safety assessment', () => {
+  it('reassesses an unknown grade with the same Fast Model and actual TEMP context', async () => {
+    const response = (riskLevel: string) => ({
+      contentParts: [
+        {
+          type: 'tool-call',
+          toolName: 'submit_command_assessment',
+          args: {
+            decision: riskLevel === 'low' ? 'approve' : 'review',
+            summary: 'Reads the disposable TEMP file.',
+            reason: 'Local read.',
+            riskFlags: [],
+            riskLevel,
+            critical: false,
+          },
+        },
+      ],
+    })
+    chatMock.mockResolvedValueOnce(response('unknown')).mockResolvedValueOnce(response('low'))
+    const result = await generateCommandExplanation(
+      {} as SessionSettings,
+      'chat',
+      'node -e "read temp"',
+      'Read it',
+      undefined,
+      undefined,
+      {
+        shell: 'powershell',
+        executionMode: 'legacy',
+        temporaryDirectory: 'C:/private/tmp',
+        authorizedReadRoots: ['C:/private/tmp'],
+        authorizedWriteRoots: ['C:/private/tmp'],
+      }
+    )
+    expect(result).toMatchObject({ safe: true, assessment: { riskLevel: 'low', model: 'fast-fixture' } })
+    expect(chatMock).toHaveBeenCalledTimes(2)
+    expect(createModelMock).toHaveBeenCalledOnce()
+  })
   it('never falls back to the chat model if Fast Model is missing', async () => {
     fastSettings.selection = undefined
     await expect(

@@ -9,7 +9,7 @@ export const COMMAND_OUTPUT_CAPTURE_FAILED_MESSAGE = '[Full command output could
 const CAPTURE_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000
 const CLEANUP_INTERVAL_MS = 60 * 60 * 1000
 let lastCleanupAt = 0
-let commandOutputCaptureRoot = path.join(tmpdir(), 'chatbox-command-output')
+let commandOutputCaptureRoot = path.join(tmpdir(), 'KidChatSandbox-command-output')
 
 export function configureCommandOutputCaptureRoot(userDataPath: string): void {
   commandOutputCaptureRoot = path.join(userDataPath, 'command-output')

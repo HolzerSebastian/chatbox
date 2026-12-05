@@ -14,7 +14,7 @@ function withRendererStorage(source, localName = 'storage', specifier = '@/stora
 }
 
 function createFixture(files) {
-  const root = mkdtempSync(join(tmpdir(), 'chatbox-boundaries-'))
+  const root = mkdtempSync(join(tmpdir(), 'KidChatSandbox-boundaries-'))
   for (const [path, content] of Object.entries(files)) {
     const filePath = join(root, path)
     mkdirSync(dirname(filePath), { recursive: true })

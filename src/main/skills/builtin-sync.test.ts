@@ -30,7 +30,7 @@ import { getBuiltinSkillsDir, syncBuiltinSkills } from './builtin-sync'
 
 describe('syncBuiltinSkills', () => {
   beforeEach(() => {
-    userDataRoot.current = fs.mkdtempSync(path.join(os.tmpdir(), 'chatbox-builtin-skills-'))
+    userDataRoot.current = fs.mkdtempSync(path.join(os.tmpdir(), 'KidChatSandbox-builtin-skills-'))
     loggerWarn.mockClear()
   })
 

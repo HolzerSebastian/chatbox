@@ -15,7 +15,7 @@ afterEach(() => {
 
 describe('buildSandboxReadScript', () => {
   test('reports shortened lines even at limit one and leaves their source recoverable', () => {
-    const directory = mkdtempSync(path.join(tmpdir(), 'chatbox-read-file-'))
+    const directory = mkdtempSync(path.join(tmpdir(), 'KidChatSandbox-read-file-'))
     temporaryDirectories.push(directory)
     const filePath = path.join(directory, 'long.txt')
     const content = `${'教'.repeat(999)}😀${'教育𠀀'.repeat(700)}尾部知识点`
@@ -51,7 +51,7 @@ describe('buildSandboxReadScript', () => {
   })
 
   test('counts only shortened lines actually returned within the byte budget', () => {
-    const directory = mkdtempSync(path.join(tmpdir(), 'chatbox-read-file-'))
+    const directory = mkdtempSync(path.join(tmpdir(), 'KidChatSandbox-read-file-'))
     temporaryDirectories.push(directory)
     const filePath = path.join(directory, 'long-lines.txt')
     writeFileSync(filePath, Array.from({ length: 100 }, () => 'x'.repeat(3000)).join('\n'))
@@ -67,7 +67,7 @@ describe('buildSandboxReadScript', () => {
   })
 
   test('keeps encoded JSON below the exec output truncation threshold', () => {
-    const directory = mkdtempSync(path.join(tmpdir(), 'chatbox-read-file-'))
+    const directory = mkdtempSync(path.join(tmpdir(), 'KidChatSandbox-read-file-'))
     temporaryDirectories.push(directory)
     const filePath = path.join(directory, 'large.txt')
     const line = `${'x'.repeat(900)}\t${'\\"'.repeat(40)}`
@@ -93,7 +93,7 @@ describe('buildSandboxReadScript', () => {
   })
 
   test('preserves line pagination when content fits in the byte budget', () => {
-    const directory = mkdtempSync(path.join(tmpdir(), 'chatbox-read-file-'))
+    const directory = mkdtempSync(path.join(tmpdir(), 'KidChatSandbox-read-file-'))
     temporaryDirectories.push(directory)
     const filePath = path.join(directory, 'small.txt')
     writeFileSync(filePath, 'alpha\nbeta\ngamma')

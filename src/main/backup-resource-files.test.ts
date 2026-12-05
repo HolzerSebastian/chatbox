@@ -1,7 +1,7 @@
-import { afterEach, describe, expect, it } from 'vitest'
-import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, describe, expect, it } from 'vitest'
 import { BackupResourceFiles } from './backup-resource-files'
 
 const directories: string[] = []
@@ -9,7 +9,7 @@ afterEach(async () => {
   for (const directory of directories.splice(0)) await rm(directory, { recursive: true, force: true })
 })
 async function fixture() {
-  const directory = await mkdtemp(join(tmpdir(), 'chatbox-backup-resource-'))
+  const directory = await mkdtemp(join(tmpdir(), 'KidChatSandbox-backup-resource-'))
   directories.push(directory)
   const blobs = join(directory, 'chatbox-blobs')
   await mkdir(blobs)

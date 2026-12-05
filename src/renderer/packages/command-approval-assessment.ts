@@ -9,6 +9,7 @@ export interface CommandAssessmentRequest {
   cwd?: string
   shell: string
   executionMode: 'sandbox' | 'legacy' | 'host'
+  operations?: { operation: 'read' | 'write'; path: string }[]
 }
 export interface CommandApprovalAssessment {
   assessment: ApprovalAssessment
@@ -42,6 +43,14 @@ export function createCommandAssessor(
       }
     }
     try {
+      const status =
+        request.executionMode !== 'host'
+          ? await platform.sandboxStatus?.({ sessionId }).catch(() => undefined)
+          : undefined
+      const roots =
+        request.executionMode === 'host'
+          ? []
+          : [request.cwd, status?.workingDirectory, status?.temporaryDirectory].filter((root): root is string => !!root)
       const { generateCommandExplanation } = await import('./model-calls/command-explanation')
       const result = await generateCommandExplanation(
         settings,
@@ -54,20 +63,22 @@ export function createCommandAssessor(
           shell: request.shell,
           workingDirectory: request.cwd,
           executionMode: request.executionMode,
-          authorizedReadRoots: request.executionMode === 'host' ? [] : request.cwd ? [request.cwd] : [],
-          authorizedWriteRoots: request.executionMode === 'host' ? [] : request.cwd ? [request.cwd] : [],
+          authorizedReadRoots: roots,
+          authorizedWriteRoots: roots,
+          temporaryDirectory: status?.temporaryDirectory,
+          verifiedFileOperations: request.operations,
         }
       )
       if (!result.assessment) throw new Error('Fast Model returned no structured assessment')
       return { assessment: result.assessment, safe: result.safe, commandIdentity }
-    } catch {
+    } catch (error) {
       signal?.throwIfAborted()
       return {
         safe: false,
         commandIdentity,
         assessment: {
           summary: request.command.replace(/\s+/g, ' ').slice(0, 500) || 'Requested operation',
-          reason: 'Fast Model assessment unavailable. Review the exact operation before allowing it.',
+          reason: `Fast Model assessment unavailable: ${error instanceof Error ? error.message.slice(0, 200) : 'invalid response'}. Review the exact operation before allowing it.`,
           riskLevel: 'unknown',
           critical: true,
           decision: 'review',

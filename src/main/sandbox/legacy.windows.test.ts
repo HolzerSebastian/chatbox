@@ -44,7 +44,7 @@ describe.skipIf(process.platform !== 'win32')('native Windows legacy compatibili
       workdir: workspace,
     })
     expect(blocked.sandboxed).toBe(true)
-    expect(blocked.exitCode).not.toBe(0)
+    expect(blocked.exitCode, JSON.stringify(blocked)).not.toBe(0)
     settings.administrator = true
     const legacy = await runSandboxCommand({
       sessionId: 'legacy-test',

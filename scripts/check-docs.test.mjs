@@ -7,7 +7,7 @@ import test from 'node:test'
 import { checkDocs, trackedMarkdownFiles, validatePlanRegistry } from './check-docs.mjs'
 
 function createDocumentationRepository(markdown) {
-  const repositoryRoot = mkdtempSync(path.join(os.tmpdir(), 'chatbox-docs-check-'))
+  const repositoryRoot = mkdtempSync(path.join(os.tmpdir(), 'KidChatSandbox-docs-check-'))
   mkdirSync(path.join(repositoryRoot, 'docs/product'), { recursive: true })
   mkdirSync(path.join(repositoryRoot, 'docs/technical'), { recursive: true })
   mkdirSync(path.join(repositoryRoot, 'docs/plans'), { recursive: true })
@@ -153,7 +153,7 @@ test('accepts an indexed category document without a dot-slash prefix', () => {
 })
 
 test('rejects an unknown plan directory without a canonical entrypoint', () => {
-  const repositoryRoot = mkdtempSync(path.join(os.tmpdir(), 'chatbox-plan-registry-'))
+  const repositoryRoot = mkdtempSync(path.join(os.tmpdir(), 'KidChatSandbox-plan-registry-'))
   try {
     mkdirSync(path.join(repositoryRoot, 'docs/plans/unknown'), { recursive: true })
     writeFileSync(path.join(repositoryRoot, 'docs/plans/known.md'), '# Known plan\n')
@@ -175,7 +175,7 @@ test('rejects an unknown plan directory without a canonical entrypoint', () => {
 })
 
 test('requires ownership for an active plan', () => {
-  const repositoryRoot = mkdtempSync(path.join(os.tmpdir(), 'chatbox-plan-registry-'))
+  const repositoryRoot = mkdtempSync(path.join(os.tmpdir(), 'KidChatSandbox-plan-registry-'))
   try {
     mkdirSync(path.join(repositoryRoot, 'docs/plans'), { recursive: true })
     writeFileSync(path.join(repositoryRoot, 'docs/plans/active.md'), '# Active plan\n')
@@ -193,7 +193,7 @@ test('requires ownership for an active plan', () => {
 })
 
 test('Needs triage entries cannot claim reviewed metadata', () => {
-  const repositoryRoot = mkdtempSync(path.join(os.tmpdir(), 'chatbox-plan-registry-'))
+  const repositoryRoot = mkdtempSync(path.join(os.tmpdir(), 'KidChatSandbox-plan-registry-'))
   try {
     mkdirSync(path.join(repositoryRoot, 'docs/plans'), { recursive: true })
     writeFileSync(path.join(repositoryRoot, 'docs/plans/legacy.md'), '# Legacy plan\n')
@@ -217,7 +217,7 @@ test('Needs triage entries cannot claim reviewed metadata', () => {
 })
 
 test('keeps plan document status and index section aligned with the registry', () => {
-  const repositoryRoot = mkdtempSync(path.join(os.tmpdir(), 'chatbox-plan-registry-'))
+  const repositoryRoot = mkdtempSync(path.join(os.tmpdir(), 'KidChatSandbox-plan-registry-'))
   try {
     mkdirSync(path.join(repositoryRoot, 'docs/plans'), { recursive: true })
     writeFileSync(path.join(repositoryRoot, 'docs/plans/delivery.md'), '# Delivery\n\n> Status: In progress\n')
@@ -238,7 +238,7 @@ test('keeps plan document status and index section aligned with the registry', (
 })
 
 test('accepts a reference-style plan index link without a dot-slash prefix', () => {
-  const repositoryRoot = mkdtempSync(path.join(os.tmpdir(), 'chatbox-plan-registry-'))
+  const repositoryRoot = mkdtempSync(path.join(os.tmpdir(), 'KidChatSandbox-plan-registry-'))
   try {
     mkdirSync(path.join(repositoryRoot, 'docs/plans/linked'), { recursive: true })
     writeFileSync(path.join(repositoryRoot, 'docs/plans/linked/README.md'), '# Linked\n\n> Status: Completed\n')
@@ -257,7 +257,7 @@ test('accepts a reference-style plan index link without a dot-slash prefix', () 
 })
 
 test('ignores plan index rows and status metadata in non-rendered Markdown', () => {
-  const repositoryRoot = mkdtempSync(path.join(os.tmpdir(), 'chatbox-plan-registry-'))
+  const repositoryRoot = mkdtempSync(path.join(os.tmpdir(), 'KidChatSandbox-plan-registry-'))
   try {
     mkdirSync(path.join(repositoryRoot, 'docs/plans'), { recursive: true })
     writeFileSync(
@@ -281,7 +281,7 @@ test('ignores plan index rows and status metadata in non-rendered Markdown', () 
 })
 
 test('does not read a plan path that resolves outside docs/plans', () => {
-  const repositoryRoot = mkdtempSync(path.join(os.tmpdir(), 'chatbox-plan-registry-'))
+  const repositoryRoot = mkdtempSync(path.join(os.tmpdir(), 'KidChatSandbox-plan-registry-'))
   const outsidePath = `${repositoryRoot}-outside.md`
   try {
     mkdirSync(path.join(repositoryRoot, 'docs/plans'), { recursive: true })
@@ -307,7 +307,7 @@ test('does not read a plan path that resolves outside docs/plans', () => {
 })
 
 test('rejects a plan entrypoint symlink that resolves outside docs/plans', () => {
-  const repositoryRoot = mkdtempSync(path.join(os.tmpdir(), 'chatbox-plan-registry-'))
+  const repositoryRoot = mkdtempSync(path.join(os.tmpdir(), 'KidChatSandbox-plan-registry-'))
   try {
     mkdirSync(path.join(repositoryRoot, 'docs/plans/linked'), { recursive: true })
     writeFileSync(path.join(repositoryRoot, 'outside-plan.md'), '# Outside\n\n> Status: Completed\n')

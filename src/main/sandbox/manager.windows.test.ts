@@ -16,7 +16,7 @@ vi.mock('electron', () => ({
     getPath: () => {
       const os = require('node:os') as typeof import('node:os')
       const path = require('node:path') as typeof import('node:path')
-      return path.join(os.tmpdir(), `chatbox-windows-tools-user-data-${process.pid}`)
+      return path.join(os.tmpdir(), `KidChatSandbox-windows-tools-user-data-${process.pid}`)
     },
   },
 }))

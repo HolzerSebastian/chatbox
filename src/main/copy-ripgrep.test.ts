@@ -47,7 +47,7 @@ describe('copy-ripgrep afterPack helper', () => {
   })
 
   test('copies only the selected binary into the packaged resources directory', async () => {
-    const root = mkdtempSync(path.join(tmpdir(), 'chatbox-ripgrep-pack-'))
+    const root = mkdtempSync(path.join(tmpdir(), 'KidChatSandbox-ripgrep-pack-'))
     temporaryDirectories.push(root)
     const context = createContext('linux', 3, root)
     const source = copyRipgrep.getRipgrepSourcePath(context, root)

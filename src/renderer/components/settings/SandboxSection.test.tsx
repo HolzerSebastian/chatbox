@@ -123,8 +123,22 @@ describe('sandbox settings', () => {
     fireEvent.click(input)
     fireEvent.click(await screen.findByRole('option', { name: 'Legacy Windows' }))
     await waitFor(() => expect(state.sandbox.backend).toBe('legacy'))
+    expect(state.sandbox.backendOverride).toBe('legacy')
     expect(mocks.flush).toHaveBeenCalled()
   })
+  test.each([false, true])(
+    'administrator Legacy default is selected with switching=%s',
+    async (allowSandboxSwitching) => {
+      mocks.policy.mockResolvedValue({
+        backend: 'legacy',
+        policy: { allowSandboxSwitching, useLegacyWindowsSandbox: true },
+      })
+      show()
+      const input = screen.getByRole('textbox', { name: 'Sandbox system' }) as HTMLInputElement
+      await waitFor(() => expect(input.value).toBe('Legacy Windows'))
+      expect(input.disabled).toBe(!allowSandboxSwitching)
+    }
+  )
   test('backend selection is disabled unless administrator policy permits it', async () => {
     show()
     await waitFor(() => expect(mocks.policy).toHaveBeenCalled())

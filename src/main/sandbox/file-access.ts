@@ -57,8 +57,12 @@ export function describeFileAccess(
     throw new Error('Scoped access to hard-linked files cannot be safely enforced')
   const policy = process.platform === 'win32' ? readWindowsManagedWorkPolicy() : readUnixManagedWorkPolicy()
   // A newly introduced disabled option does not invalidate existing MXC grants.
-  const { allowSandboxSwitching, ...previousPolicyFields } = policy
-  const policyIdentity = allowSandboxSwitching ? policy : previousPolicyFields
+  const { allowSandboxSwitching, useLegacyWindowsSandbox, ...previousPolicyFields } = policy
+  const policyIdentity = {
+    ...previousPolicyFields,
+    ...(allowSandboxSwitching ? { allowSandboxSwitching } : {}),
+    ...(useLegacyWindowsSandbox ? { useLegacyWindowsSandbox } : {}),
+  }
   const backend = effectiveSandboxBackend(undefined, policy)
   return {
     kind: 'filesystem',

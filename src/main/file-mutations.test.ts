@@ -9,7 +9,7 @@ describe('file mutation coordination', () => {
   let dir: string
   let file: string
   beforeEach(async () => {
-    dir = await mkdtemp(path.join(tmpdir(), 'chatbox-edit-test-'))
+    dir = await mkdtemp(path.join(tmpdir(), 'KidChatSandbox-edit-test-'))
     file = path.join(dir, 'text.txt')
     await writeFile(file, 'alpha\nbeta\n')
   })

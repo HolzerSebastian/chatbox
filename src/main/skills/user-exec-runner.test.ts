@@ -118,7 +118,7 @@ describe('createUserExecRunner', () => {
 
 describe.skipIf(process.platform === 'win32')('user_exec cancellation', () => {
   it('resolves a relative cwd against the supplied command base', async () => {
-    const root = mkdtempSync(path.join(tmpdir(), 'chatbox-user-exec-cwd-'))
+    const root = mkdtempSync(path.join(tmpdir(), 'KidChatSandbox-user-exec-cwd-'))
     const workDir = path.join(root, 'packages', 'app')
     mkdirSync(workDir, { recursive: true })
 
@@ -171,7 +171,7 @@ describe.skipIf(process.platform === 'win32')('user_exec cancellation', () => {
   })
 
   it('settles after a short drain window when a background process holds the pipes', async () => {
-    const root = mkdtempSync(path.join(tmpdir(), 'chatbox-pipe-leak-'))
+    const root = mkdtempSync(path.join(tmpdir(), 'KidChatSandbox-pipe-leak-'))
     const startedAt = Date.now()
     try {
       const result = await executeUserExecCommand({
@@ -193,7 +193,7 @@ describe.skipIf(process.platform === 'win32')('user_exec cancellation', () => {
   })
 
   it.each(['cancel', 'timeout'] as const)('kills SIGTERM-resistant descendants on %s', async (reason) => {
-    const root = mkdtempSync(path.join(tmpdir(), 'chatbox-resistant-child-'))
+    const root = mkdtempSync(path.join(tmpdir(), 'KidChatSandbox-resistant-child-'))
     const pidPath = path.join(root, 'daemon.pid')
     let pid: number | undefined
     const params = {

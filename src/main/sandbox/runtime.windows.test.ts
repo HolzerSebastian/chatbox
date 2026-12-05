@@ -37,7 +37,7 @@ afterEach(async () => {
     await resetSandbox(sessionId)
     if (temporary) {
       const sessionRoot = path.resolve(path.dirname(path.dirname(temporary)))
-      const expectedRoot = path.resolve(tmpdir(), 'chatbox-sandbox', sessionId)
+      const expectedRoot = path.resolve(tmpdir(), 'KidChatSandbox-sandbox', sessionId)
       if (path.relative(expectedRoot, sessionRoot) !== '') throw new Error('Unexpected disposable session root')
       rmSync(sessionRoot, { recursive: true, force: true })
     }
@@ -122,6 +122,15 @@ describe.skipIf(process.platform !== 'win32')('PowerShell bundled runtime: Promp
       expect(path.relative(system.roamingAppData, profile.roaming)).toBe('')
       expect(path.relative(system.userProfile, profile.user)).toBe('')
       expect(existsSync(path.join(root, 'AppData'))).toBe(false)
+      const failedNode = await runSandboxCommand({
+        sessionId,
+        toolCallId: 'native-exit',
+        command: "node -e 'console.error(\"expected failure\");process.exitCode=7'; Write-Output 'after failure'",
+        shell: 'powershell',
+      })
+      expect(failedNode, failedNode.stderr).toMatchObject({ exitCode: 7 })
+      expect(failedNode.stderr).toContain('expected failure')
+      expect(failedNode.stdout).toContain('after failure')
       let hits = 0
       const server = createServer((_request, response) => {
         hits++

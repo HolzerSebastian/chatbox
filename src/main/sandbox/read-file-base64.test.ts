@@ -8,7 +8,7 @@ let testRoot: string
 let sandboxRoot: string
 
 beforeEach(async () => {
-  testRoot = await mkdtemp(path.join(tmpdir(), 'chatbox-read-file-base64-'))
+  testRoot = await mkdtemp(path.join(tmpdir(), 'KidChatSandbox-read-file-base64-'))
   const sandboxDirectory = path.join(testRoot, 'sandbox')
   await mkdir(sandboxDirectory)
   sandboxRoot = await realpath(sandboxDirectory)

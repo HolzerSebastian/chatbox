@@ -7,7 +7,7 @@ import { scanLocalMemoryCandidates } from './local-memory-scanner'
 const temporaryDirectories: string[] = []
 
 async function createHome(): Promise<string> {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'chatbox-memory-scan-'))
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'KidChatSandbox-memory-scan-'))
   temporaryDirectories.push(directory)
   return directory
 }

@@ -49,7 +49,7 @@ describe('getChatboxQaRuntime', () => {
 
   it('requires explicit CDP and profile arguments in QA mode', () => {
     const env = { CHATBOX_QA: '1', CHATBOX_QA_TASK_ID: 'task-01' }
-    const profilePath = path.join(tmpdir(), 'chatbox-profile')
+    const profilePath = path.join(tmpdir(), 'KidChatSandbox-profile')
     expect(() => getChatboxQaLaunchArguments(['electron'], env)).toThrow(/remote-debugging-port/)
     expect(() => getChatboxQaLaunchArguments(['electron', '--remote-debugging-port=9311'], env)).toThrow(
       /user-data-dir/
@@ -64,8 +64,8 @@ describe('getChatboxQaRuntime', () => {
 
   it('reads inline or separated Electron QA launch arguments', () => {
     const env = { CHATBOX_QA: '1', CHATBOX_QA_TASK_ID: 'task-01' }
-    const firstProfilePath = path.join(tmpdir(), 'chatbox-profile')
-    const secondProfilePath = path.join(tmpdir(), 'chatbox-profile-2')
+    const firstProfilePath = path.join(tmpdir(), 'KidChatSandbox-profile')
+    const secondProfilePath = path.join(tmpdir(), 'KidChatSandbox-profile-2')
     expect(
       getChatboxQaLaunchArguments(
         ['electron', '--remote-debugging-port=9311', `--user-data-dir=${firstProfilePath}`],
@@ -81,8 +81,8 @@ describe('getChatboxQaRuntime', () => {
   })
 
   it('preflights launch arguments and the manifest task root together', () => {
-    const profilePath = path.join(tmpdir(), 'chatbox-profile')
-    const taskRoot = path.join(tmpdir(), 'chatbox-qa', 'batch-01', 'task-a')
+    const profilePath = path.join(tmpdir(), 'KidChatSandbox-profile')
+    const taskRoot = path.join(tmpdir(), 'KidChatSandbox-qa', 'batch-01', 'task-a')
     const env = {
       CHATBOX_QA: '1',
       CHATBOX_QA_TASK_ID: 'batch-01-task-a',
@@ -101,17 +101,17 @@ describe('getChatboxQaRuntime', () => {
 
   it('derives isolated task paths from the task id by default', () => {
     expect(getChatboxQaPaths({ CHATBOX_QA: '1', CHATBOX_QA_TASK_ID: 'task-01' })).toEqual({
-      logsDir: path.join(tmpdir(), 'chatbox-qa', 'task-01', 'logs'),
-      mainLogFile: path.join(tmpdir(), 'chatbox-qa', 'task-01', 'logs', 'main.log'),
-      sandboxArtifactsRoot: path.join(tmpdir(), 'chatbox-qa', 'task-01', 'chatbox-sandbox', 'artifacts'),
-      sandboxTmpRoot: path.join(tmpdir(), 'chatbox-qa', 'task-01', 'chatbox-sandbox', 'tmp'),
-      taskRoot: path.join(tmpdir(), 'chatbox-qa', 'task-01'),
-      tempDir: path.join(tmpdir(), 'chatbox-qa', 'task-01', 'tmp'),
+      logsDir: path.join(tmpdir(), 'KidChatSandbox-qa', 'task-01', 'logs'),
+      mainLogFile: path.join(tmpdir(), 'KidChatSandbox-qa', 'task-01', 'logs', 'main.log'),
+      sandboxArtifactsRoot: path.join(tmpdir(), 'KidChatSandbox-qa', 'task-01', 'KidChatSandbox-sandbox', 'artifacts'),
+      sandboxTmpRoot: path.join(tmpdir(), 'KidChatSandbox-qa', 'task-01', 'KidChatSandbox-sandbox', 'tmp'),
+      taskRoot: path.join(tmpdir(), 'KidChatSandbox-qa', 'task-01'),
+      tempDir: path.join(tmpdir(), 'KidChatSandbox-qa', 'task-01', 'tmp'),
     })
   })
 
   it('accepts the manifest batch/task layout independently from the correlation id', () => {
-    const requestedTaskRoot = path.join(tmpdir(), 'chatbox-qa', 'batch-01', 'nested', '..', 'task-a')
+    const requestedTaskRoot = path.join(tmpdir(), 'KidChatSandbox-qa', 'batch-01', 'nested', '..', 'task-a')
     expect(
       getChatboxQaPaths({
         CHATBOX_QA: '1',
@@ -124,8 +124,8 @@ describe('getChatboxQaRuntime', () => {
   it.each([
     'relative/task-01',
     path.join(tmpdir(), 'other-namespace', 'task-01'),
-    path.join(tmpdir(), 'chatbox-qa'),
-    path.join(tmpdir(), 'chatbox-qa', 'batch-01', 'task one'),
+    path.join(tmpdir(), 'KidChatSandbox-qa'),
+    path.join(tmpdir(), 'KidChatSandbox-qa', 'batch-01', 'task one'),
   ])('rejects an unsafe task root: %s', (taskRoot) => {
     expect(() =>
       getChatboxQaPaths({

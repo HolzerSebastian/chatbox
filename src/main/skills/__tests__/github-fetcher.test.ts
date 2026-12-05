@@ -319,7 +319,7 @@ describe('github-fetcher', () => {
 
   describe('downloadSkillFiles', () => {
     it('downloads a skill directory using one tree API request instead of recursive contents requests', async () => {
-      const targetDir = fs.mkdtempSync(path.join(os.tmpdir(), 'chatbox-skill-test-'))
+      const targetDir = fs.mkdtempSync(path.join(os.tmpdir(), 'KidChatSandbox-skill-test-'))
 
       mockFetch.mockImplementation((url: string) => {
         if (url.includes('/git/trees/')) {

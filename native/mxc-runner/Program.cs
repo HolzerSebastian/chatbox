@@ -1,7 +1,6 @@
 using System.Text;
 using System.Text.Json;
 using Microsoft.Mxc.Sdk.V1;
-using System.Management.Automation.Language;
 
 // A separate, short-lived process retains MXC's policy/job until all workload descendants are terminated.
 // Workload output is framed so it cannot impersonate launcher diagnostics or launch status.
@@ -41,38 +40,7 @@ try
     if (args is ["--classify-powershell"])
     {
         var planInput = JsonSerializer.Deserialize<CommandPlan>(await Console.In.ReadLineAsync() ?? "", json) ?? throw new IOException("Missing command plan");
-        var ast = Parser.ParseInput(planInput.Command, out _, out var errors);
-        var operations = new List<object>();
-        bool unknown = errors.Length != 0 || ast.FindAll(a => a is AssignmentStatementAst or FunctionDefinitionAst or ScriptBlockExpressionAst or InvokeMemberExpressionAst, true).Any();
-        foreach (var command in ast.FindAll(a => a is CommandAst, true).Cast<CommandAst>())
-        {
-            if (command.InvocationOperator != TokenKind.Unknown || command.Redirections.Count != 0 || command.CommandElements[0] is not StringConstantExpressionAst executable) { unknown = true; break; }
-            var name = executable.Value.ToLowerInvariant();
-            var operation = name is "set-content" or "add-content" ? "write" : name is "get-content" or "get-childitem" ? "read" : null;
-            if (operation is null) { unknown = true; break; }
-            var positional = new List<string>(); string? target = null;
-            var parameters = new HashSet<string>(operation == "write" ? ["path", "literalpath", "value", "encoding", "nonewline"] : ["path", "literalpath", "raw", "recurse", "force", "totalcount", "tail", "encoding"]);
-            for (var i = 1; i < command.CommandElements.Count; i++)
-            {
-                if (command.CommandElements[i] is CommandParameterAst parameter)
-                {
-                    var key = parameter.ParameterName.ToLowerInvariant();
-                    if (!parameters.Contains(key) || parameter.Argument is not null) { unknown = true; break; }
-                    if (key is "nonewline" or "raw" or "recurse" or "force") continue;
-                    if (++i >= command.CommandElements.Count || command.CommandElements[i] is not StringConstantExpressionAst argument) { unknown = true; break; }
-                    if (key is "path" or "literalpath") { if (target is not null) unknown = true; target = argument.Value; }
-                }
-                else if (command.CommandElements[i] is StringConstantExpressionAst value) positional.Add(value.Value);
-                else { unknown = true; break; }
-            }
-            target ??= positional.FirstOrDefault() ?? (name == "get-childitem" ? planInput.WorkingDirectory : null);
-            if (target is null || target.IndexOfAny(['*', '?', '[', ']']) >= 0 || positional.Count > (operation == "write" ? 2 : 1)) { unknown = true; break; }
-            operations.Add(new { operation, path = Path.GetFullPath(target, planInput.WorkingDirectory) });
-        }
-        if (operations.Count == 0) unknown = true;
-        var destructive = ast.FindAll(a => a is CommandAst, true).Cast<CommandAst>()
-            .Any(command => command.GetCommandName()?.ToLowerInvariant() is "remove-item" or "rm" or "del" or "erase" or "rd" or "rmdir");
-        await Emit(new { unknown, destructive, operations = unknown ? new List<object>() : operations }); return 0;
+        await Emit(PowerShellCommandPlanning.Classify(planInput.Command, planInput.WorkingDirectory, planInput.TemporaryDirectory)); return 0;
     }
     if (args is ["--is-local-path", var localPath])
     {
@@ -174,4 +142,4 @@ catch (Exception error)
 
 sealed record LaunchRequest(string Command, string Script, string WorkingDirectory, List<string> ReadonlyPaths,
     List<string> ReadwritePaths, List<string> DeniedPaths, Dictionary<string, string> Environment, uint TimeoutMs);
-sealed record CommandPlan(string Command, string WorkingDirectory);
+sealed record CommandPlan(string Command, string WorkingDirectory, string? TemporaryDirectory);

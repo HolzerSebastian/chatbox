@@ -61,16 +61,13 @@ export function buildPowerShellStdinScript(code: string, nodeExecPath?: string):
     }
   }
   $global:LASTEXITCODE = $chatboxNodeExitCode
-  if ($chatboxNodeExitCode -ne 0) {
-    $chatboxNodeException = [Exception]::new('Bundled node process failed')
-    $chatboxNodeException.Data['ChatboxNodeExitCode'] = $chatboxNodeExitCode
-    throw $chatboxNodeException
-  }
 }
 
 `
     : ''
-  return `${POWERSHELL_UTF8_PREAMBLE}\n${nodeShim}${code}\n`
+  // -Command - otherwise exits successfully after a failed native command when stdin
+  // reaches EOF. Preserve the native exit code even when a later print succeeds.
+  return `${POWERSHELL_UTF8_PREAMBLE}\n${nodeShim}$global:chatboxCommandSucceeded = $true\ntry {\n& {\n${code}\n$global:chatboxCommandSucceeded = $?\n}\nif ($null -ne $LASTEXITCODE -and $LASTEXITCODE -ne 0) { exit $LASTEXITCODE }\nif (-not $global:chatboxCommandSucceeded) { exit 1 }\n} catch {\n[Console]::Error.WriteLine($_.ToString())\nexit 1\n}\n\n`
 }
 
 /**

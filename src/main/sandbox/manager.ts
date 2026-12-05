@@ -869,7 +869,7 @@ Promise.resolve(userModule.exports).then(
 `
 
 async function ensureHarmonyUtilityRunner(): Promise<string> {
-  const runtimeDir = path.join(app.getPath('userData'), 'chatbox-sandbox', 'runtime')
+  const runtimeDir = path.join(app.getPath('userData'), 'KidChatSandbox-sandbox', 'runtime')
   mkdirSync(runtimeDir, { recursive: true })
   const runnerPath = path.join(runtimeDir, 'harmony-node-runner.cjs')
   await fsWriteFile(runnerPath, HARMONY_UTILITY_RUNNER_SOURCE, 'utf-8')
@@ -2274,15 +2274,18 @@ async function writeOrRelocateAttachmentSeed(params: {
  * Transient sandbox working directories live in the OS temp dir and are reaped by
  * cleanupStaleSandboxDirs(). Persisted download artifacts live under userData so they
  * survive OS temp eviction and the 7-day cleanup, keeping create_download outputs
- * downloadable indefinitely. The path intentionally contains `chatbox-sandbox` so the
+ * downloadable indefinitely. The path intentionally contains `KidChatSandbox-sandbox` so the
  * renderer's sandbox-path detection (preview gating) keeps working.
  */
 export function getSandboxTmpRoot(): string {
-  return getChatboxQaPaths()?.sandboxTmpRoot ?? path.join(tmpdir(), 'chatbox-sandbox')
+  return getChatboxQaPaths()?.sandboxTmpRoot ?? path.join(tmpdir(), 'KidChatSandbox-sandbox')
 }
 
 export function getSandboxArtifactsRoot(): string {
-  return getChatboxQaPaths()?.sandboxArtifactsRoot ?? path.join(app.getPath('userData'), 'chatbox-sandbox', 'artifacts')
+  return (
+    getChatboxQaPaths()?.sandboxArtifactsRoot ??
+    path.join(app.getPath('userData'), 'KidChatSandbox-sandbox', 'artifacts')
+  )
 }
 
 /**
@@ -2296,6 +2299,9 @@ export function getSandboxAllowedRoots(): string[] {
   // Persisted artifacts are always accessible (listed first so previews resolve to the
   // durable copy rather than a same-named transient temp file).
   roots.add(safeRealpathSync(getSandboxArtifactsRoot()))
+  // Existing chat downloads retain their paths after the storage prefix change.
+  const legacyArtifacts = path.join(app.getPath('userData'), 'chatbox-sandbox', 'artifacts')
+  if (!getChatboxQaPaths() && existsSync(legacyArtifacts)) roots.add(safeRealpathSync(legacyArtifacts))
   // Live sessions: scope to each session's own working directory (per-session isolation).
   let hasLiveSession = false
   for (const session of sessions.values()) {
@@ -2310,6 +2316,8 @@ export function getSandboxAllowedRoots(): string[] {
   // sessions, so one active session can't read another's working directory.
   if (!hasLiveSession) {
     roots.add(safeRealpathSync(getSandboxTmpRoot()))
+    const legacyTemp = path.join(tmpdir(), 'chatbox-sandbox')
+    if (!getChatboxQaPaths() && existsSync(legacyTemp)) roots.add(safeRealpathSync(legacyTemp))
   }
   return [...roots]
 }

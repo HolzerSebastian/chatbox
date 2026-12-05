@@ -76,8 +76,8 @@ test('deployment validates policy without elevation or changing machine configur
     fs.writeFileSync(file, JSON.stringify(policy))
     return spawnSync('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', script, '-PolicyFile', file, '-ValidateOnly'], { encoding: 'utf8', windowsHide: true, env: windowsPowerShellEnv })
   }
-  const valid = validate({ version: 1, networkMode: 'internet_and_localhost', allowSandboxSwitching: true, allowHostExecution: true, allowUnrestrictedHostExecution: true, essentialServices: [], internalServices: [], runtimeReadPaths: [] })
+  const valid = validate({ version: 1, networkMode: 'internet_and_localhost', allowSandboxSwitching: true, useLegacyWindowsSandbox: true, allowHostExecution: true, allowUnrestrictedHostExecution: true, essentialServices: [], internalServices: [], runtimeReadPaths: [] })
   assert.equal(valid.status, 0, valid.stderr)
   assert.match(valid.stdout, /policy is valid/)
-  for (const invalid of [{ version: 2 }, { version: true }, { version: 1, networkMode: 'bad' }, { version: 1, networkMode: null }, { version: 1, allowSandboxSwitching: 'true' }, { version: 1, internalServices: {} }, { version: 1, unknown: true }]) assert.notEqual(validate(invalid).status, 0)
+  for (const invalid of [{ version: 2 }, { version: true }, { version: 1, networkMode: 'bad' }, { version: 1, networkMode: null }, { version: 1, allowSandboxSwitching: 'true' }, { version: 1, useLegacyWindowsSandbox: 'true' }, { version: 1, internalServices: {} }, { version: 1, unknown: true }]) assert.notEqual(validate(invalid).status, 0)
 })

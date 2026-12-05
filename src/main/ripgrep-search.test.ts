@@ -22,7 +22,7 @@ const ripgrepPath = existsSync(bundledRipgrepPath)
       .split(/\r?\n/)[0]
 
 function createFixture(): string {
-  const root = mkdtempSync(path.join(tmpdir(), 'chatbox-ripgrep-search-'))
+  const root = mkdtempSync(path.join(tmpdir(), 'KidChatSandbox-ripgrep-search-'))
   temporaryDirectories.push(root)
   mkdirSync(path.join(root, 'nested'), { recursive: true })
   mkdirSync(path.join(root, 'node_modules'), { recursive: true })

@@ -118,14 +118,23 @@ export function SandboxSection() {
                     'Changes apply to subsequent operations. MXC provides OS isolation; Legacy Windows uses application path checks without OS containment.'
                   )
                 : t(
-                    'Manual sandbox switching is disabled by administrator policy. MXC is used when available; otherwise Legacy Windows is selected automatically.'
+                    'Manual sandbox switching is disabled by administrator policy. The administrator selects the default backend; unavailable MXC falls back to Legacy Windows.'
                   )
           }
           disabled={!canSwitch || busy}
           control={
             <Select
               aria-label={String(t('Sandbox system'))}
-              value={canSwitch ? preferences.backend : (policy?.backend ?? 'mxc')}
+              value={
+                canSwitch
+                  ? (preferences.backendOverride ??
+                    (preferences.backend === 'legacy'
+                      ? 'legacy'
+                      : policy?.policy.useLegacyWindowsSandbox
+                        ? 'legacy'
+                        : 'mxc'))
+                  : (policy?.backend ?? 'mxc')
+              }
               disabled={!canSwitch || busy}
               allowDeselect={false}
               data={[
@@ -134,7 +143,7 @@ export function SandboxSection() {
               ]}
               onChange={(value) => {
                 if (canSwitch && (value === 'mxc' || value === 'legacy'))
-                  void update({ ...preferences, backend: value })
+                  void update({ ...preferences, backend: value, backendOverride: value })
               }}
             />
           }

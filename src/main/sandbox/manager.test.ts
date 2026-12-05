@@ -387,7 +387,7 @@ describe('execCode on Windows without shell runtimes', () => {
     ;(spawnSync as unknown as ReturnType<typeof vi.fn>).mockImplementation((cmd: string) =>
       cmd === 'wsl' ? { status: 0, stdout: Buffer.alloc(0) } : { status: 1 }
     )
-    const workDir = mkdtempSync(path.join(tmpdir(), 'chatbox-no-bash-'))
+    const workDir = mkdtempSync(path.join(tmpdir(), 'KidChatSandbox-no-bash-'))
     const sessionId = 'no-bash-session'
     try {
       await initSandbox(workDir, sessionId)
@@ -415,7 +415,7 @@ describe('execCode on Windows without shell runtimes', () => {
   test('returns a stable error when PowerShell cannot be resolved', async () => {
     setPlatform('win32')
     ;(spawnSync as unknown as ReturnType<typeof vi.fn>).mockReturnValue({ status: 1, stdout: '' })
-    const workDir = mkdtempSync(path.join(tmpdir(), 'chatbox-no-powershell-'))
+    const workDir = mkdtempSync(path.join(tmpdir(), 'KidChatSandbox-no-powershell-'))
     const sessionId = 'no-powershell-session'
     try {
       await initSandbox(workDir, sessionId)
@@ -460,7 +460,7 @@ describe('normalizeWindowsShellPath', () => {
 
 describe('validateWritePath with user-granted directories', () => {
   test('accepts a granted directory while rejecting sibling and symlink escapes', async () => {
-    const root = mkdtempSync(path.join(tmpdir(), 'chatbox-granted-path-'))
+    const root = mkdtempSync(path.join(tmpdir(), 'KidChatSandbox-granted-path-'))
     const workDir = path.join(root, 'sandbox')
     const grantedDir = path.join(root, 'granted')
     const outsideDir = path.join(root, 'outside')

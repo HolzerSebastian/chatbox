@@ -7,7 +7,7 @@ import { afterAll, beforeEach, describe, expect, test, vi } from 'vitest'
 const { USER_DATA } = vi.hoisted(() => {
   const os = require('node:os') as typeof import('node:os')
   const p = require('node:path') as typeof import('node:path')
-  return { USER_DATA: p.join(os.tmpdir(), `chatbox-test-userdata-${process.pid}`) }
+  return { USER_DATA: p.join(os.tmpdir(), `KidChatSandbox-test-userdata-${process.pid}`) }
 })
 
 vi.mock('electron', () => ({ app: { isPackaged: false, getPath: () => USER_DATA } }))

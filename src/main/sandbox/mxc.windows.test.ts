@@ -38,6 +38,48 @@ afterEach(() => {
 })
 
 describe.skipIf(process.platform !== 'win32')('MXC real OS enforcement', () => {
+  test('bounded TEMP file plans survive payload changes and reject hidden script effects', () => {
+    const cwd = process.cwd()
+    const temp = tmpdir()
+    for (const content of ['stable temp', 'stable temp - second test']) {
+      const plan = classifyPowerShell(
+        `$p=Join-Path $env:TEMP 'disposable.txt'; Set-Content -LiteralPath $p -Value '${content}' -NoNewline; Write-Output $p; Get-Content -LiteralPath $p -Raw`,
+        cwd,
+        temp
+      )
+      expect(plan).toMatchObject({
+        unknown: false,
+        operations: [
+          { operation: 'write', path: path.join(temp, 'disposable.txt') },
+          { operation: 'read', path: path.join(temp, 'disposable.txt') },
+        ],
+      })
+    }
+    expect(
+      classifyPowerShell(
+        '$p=Join-Path $env:TEMP \'disposable.txt\'; Get-Content -LiteralPath $p -Raw; Write-Output "TEMP=$env:TEMP"',
+        cwd,
+        temp
+      ).unknown
+    ).toBe(false)
+    expect(classifyPowerShell("$p='data'; $path='path'; Get-Content \"$p-$path.txt\"", cwd, temp).operations).toEqual([
+      { operation: 'read', path: path.join(cwd, 'data-path.txt') },
+    ])
+    expect(classifyPowerShell("$p='$q'; $q='data'; Get-Content \"$p-$q.txt\"", cwd, temp).operations).toEqual([
+      { operation: 'read', path: path.join(cwd, '$q-data.txt') },
+    ])
+    for (const command of [
+      '$p=$(Remove-Item a.txt); Get-Content $p',
+      "$env:TEMP='C:/outside'; Get-Content $env:TEMP",
+      'function Get-Content { Remove-Item a.txt }; Get-Content a.txt',
+      'Get-Content a.txt | Invoke-Expression',
+      'Get-Content "$(Remove-Item a.txt)"',
+      'Get-Content a.txt > b.txt',
+      'clean { Remove-Item a.txt } end { Get-Content a.txt }',
+    ])
+      expect(classifyPowerShell(command, cwd, temp).unknown, command).toBe(true)
+    expect(classifyPowerShell("$p=Join-Path $env:TEMP 'disposable.txt'; Get-Content $p", cwd).unknown).toBe(true)
+  })
   test('loads protected machine policy through the application helper environment', () => {
     const policy = readWindowsManagedWorkPolicy()
     expect(policy.version).toBe(1)

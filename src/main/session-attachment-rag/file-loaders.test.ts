@@ -6,7 +6,7 @@ const { embedManyMock, testDir } = vi.hoisted(() => {
   const path = require('node:path') as typeof import('node:path')
   return {
     embedManyMock: vi.fn(),
-    testDir: path.join(os.tmpdir(), `chatbox-session-rag-worker-test-${process.pid}-${Date.now()}`),
+    testDir: path.join(os.tmpdir(), `KidChatSandbox-session-rag-worker-test-${process.pid}-${Date.now()}`),
   }
 })
 

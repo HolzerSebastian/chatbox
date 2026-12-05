@@ -64,8 +64,8 @@ function getTurns(testCase) {
 }
 
 async function seedUserData(configPath) {
-  const userDataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'chatbox-session-rag-eval-'))
-  const sessionRagDbDir = await fs.mkdtemp(path.join(os.tmpdir(), 'chatbox-session-rag-eval-db-'))
+  const userDataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'KidChatSandbox-session-rag-eval-'))
+  const sessionRagDbDir = await fs.mkdtemp(path.join(os.tmpdir(), 'KidChatSandbox-session-rag-eval-db-'))
   const config = await readJson(configPath)
   config.settings = config.settings || {}
   config.settings.defaultChatModel = config.settings.defaultChatModel || {

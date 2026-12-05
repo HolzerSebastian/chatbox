@@ -1,7 +1,7 @@
-import { afterEach, expect, it, vi } from 'vitest'
-import { mkdir, mkdtemp, open, readFile, readdir, rm, unlink, writeFile, type FileHandle } from 'node:fs/promises'
+import { type FileHandle, mkdir, mkdtemp, open, readdir, readFile, rm, unlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { afterEach, expect, it, vi } from 'vitest'
 import { FileTransfers } from './file-transfers'
 
 vi.mock('node:fs/promises', async (importOriginal) => {
@@ -23,7 +23,7 @@ afterEach(async () => {
   for (const directory of directories.splice(0)) await rm(directory, { recursive: true, force: true })
 })
 it('writes bounded native output, preserves the existing file on cancel, and scopes handles to a renderer', async () => {
-  const directory = await mkdtemp(join(tmpdir(), 'chatbox-file-transfer-'))
+  const directory = await mkdtemp(join(tmpdir(), 'KidChatSandbox-file-transfer-'))
   directories.push(directory)
   const files = new FileTransfers(join(directory, 'blobs'))
   const target = join(directory, 'saved.zip')
@@ -44,7 +44,7 @@ it('writes bounded native output, preserves the existing file on cancel, and sco
   expect(await readdir(directory)).toEqual(['saved.zip'])
 })
 it('streams existing resource bytes and never overwrites an existing key', async () => {
-  const directory = await mkdtemp(join(tmpdir(), 'chatbox-file-transfer-'))
+  const directory = await mkdtemp(join(tmpdir(), 'KidChatSandbox-file-transfer-'))
   directories.push(directory)
   const files = new FileTransfers(directory)
   const token = await files.createResource(1, 'image')
@@ -62,7 +62,7 @@ it('streams existing resource bytes and never overwrites an existing key', async
 })
 
 it('keeps unfinished resource bytes hidden and removes them when their renderer exits', async () => {
-  const directory = await mkdtemp(join(tmpdir(), 'chatbox-file-transfer-'))
+  const directory = await mkdtemp(join(tmpdir(), 'KidChatSandbox-file-transfer-'))
   directories.push(directory)
   const files = new FileTransfers(directory)
   const token = await files.createResource(1, 'image')
@@ -73,7 +73,7 @@ it('keeps unfinished resource bytes hidden and removes them when their renderer 
 })
 
 it('keeps publication successful when removing its temporary name fails and retries cleanup on owner close', async () => {
-  const directory = await mkdtemp(join(tmpdir(), 'chatbox-file-transfer-'))
+  const directory = await mkdtemp(join(tmpdir(), 'KidChatSandbox-file-transfer-'))
   directories.push(directory)
   const files = new FileTransfers(directory)
   const token = await files.createResource(1, 'image')
@@ -90,7 +90,7 @@ it('keeps publication successful when removing its temporary name fails and retr
 
 it.each(['output', 'input'] as const)('closes an %s opened across an owner shutdown', async (kind) => {
   const actual = await vi.importActual<typeof import('node:fs/promises')>('node:fs/promises')
-  const directory = await mkdtemp(join(tmpdir(), 'chatbox-file-transfer-'))
+  const directory = await mkdtemp(join(tmpdir(), 'KidChatSandbox-file-transfer-'))
   directories.push(directory)
   const files = new FileTransfers(directory)
   const target = join(directory, 'saved')
@@ -121,7 +121,7 @@ it.each(['output', 'input'] as const)('closes an %s opened across an owner shutd
 
 it('rejects resource creation whose directory setup crossed an owner shutdown', async () => {
   const actual = await vi.importActual<typeof import('node:fs/promises')>('node:fs/promises')
-  const directory = await mkdtemp(join(tmpdir(), 'chatbox-file-transfer-'))
+  const directory = await mkdtemp(join(tmpdir(), 'KidChatSandbox-file-transfer-'))
   directories.push(directory)
   const files = new FileTransfers(directory)
   const entered = deferred()

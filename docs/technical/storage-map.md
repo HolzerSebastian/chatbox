@@ -115,7 +115,7 @@ Web 与 Capacitor 通过 localforage 读写资源字符串；RN Blob owner 读�
 | `chatbox-databases/chatbox_session_rag.db` | 对话附件检索；`session_attachment`、`session_attachment_parent`、`session_attachment_chunk` |
 | `chatbox-databases/chatbox_session_rag_vectors.db` | 对话附件向量索引 |
 | `skills/` | 安装的 Skills 及资源 |
-| `chatbox-sandbox/artifacts/` | 工作模式保存的产物 |
+| `KidChatSandbox-sandbox/artifacts/` | 工作模式保存的产物 |
 | `command-output/` | 短期保留的命令输出 |
 
 默认 macOS userData 为 `~/Library/Application Support/xyz.chatboxapp.app/`，Windows 为 `%APPDATA%/xyz.chatboxapp.app/`，启动参数或宿主配置可改变目录。浏览器引擎的 IndexedDB / localStorage 也由用户配置目录管理，不能仅复制上表文件就视为完整数据备份。

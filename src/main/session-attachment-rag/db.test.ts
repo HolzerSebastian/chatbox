@@ -5,7 +5,7 @@ const { testDir } = vi.hoisted(() => {
   const os = require('node:os') as typeof import('node:os')
   const path = require('node:path') as typeof import('node:path')
   return {
-    testDir: path.join(os.tmpdir(), `chatbox-session-rag-db-test-${process.pid}-${Date.now()}`),
+    testDir: path.join(os.tmpdir(), `KidChatSandbox-session-rag-db-test-${process.pid}-${Date.now()}`),
   }
 })
 

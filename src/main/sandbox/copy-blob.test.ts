@@ -11,7 +11,7 @@ const { USER_DATA, blobs, getStoreBlob } = vi.hoisted(() => {
   const p = require('node:path') as typeof import('node:path')
   const blobs = new Map<string, string>()
   return {
-    USER_DATA: p.join(os.tmpdir(), `chatbox-copy-blob-userdata-${process.pid}`),
+    USER_DATA: p.join(os.tmpdir(), `KidChatSandbox-copy-blob-userdata-${process.pid}`),
     blobs,
     getStoreBlob: vi.fn(async (key: string) => blobs.get(key) ?? null),
   }
@@ -77,7 +77,7 @@ describe('copyBlobToSandbox attachment seeding', () => {
     blobs.clear()
     getStoreBlob.mockClear()
     sessionId = `copy-blob-${randomUUID()}`
-    workDir = path.join(tmpdir(), 'chatbox-sandbox-copy-blob', sessionId)
+    workDir = path.join(tmpdir(), 'KidChatSandbox-sandbox-copy-blob', sessionId)
     mkdirSync(workDir, { recursive: true })
     await expect(initSandbox(workDir, sessionId)).resolves.toMatchObject({ success: true })
   })
@@ -201,7 +201,7 @@ describe('copyBlobToSandbox attachment seeding', () => {
 
   test('never follows a manifest replaced with a symlink by a sandbox task', async (ctx) => {
     blobs.set('blob-v1', 'original upload')
-    const outsideTarget = path.join(tmpdir(), `chatbox-outside-${randomUUID()}.txt`)
+    const outsideTarget = path.join(tmpdir(), `KidChatSandbox-outside-${randomUUID()}.txt`)
     writeFileSync(outsideTarget, 'user data outside the sandbox', 'utf-8')
     const manifestPath = path.join(workDir, ATTACHMENT_SEED_MANIFEST_NAME)
     try {
@@ -228,7 +228,7 @@ describe('copyBlobToSandbox attachment seeding', () => {
     const dest = sandboxAttachmentRelPath('report.html', 'blob-v1')
     await copyBlobToSandbox('blob-v1', dest, sessionId)
     writeFileSync(path.join(workDir, dest), 'model edited version', 'utf-8')
-    const outsideTarget = path.join(tmpdir(), `chatbox-outside-${randomUUID()}.txt`)
+    const outsideTarget = path.join(tmpdir(), `KidChatSandbox-outside-${randomUUID()}.txt`)
     writeFileSync(outsideTarget, 'user data', 'utf-8')
     const manifestPath = path.join(workDir, ATTACHMENT_SEED_MANIFEST_NAME)
     try {

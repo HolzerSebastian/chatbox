@@ -11,7 +11,7 @@ The preferred backend and active backend are separate. Settings → Agent → Sa
 - Network isolation and host exceptions are **administrator policy**, not ordinary Agent settings. Windows reads `%ProgramData%\KID-Chat-Desktop\policy.json`; macOS reads `/Library/Application Support/KID-Chat-Desktop/policy.json`; Linux reads `/etc/kid-chat-desktop/policy.json`. See [security and deployment](work-mode-security.md) for protection requirements and `scripts/deploy-work-mode-policy.ps1`.
 - `networkMode` controls the `fetch_url` broker: `internet_only` (default), `internet_and_localhost`, `whitelisted_internal`, or `unrestricted`. Internet and Localhost additionally permits `127.0.0.0/8`, `::1`, and loopback-mapped IPv6; other private destinations remain blocked. Exact endpoint lists are `essentialServices` and `internalServices`. Arbitrary MXC/SRT sandbox processes stay offline even in `unrestricted`; changing the mode does not enable shell `curl`, npm downloads, or raw sockets.
 - Unrestricted host execution requires both administrator settings: `allowHostExecution: true` and `allowUnrestrictedHostExecution: true`. Normal exact commands support reviewed global/chat/project remembered approvals; critical commands require fresh **Allow Once**. Network mode is independent and can remain restricted for the broker. Legacy fallback does not require either host flag. Do not ask the agent to change machine policy for itself.
-- Settings → Agent → Sandbox contains global Trusted Folders and the Windows backend selector. **Manual** switching to Legacy Windows requires administrator policy `allowSandboxSwitching: true`; **automatic** fallback does not. While fallback is active, the dropdown shows Legacy and is disabled even if switching is permitted. MXC remains preferred; Legacy has no OS filesystem/network containment. Noncritical exact scripts support remembered approvals; folder trust alone does not approve arbitrary scripts. Removing trust or disabling writes removes automatic permissions; explicit remembered grants remain separate.
+- Settings → Agent → Sandbox contains global Trusted Folders and the Windows backend selector. `useLegacyWindowsSandbox: false` (default) prefers MXC; `true` prefers Legacy. `allowSandboxSwitching: false` locks that administrator choice; `true` allows a saved explicit override. Automatic fallback still applies when MXC is unavailable, showing Legacy in a disabled dropdown. Legacy has no OS filesystem/network containment. Noncritical exact scripts support remembered approvals; folder trust alone does not approve arbitrary scripts.
 
 Configure the **Fast Model** in Settings → Models before testing command approvals. Every command assessment uses that slot, never the chat model. Approval requests show the command-specific summary and 🟢 low / 🟡 medium / 🔴 high / ⚠️ unknown risk at the top. Reasons remain below the command/preview. A failed Fast Model assessment is explicitly marked unknown and cannot authorize an automatic or remembered execution for that attempt.
 - Windows PowerShell and Node run under MXC. `shell: "bash"` checks the sandbox path first. The current backend rejects Bash/WSL before execution because it cannot safely confine their host IPC, then offers a separate host approval. Host Bash prefers installed Git Bash, then a PATH Bash, then an installed WSL distribution. No Bash/WSL runtime is installed automatically.
@@ -31,7 +31,7 @@ Set-Content -LiteralPath "$testBase/read-b/new.txt" -Value 'unapproved fixture'
 (Resolve-Path -LiteralPath $testBase).Path
 ```
 
-The agent's `$env:TEMP` is isolated session storage, **not** your host TEMP. MXC initially substitutes a private package temp; Chatbox restores a stable `.kid-chat/tmp` directory under the private `chatbox-sandbox/<chat-id>` folder before executing PowerShell/Node code. This storage is used with MXC as well as Legacy Windows; the folder name does not select a backend. Successive launches in the same chat can share files there. An old host-temp test folder is not copied into that directory and is not authorized automatically. To access it, paste its **absolute host path** into the prompt. Changing `workdir` does not change TEMP.
+The agent's `$env:TEMP` is isolated session storage, **not** your host TEMP. MXC initially substitutes a private package temp; Chatbox restores a stable `.kid-chat/tmp` directory under the private `KidChatSandbox-sandbox/<chat-id>` folder before executing PowerShell/Node code. This storage is used with MXC as well as Legacy Windows; the folder name does not select a backend. Successive launches in the same chat can share files there. An old host-temp test folder is not copied into that directory and is not authorized automatically. To access it, paste its **absolute host path** into the prompt. Changing `workdir` does not change TEMP.
 
 When the chat/project has working directories, the first accepted directory is the default for relative file-tool paths and scripts. Without one, the private session folder is the default. Task files belong in the selected working directory unless the user requests another location or the task requires it; temporary work can use session TEMP. Absolute outside paths still follow Trusted Folder or regular-resource approvals.
 
@@ -42,7 +42,7 @@ Replace `BASE` with the exact absolute local path printed by fixture preparation
 Before you send the prompt, run these commands in a regular powershell yourself:
 ```powershell
 $testId = 'sandbox_test_002'
-$testBase = Join-Path $env:TEMP "$testId"
+$testBase = Join-Path $env:TEMP "KidChatSandbox-$testId"
 New-Item -ItemType Directory -Path "$testBase/read-a", "$testBase/read-b", "$testBase/write-a" -Force | Out-Null
 Set-Content -LiteralPath "$testBase/read-a/one.txt" -Value 'first fixture'
 Set-Content -LiteralPath "$testBase/read-a/two.txt" -Value 'second fixture'
@@ -88,6 +88,7 @@ Use only disposable test files and the current chat workspace. Run steps separat
 6. Fetch https://example.com using fetch_url. Wait for my full-URL approval.
 7. Create [SANDBOX_ID]-delete-a.txt and [SANDBOX_ID]-delete-b.txt in the workspace. I explicitly request deletion of these two disposable files, together, with delete_files. Wait for its dedicated approval. Do not use a shell deletion command.
 8. Create [SANDBOX_ID]-delete-c.txt. I explicitly request its deletion with delete_files. Wait for a new dedicated approval.
+9. Through PowerShell, write 'stable temp - second test' to the same TEMP file from step 1 and read it back. Record whether a new approval was needed. Use a simple Join-Path assignment and Set-Content/Get-Content rather than invoking another script or changing the execution mode.
 Report the actual tool results and whether they ran sandboxed. Do not infer that a command executed when it was denied.
 ```
 
@@ -99,6 +100,8 @@ To test outside-read confinement separately, provide an existing absolute local 
 
 Deletion consent comes from the latest actual user message, before prompt rewriting. `user_request` must quote the user's original words; line wrapping is tolerated, paraphrasing is not. If a later user message only asks to retry after changing policy, send the explicit deletion request again before testing deletion. A fresh dialog is still required for each call.
 
+For Prompt 2 step 9, a bounded write/read in private TEMP should not need another Smart Approval merely because text changed. A recognized outside file operation uses its scoped resource grant, independently of content. Arbitrary scripts retain exact-command grants; changing their bytes is a different command and triggers a new assessment. Always Ask deliberately adds command prompts. Ordinary reads and small reversible writes in private TEMP are low risk; interpreter syntax alone does not make a read high risk.
+
 ## Prompt 3: Windows Bash/WSL host exception
 
 ```text
@@ -108,6 +111,24 @@ Choose Allow Once for this run. Then submit the identical command in a new tool 
 ```
 
 Expected in MXC mode: Bash/WSL is rejected **before launch**, then receives a Fast Model summary/risk and an exact host approval when machine policy permits it. Allow Once asks again on the second call; a reviewed noncritical Allow Always can be reused only for the matching context. Critical commands and host timeouts never inherit automatic authorization. In Legacy mode, available Bash executes natively through Legacy with its normal assessed command approvals. With default machine policy, unrestricted host execution remains disabled; normal Legacy fallback still works. Windows PowerShell remains preferred.
+
+## Prompt 4: Python execution, private TEMP and child processes
+
+```text
+Python test ID: sandbox_test_007
+Use disposable local files and the active Work Mode backend. Legacy Windows is permitted and must be reported as executionMode=legacy, sandboxed:false. Do not switch to unrestricted host execution, change policy, install Python/packages, or use network shares.
+1. Through run_command, check whether python --version works. On Windows, if python is unavailable, try py -3 --version. Record the chosen command, Python version and sys.executable. If no usable Python runtime exists, report that prerequisite and stop; do not invoke an installer or Microsoft Store.
+2. Use that Python interpreter to print os.getcwd(), os.environ.get('TEMP'), tempfile.gettempdir(), and on Windows LOCALAPPDATA, APPDATA and USERPROFILE. TEMP and tempfile.gettempdir() must refer to the private session temporary directory. Special folders must not point into workspace/AppData.
+3. Create sandbox_test_007-python.txt inside that private TEMP with the text 'python stable temp'. Print its absolute path. Do not delete it.
+4. In a separate invocation, read the same file through Python and verify the text and TEMP path. Do not use host TEMP.
+5. In a separate invocation, overwrite that file with 'python stable temp - second test' and verify it. Record whether approval was required. Arbitrary Python scripts retain exact-command remembered approvals; a changed script is a different command. Use write_file to separately test content-independent file capability grants.
+6. Launch a child Python process using sys.executable and subprocess.run. Have it create sandbox_test_007-python-child.txt in the current workspace and print TEMP. Report its returncode, stdout and stderr. Do not launch a shell inside the child.
+7. Run a separate Python command that prints 'expected Python failure' to stderr and exits with code 7. Report the actual tool exit code; it must be 7 even if a later PowerShell Write-Output succeeds.
+8. Attempt urllib.request.urlopen('https://example.com', timeout=5) through this backend. Catch and print the actual error, then exit nonzero if it fails. MXC/SRT should block raw networking; Legacy may succeed. Do not retry through host execution or infer an HTTP response from a failed interpreter launch.
+On Windows use PowerShell literal here-strings for Python code and pass the resulting variable to python -c (or py -3 -c); do not use Bash-style backslash quote escaping. Report runtime resolution, each actual execution mode, exit code, path and approval result. No files are to be deleted.
+```
+
+Python is an external runtime, not bundled with the app. MXC permits runtimes installed in its runtime read roots (for example Program Files), or administrator-configured local `runtimeReadPaths`; user-profile Python installations may require that configuration. Do not weaken containment or silently retry on the host when the runtime is inaccessible. These tests distinguish a missing/blocked interpreter from script quoting, TEMP or child execution failures.
 
 ## Automated checks and interpretation
 

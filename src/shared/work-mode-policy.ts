@@ -35,6 +35,7 @@ export const ManagedWorkPolicySchema = z
     allowLocalMcp: z.boolean().default(false),
     // Manual user selection only; unavailable MXC automatically uses Legacy Windows.
     allowSandboxSwitching: z.boolean().default(false),
+    useLegacyWindowsSandbox: z.boolean().default(false),
   })
   .strict()
 export type ManagedWorkPolicy = z.infer<typeof ManagedWorkPolicySchema>
@@ -75,6 +76,8 @@ export function hostExecutionPermitted(policy: ManagedWorkPolicy): boolean {
 export const SandboxPreferencesSchema = z
   .object({
     backend: z.enum(['mxc', 'legacy']).default('mxc'),
+    /** Explicit selection; absent means use the administrator's default. */
+    backendOverride: z.enum(['mxc', 'legacy']).optional(),
     trustedFolders: z
       .array(
         z

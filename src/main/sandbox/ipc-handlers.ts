@@ -62,7 +62,11 @@ export function registerSandboxIPCHandlers() {
     async (_event, params: { command: string; cwd: string; sessionId?: string; shell?: 'bash' | 'powershell' }) => {
       const plan =
         process.platform === 'win32' && params.shell !== 'bash'
-          ? classifyPowerShell(params.command, params.cwd)
+          ? classifyPowerShell(
+              params.command,
+              params.cwd,
+              params.sessionId ? (getStatus(params.sessionId).temporaryDirectory ?? undefined) : undefined
+            )
           : { unknown: true, operations: [] }
       const operations = await Promise.all(
         plan.operations.map(async (operation) => {

@@ -171,6 +171,7 @@ export function buildRunCommandTool(context: RunCommandContext): { tool: ToolSet
 Use \`run_command\` for project commands, shell commands, commands required by loaded skills, and Node.js scripts. The default shell is ${shell}${isWindows ? `; prefer PowerShell. ${legacy ? 'Available Bash/WSL runs through Legacy Windows with assessed command authorization.' : 'Choose shell="bash" only when requested or needed; Windows Bash/WSL requires a separate host authorization and administrator permission.'} Windows paths with forward slashes are valid in PowerShell` : ''}.
 Every command is assessed using the configured Fast Model. Normal exact commands support Allow Once and global/chat/project Allow Always. Critical operations require a fresh decision. Folder trust does not authorize arbitrary script effects.
 - In Windows PowerShell, \`node\` invokes the bundled runtime automatically. Use \`node -e\`, \`node script.js\` and \`process.execPath\` for child Node processes; do not search the workspace or depend on an external PATH/NVM Node installation.
+- In PowerShell, use literal here-strings for nested JavaScript/Python code, then pass the variable to \`node -e\` / \`python -c\`. Backslash does not escape PowerShell double quotes. Prefer code_execution with language="node" when shell quoting is unnecessary.
 ${sandboxAvailable ? '- TEMP/TMP refer to isolated session storage, not the host temporary folder. For files from an older chat or the host temp folder, use their explicit absolute path with structured file tools so scoped access can be reviewed. Do not assume changing workdir changes TEMP.' : '- Host commands use host TEMP/TMP. There is no isolated session TEMP available for these commands.'}
 - Commands start in the selected workdir; do not prepend ${isWindows ? 'cd or Set-Location' : 'cd'}.
 ${executionGuidance}
@@ -335,6 +336,7 @@ ${executionGuidance}
               cwd,
               shell,
               executionMode: (plan?.backend ?? context.backend) === 'legacy' ? 'legacy' : 'sandbox',
+              operations: plan?.unknown ? undefined : plan?.operations,
             },
             toolOptions.abortSignal
           )
@@ -343,7 +345,12 @@ ${executionGuidance}
               'Use delete_files for explicitly requested deletions; deletion commands cannot inherit sandbox command approval.'
             )
           const mxcBash = isWindows && shell === 'bash' && plan?.backend !== 'legacy'
-          if (plan?.unknown && !mxcBash && !(alreadyApproved && assessedApprovalMatches(cwd)))
+          if (
+            plan?.unknown &&
+            !mxcBash &&
+            !(alreadyApproved && assessedApprovalMatches(cwd)) &&
+            !(assessment?.safe && context.approvalMode !== 'always_ask')
+          )
             throw attachCommandAssessment(
               new UserExecApprovalPausedError(
                 toolOptions.toolCallId,

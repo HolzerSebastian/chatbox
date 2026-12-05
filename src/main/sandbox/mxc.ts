@@ -158,7 +158,8 @@ export function isLocalWindowsPath(file: string): boolean {
 
 export function classifyPowerShell(
   command: string,
-  cwd: string
+  cwd: string,
+  temporaryDirectory?: string
 ): {
   unknown: boolean
   failed?: boolean
@@ -166,7 +167,7 @@ export function classifyPowerShell(
   operations: { operation: 'read' | 'write'; path: string }[]
 } {
   const result = spawnSync(validatedRunner(), ['--classify-powershell'], {
-    input: `${JSON.stringify({ command, workingDirectory: cwd })}\n`,
+    input: `${JSON.stringify({ command, workingDirectory: cwd, temporaryDirectory })}\n`,
     encoding: 'utf8',
     timeout: 10_000,
     windowsHide: true,

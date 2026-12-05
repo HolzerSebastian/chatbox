@@ -14,7 +14,7 @@ function write(relative: string, content = 'x') {
 
 describe('collectSkillFiles', () => {
   beforeEach(() => {
-    skillDir = fs.mkdtempSync(path.join(os.tmpdir(), 'chatbox-skill-files-'))
+    skillDir = fs.mkdtempSync(path.join(os.tmpdir(), 'KidChatSandbox-skill-files-'))
     write('SKILL.md', '# skill')
   })
 

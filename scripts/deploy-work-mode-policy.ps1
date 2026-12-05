@@ -28,10 +28,10 @@ function Set-ManagedPolicyPermissions {
 $policyContent = Get-Content -Raw -LiteralPath $PolicyFile
 $policyObject = $policyContent | ConvertFrom-Json
 if ($policyObject.version -isnot [ValueType] -or $policyObject.version -is [bool] -or $policyObject.version -ne 1) { throw 'Unsupported managed Work Mode policy version.' }
-$allowedKeys = @('version', 'networkMode', 'essentialServices', 'internalServices', 'runtimeReadPaths', 'allowHostExecution', 'allowUnrestrictedHostExecution', 'allowLocalMcp', 'allowSandboxSwitching')
+$allowedKeys = @('version', 'networkMode', 'essentialServices', 'internalServices', 'runtimeReadPaths', 'allowHostExecution', 'allowUnrestrictedHostExecution', 'allowLocalMcp', 'allowSandboxSwitching', 'useLegacyWindowsSandbox')
 foreach ($property in $policyObject.PSObject.Properties) {
     if ($property.Name -notin $allowedKeys) { throw "Unknown policy option: $($property.Name)" }
-    if ($property.Name -in @('allowHostExecution', 'allowUnrestrictedHostExecution', 'allowLocalMcp', 'allowSandboxSwitching') -and $property.Value -isnot [bool]) { throw "$($property.Name) must be Boolean." }
+    if ($property.Name -in @('allowHostExecution', 'allowUnrestrictedHostExecution', 'allowLocalMcp', 'allowSandboxSwitching', 'useLegacyWindowsSandbox') -and $property.Value -isnot [bool]) { throw "$($property.Name) must be Boolean." }
 }
 if ($policyObject.PSObject.Properties.Name -contains 'networkMode' -and ($policyObject.networkMode -isnot [string] -or $policyObject.networkMode -notin @('internet_only', 'internet_and_localhost', 'whitelisted_internal', 'unrestricted'))) { throw 'Unsupported networkMode.' }
 foreach ($listName in @('essentialServices', 'internalServices')) {

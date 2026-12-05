@@ -44,7 +44,7 @@ describe('buildSandboxStdinScript', () => {
     const script = buildSandboxStdinScript(code, 'powershell', 'unused', false, true)
     expect(script).toContain('[Console]::InputEncoding = [Text.UTF8Encoding]::new($false)')
     expect(script).toContain('[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)')
-    expect(script.endsWith(`${code}\n`)).toBe(true)
+    expect(script).toContain(`${code}\n$global:chatboxCommandSucceeded = $?`)
   })
 
   test('bash language prepends a node() shim and executes the parsed program with stdin closed', () => {
@@ -132,7 +132,19 @@ describe('buildPowerShellStdinScript', () => {
         '[Console]::InputEncoding = [Text.UTF8Encoding]::new($false)',
         '[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)',
         '$OutputEncoding = [Console]::OutputEncoding',
+        '$global:chatboxCommandSucceeded = $true',
+        'try {',
+        '& {',
         code,
+        '$global:chatboxCommandSucceeded = $?',
+        '}',
+        'if ($null -ne $LASTEXITCODE -and $LASTEXITCODE -ne 0) { exit $LASTEXITCODE }',
+        'if (-not $global:chatboxCommandSucceeded) { exit 1 }',
+        '} catch {',
+        '[Console]::Error.WriteLine($_.ToString())',
+        'exit 1',
+        '}',
+        '',
         '',
       ].join('\n')
     )
@@ -147,7 +159,7 @@ describe('buildPowerShellStdinScript', () => {
     expect(script).toContain("& 'C:\\Program Files\\Chatbox''s\\Chatbox.exe' @args")
     expect(script).toContain('$chatboxNodeExitCode = $LASTEXITCODE')
     expect(script).toContain('$global:LASTEXITCODE = $chatboxNodeExitCode')
-    expect(script).toContain('}\n\nnode script.mjs\n')
-    expect(script.endsWith('node script.mjs\n')).toBe(true)
+    expect(script).toContain('try {\n& {\nnode script.mjs\n')
+    expect(script).toContain('if ($null -ne $LASTEXITCODE -and $LASTEXITCODE -ne 0) { exit $LASTEXITCODE }')
   })
 })

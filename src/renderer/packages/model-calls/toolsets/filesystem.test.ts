@@ -178,7 +178,7 @@ describe('filesystem write to sandbox-writable temp (/tmp)', () => {
   test.skipIf(process.platform !== 'win32')(
     'MXC write_file creates and rewrites an exact outside file without granting its parent',
     async () => {
-      const root = await mkdtemp(path.join(tmpdir(), 'chatbox-scoped-write-'))
+      const root = await mkdtemp(path.join(tmpdir(), 'KidChatSandbox-scoped-write-'))
       const workspace = path.join(root, 'workspace')
       const outside = path.join(root, 'write-a')
       const file = path.join(outside, 'repeat.txt')
@@ -269,7 +269,7 @@ describe('filesystem write to sandbox-writable temp (/tmp)', () => {
   })
 
   test('the emitted sandbox script runs the shared matcher and returns the actual diff', async () => {
-    const dir = await mkdtemp(path.join(tmpdir(), 'chatbox-script-edit-'))
+    const dir = await mkdtemp(path.join(tmpdir(), 'KidChatSandbox-script-edit-'))
     const file = path.join(dir, 'example.txt')
     try {
       await writeFile(file, '\uFEFFalpha\r\nbeta\r\n')
@@ -365,7 +365,7 @@ describe('filesystem write to sandbox-writable temp (/tmp)', () => {
   })
 
   test('bounds the final sandbox JSON by UTF-8 bytes for CJK content', async () => {
-    const dir = await mkdtemp(path.join(tmpdir(), 'chatbox-cjk-edit-'))
+    const dir = await mkdtemp(path.join(tmpdir(), 'KidChatSandbox-cjk-edit-'))
     const file = path.join(dir, 'cjk.txt')
     try {
       await writeFile(file, `start${'中'.repeat(5000)}`)
@@ -492,7 +492,7 @@ describe('filesystem write to sandbox-writable temp (/tmp)', () => {
     }
   )
   test('the actual sandbox script rejects oversized, non-regular, and unreadable targets', async () => {
-    const dir = await mkdtemp(path.join(tmpdir(), 'chatbox-read-bound-'))
+    const dir = await mkdtemp(path.join(tmpdir(), 'KidChatSandbox-read-bound-'))
     const file = path.join(dir, 'large')
     try {
       await writeFile(file, 'a')

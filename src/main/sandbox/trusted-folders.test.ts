@@ -32,6 +32,22 @@ afterEach(() => {
 })
 describe('main-owned trusted folders and backend selection', () => {
   test.skipIf(process.platform !== 'win32')(
+    'managed defaults and locks respect explicit overrides and revoke switching',
+    () => {
+      for (const useLegacyWindowsSandbox of [false, true]) {
+        const policy = { ...DEFAULT_MANAGED_WORK_POLICY, useLegacyWindowsSandbox, allowSandboxSwitching: true }
+        const managedDefault = useLegacyWindowsSandbox ? 'legacy' : 'mxc'
+        expect(effectiveSandboxBackend(preferences, policy)).toBe(managedDefault)
+        for (const backendOverride of ['mxc', 'legacy'] as const) {
+          expect(effectiveSandboxBackend({ ...preferences, backendOverride }, policy)).toBe(backendOverride)
+          expect(
+            effectiveSandboxBackend({ ...preferences, backendOverride }, { ...policy, allowSandboxSwitching: false })
+          ).toBe(managedDefault)
+        }
+      }
+    }
+  )
+  test.skipIf(process.platform !== 'win32')(
     'automatically falls back without switching or host permissions, and changes grant identity',
     () => {
       const mxc = describeFileAccess(root, 'read')

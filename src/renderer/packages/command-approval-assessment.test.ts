@@ -3,8 +3,8 @@ import type { ApprovalAssessment } from '@shared/approval-assessment'
 import type { SessionSettings } from '@shared/types'
 import { beforeEach, describe, expect, test, vi } from 'vitest'
 
-const mocks = vi.hoisted(() => ({ identity: vi.fn(), explain: vi.fn() }))
-vi.mock('@/platform', () => ({ default: { sandboxCommandIdentity: mocks.identity } }))
+const mocks = vi.hoisted(() => ({ identity: vi.fn(), explain: vi.fn(), status: vi.fn() }))
+vi.mock('@/platform', () => ({ default: { sandboxCommandIdentity: mocks.identity, sandboxStatus: mocks.status } }))
 vi.mock('./model-calls/command-explanation', () => ({ generateCommandExplanation: mocks.explain }))
 
 import { AppActionApprovalPausedError } from './app-action-approval'
@@ -22,9 +22,29 @@ const assessment: ApprovalAssessment = {
 beforeEach(() => {
   vi.clearAllMocks()
   mocks.identity.mockResolvedValue('a'.repeat(64))
+  mocks.status.mockResolvedValue({ workingDirectory: 'C:/project', temporaryDirectory: 'C:/private/tmp' })
   mocks.explain.mockResolvedValue({ assessment, safe: true, explanation: 'summary' })
 })
 describe('shared Fast Model approval assessment', () => {
+  test('private TEMP and verified effects reach the Fast Model, but not host assessments', async () => {
+    const assess = createCommandAssessor({} as SessionSettings, 'chat', 'Read my temp file')
+    const operations = [{ operation: 'read' as const, path: 'C:/private/tmp/a.txt' }]
+    await assess({
+      command: 'Get-Content a.txt',
+      cwd: 'C:/project',
+      shell: 'powershell',
+      executionMode: 'legacy',
+      operations,
+    })
+    expect(mocks.explain.mock.calls[0][6]).toMatchObject({
+      temporaryDirectory: 'C:/private/tmp',
+      authorizedReadRoots: expect.arrayContaining(['C:/private/tmp']),
+      verifiedFileOperations: operations,
+    })
+    await assess({ command: 'Get-Content a.txt', cwd: 'C:/project', shell: 'powershell', executionMode: 'host' })
+    expect(mocks.explain.mock.calls[1][6]).toMatchObject({ authorizedReadRoots: [], authorizedWriteRoots: [] })
+    expect(mocks.status).toHaveBeenCalledOnce()
+  })
   test.each(['sandbox', 'legacy', 'host'] as const)(
     'assesses %s with the actual context and canonical identity',
     async (executionMode) => {

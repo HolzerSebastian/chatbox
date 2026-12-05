@@ -6,7 +6,7 @@ import test from 'node:test'
 import { compareWithBaseline, countColorLiterals, scanRendererColors } from './check-renderer-colors.mjs'
 
 function withFixture(files, run) {
-  const root = mkdtempSync(join(tmpdir(), 'chatbox-renderer-colors-'))
+  const root = mkdtempSync(join(tmpdir(), 'KidChatSandbox-renderer-colors-'))
   try {
     for (const [path, content] of Object.entries(files)) {
       const filePath = join(root, path)

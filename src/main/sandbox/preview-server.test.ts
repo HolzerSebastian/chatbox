@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 const { USER_DATA } = vi.hoisted(() => {
   const os = require('node:os') as typeof import('node:os')
   const p = require('node:path') as typeof import('node:path')
-  return { USER_DATA: p.join(os.tmpdir(), `chatbox-test-preview-userdata-${process.pid}`) }
+  return { USER_DATA: p.join(os.tmpdir(), `KidChatSandbox-test-preview-userdata-${process.pid}`) }
 })
 vi.mock('electron', () => ({ app: { isPackaged: false, getPath: () => USER_DATA } }))
 vi.mock('../util', () => ({
@@ -19,7 +19,7 @@ import { createSandboxHtmlPreviewUrl, stopSandboxHtmlPreviewServer } from './pre
 const testDirs: string[] = []
 
 async function createSandboxDir(): Promise<string> {
-  const root = path.join(tmpdir(), 'chatbox-sandbox')
+  const root = path.join(tmpdir(), 'KidChatSandbox-sandbox')
   await mkdir(root, { recursive: true })
   const dir = await mkdtemp(path.join(root, 'preview-test-'))
   testDirs.push(dir)

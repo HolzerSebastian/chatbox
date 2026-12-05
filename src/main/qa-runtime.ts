@@ -125,15 +125,18 @@ export function getChatboxQaPaths(env: ChatboxQaEnvironment = process.env): Chat
     return null
   }
 
-  const requestedTaskRoot = env.CHATBOX_QA_TASK_ROOT || path.join(tmpdir(), 'chatbox-qa', runtime.taskId)
+  const requestedTaskRoot = env.CHATBOX_QA_TASK_ROOT || path.join(tmpdir(), 'KidChatSandbox-qa', runtime.taskId)
   if (!path.isAbsolute(requestedTaskRoot)) {
-    throw new Error('CHATBOX_QA_TASK_ROOT must be an absolute task directory under a chatbox-qa namespace')
+    throw new Error('CHATBOX_QA_TASK_ROOT must be an absolute task directory under a KidChatSandbox-qa namespace')
   }
 
   const taskRoot = path.resolve(requestedTaskRoot)
   const rootWithoutVolume = taskRoot.slice(path.parse(taskRoot).root.length)
   const taskRootSegments = rootWithoutVolume.split(path.sep).filter(Boolean)
-  const qaNamespaceIndex = taskRootSegments.lastIndexOf('chatbox-qa')
+  const qaNamespaceIndex = Math.max(
+    taskRootSegments.lastIndexOf('KidChatSandbox-qa'),
+    taskRootSegments.lastIndexOf('chatbox-qa')
+  )
   const taskDirectoryName = taskRootSegments[taskRootSegments.length - 1]
   if (
     qaNamespaceIndex < 0 ||
@@ -141,14 +144,14 @@ export function getChatboxQaPaths(env: ChatboxQaEnvironment = process.env): Chat
     !taskDirectoryName ||
     !QA_TASK_ID_PATTERN.test(taskDirectoryName)
   ) {
-    throw new Error('CHATBOX_QA_TASK_ROOT must be an absolute task directory under a chatbox-qa namespace')
+    throw new Error('CHATBOX_QA_TASK_ROOT must be an absolute task directory under a KidChatSandbox-qa namespace')
   }
 
   return {
     logsDir: path.join(taskRoot, 'logs'),
     mainLogFile: path.join(taskRoot, 'logs', 'main.log'),
-    sandboxArtifactsRoot: path.join(taskRoot, 'chatbox-sandbox', 'artifacts'),
-    sandboxTmpRoot: path.join(taskRoot, 'chatbox-sandbox', 'tmp'),
+    sandboxArtifactsRoot: path.join(taskRoot, 'KidChatSandbox-sandbox', 'artifacts'),
+    sandboxTmpRoot: path.join(taskRoot, 'KidChatSandbox-sandbox', 'tmp'),
     taskRoot,
     tempDir: path.join(taskRoot, 'tmp'),
   }
