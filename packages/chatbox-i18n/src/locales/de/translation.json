@@ -2096,5 +2096,15 @@
   "This request will use compute points: {{images}} × {{points}} points/image = {{total}} points. Already allowed to use compute points.": "Diese Anfrage verbraucht Rechenpunkte: {{images}} × {{points}} Punkte/Bild = {{total}} Punkte. Die Nutzung von Rechenpunkten ist bereits erlaubt.",
   "Open Project Folder": "Projektordner öffnen",
   "Start new Chat": "Neuen Chat starten",
-  "Failed to open project folders. Check that the working directories exist.": "Projektordner konnten nicht geöffnet werden. Prüfen Sie, ob die Arbeitsverzeichnisse existieren."
+  "Failed to open project folders. Check that the working directories exist.": "Projektordner konnten nicht geöffnet werden. Prüfen Sie, ob die Arbeitsverzeichnisse existieren.",
+  "User configuration folder": "Benutzerkonfigurationsordner",
+  "Open user configuration folder": "Benutzerkonfigurationsordner öffnen",
+  "Personal Agent Instructions (AGENTS.md)": "Persönliche Agent-Anweisungen (AGENTS.md)",
+  "Define persistent personal instructions that apply across conversations and workspaces. These instructions are stored in your user configuration folder and cannot override administrator-managed policies.": "Definieren Sie dauerhafte persönliche Anweisungen für alle Unterhaltungen und Arbeitsbereiche. Sie werden im Benutzerkonfigurationsordner gespeichert und können administrativ verwaltete Richtlinien nicht außer Kraft setzen.",
+  "User-configured instructions, subject to administrator-managed policies": "Benutzerdefinierte Anweisungen unter Beachtung administrativ verwalteter Richtlinien",
+  "Could not load personal instructions.": "Persönliche Anweisungen konnten nicht geladen werden.",
+  "Could not save personal instructions. Your unsaved changes are preserved.": "Persönliche Anweisungen konnten nicht gespeichert werden. Ihre ungespeicherten Änderungen bleiben erhalten.",
+  "The file was changed externally. Copy your unsaved changes before reloading, then merge them with the current file.": "Die Datei wurde extern geändert. Kopieren Sie Ihre ungespeicherten Änderungen vor dem Neuladen und führen Sie diese mit der aktuellen Datei zusammen.",
+  "Could not open the user configuration folder.": "Der Benutzerkonfigurationsordner konnte nicht geöffnet werden.",
+  "Reload from file": "Aus Datei neu laden"
 }

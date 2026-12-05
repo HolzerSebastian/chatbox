@@ -1,4 +1,5 @@
 import type { LanguageModelV4 } from '@ai-sdk/provider'
+import { createModelMessageTokenCounter, estimateModelMessagesTokens, textTokenCounter } from '@chatbox/core/generation'
 import {
   APICallError,
   type EmbeddingModel,
@@ -24,6 +25,8 @@ import {
   wrapLanguageModel,
 } from 'ai'
 import { validateImageGenerationRequest } from '../providers/definitions/image-models'
+import { applyPersistentInstructions } from '../services/kid-instructions'
+import { getTokenizerType } from '../token-estimation/tokenizer'
 import type {
   MessageContentParts,
   MessageReasoningPart,
@@ -202,6 +205,38 @@ export default abstract class AbstractAISDKModel implements ModelInterface {
    */
   protected prepareRequestMessages?(messages: ModelMessage[]): ModelMessage[]
 
+  public async preparePersistentInstructions(
+    messages: ModelMessage[],
+    options?: ChatStreamOptions
+  ): Promise<ModelMessage[]> {
+    const loader = this.dependencies.readPersistentInstructions
+    if (!loader) return messages
+    return applyPersistentInstructions(
+      messages,
+      await loader(),
+      await options?.workspaceInstructions?.(),
+      this.isSupportSystemMessage()
+    )
+  }
+
+  private validateInstructionBudget(messages: ModelMessage[], callSettings: CallSettings, tools?: ToolSet): void {
+    if (!this.dependencies.readPersistentInstructions) return
+    const context = this.options.model.contextWindow
+    if (!context || context <= 0) return // Unknown limits are handled explicitly by the provider; nothing is truncated.
+    const count = textTokenCounter(
+      getTokenizerType({ provider: this.options.model.providerId ?? '', modelId: this.modelId })
+    )
+    const tokens =
+      estimateModelMessagesTokens(messages, createModelMessageTokenCounter(count)) +
+      count(callSettings.system ?? '') +
+      count(JSON.stringify(tools ?? {}))
+    if (tokens + (callSettings.maxOutputTokens ?? 1024) > context) {
+      throw new ApiError(
+        'The request including mandatory administrator instructions exceeds the model context budget. Reduce conversation context or select a larger-context model; mandatory instructions will not be truncated.'
+      )
+    }
+  }
+
   protected getImageModel(): ImageModel | null {
     return null
   }
@@ -330,13 +365,14 @@ export default abstract class AbstractAISDKModel implements ModelInterface {
     const onRequestResolved = options.onRequestResolved
     const prepareRequestMessages = this.prepareRequestMessages?.bind(this)
     const prepareStep: PrepareStepFunction<T> | undefined =
-      basePrepareStep || onRequestResolved || prepareRequestMessages
+      basePrepareStep || onRequestResolved || prepareRequestMessages || this.dependencies.readPersistentInstructions
         ? async (stepOptions) => {
             // Each preparation starts from the full transcript so temporary step
             // messages, such as image injections, do not accumulate across steps.
             const messages = [...stepOptions.initialMessages, ...stepOptions.responseMessages]
             const prepared = await basePrepareStep?.({ ...stepOptions, messages })
-            const preparedMessages = prepared?.messages ?? messages
+            const preparedMessages = await this.preparePersistentInstructions(prepared?.messages ?? messages, options)
+            this.validateInstructionBudget(preparedMessages, callSettings, options.tools)
             const stepMessages = prepareRequestMessages ? prepareRequestMessages(preparedMessages) : preparedMessages
             const allTools = (options.tools ?? {}) as T
             const activeToolNames = prepared?.activeTools ? new Set(prepared.activeTools.map(String)) : undefined
@@ -826,9 +862,14 @@ export default abstract class AbstractAISDKModel implements ModelInterface {
       allowSystemInMessages: true,
       stopWhen: [isStepCount(options.maxSteps || Number.MAX_SAFE_INTEGER), stopWhenPersistentToolCallPause<T>()],
       tools: options.tools,
-      prepareStep: prepareRequestMessages
-        ? ({ messages }) => ({ messages: prepareRequestMessages(messages) })
-        : undefined,
+      prepareStep:
+        prepareRequestMessages || this.dependencies.readPersistentInstructions
+          ? async ({ messages }) => {
+              const prepared = await this.preparePersistentInstructions(messages)
+              this.validateInstructionBudget(prepared, callSettings, options.tools)
+              return { messages: prepareRequestMessages ? prepareRequestMessages(prepared) : prepared }
+            }
+          : undefined,
       experimental_repairToolCall: repairToolCallJson as ToolCallRepairFunction<T>,
       abortSignal: options.signal,
       ...callSettings,

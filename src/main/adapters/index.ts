@@ -1,12 +1,13 @@
-import { app } from 'electron'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { app } from 'electron'
 import { getModel } from '../../shared/models'
 import type { ModelInterface } from '../../shared/models/types'
 import { createAfetch } from '../../shared/request/request'
 import type { SessionSettings } from '../../shared/types'
 import type { ApiRequestOptions, ModelDependencies } from '../../shared/types/adapters'
+import { instructionFiles } from '../kid-instructions'
 import { getConfig, getSettings } from '../store-node'
 import { sentry } from './sentry'
 
@@ -22,6 +23,7 @@ export async function createModelDependencies(): Promise<ModelDependencies> {
   const afetch = createAfetch(platformInfo)
 
   return {
+    readPersistentInstructions: () => instructionFiles().persistent(),
     storage: {
       async saveImage(folder: string, dataUrl: string): Promise<string> {
         // 将图片写入 /tmp 目录下的临时文件

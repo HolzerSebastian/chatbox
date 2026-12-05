@@ -1,13 +1,13 @@
 import { constants as fsConstants, type Stats } from 'node:fs'
 import { lstat, open, realpath, stat } from 'node:fs/promises'
 import path from 'node:path'
-import { disabledLogger as log } from '../shared/utils/disabled-logger'
 import {
   WORKSPACE_INSTRUCTIONS_MAX_CHARS,
   WORKSPACE_INSTRUCTIONS_MAX_DIRECTORIES,
   type WorkspaceInstructionFile,
   type WorkspaceInstructionsResult,
 } from '../shared/types/workspace-instructions'
+import { disabledLogger as log } from '../shared/utils/disabled-logger'
 import { isUnsafeResolvedPath } from './sandbox/path-safety'
 
 const WORKSPACE_INSTRUCTION_FILENAMES = ['AGENTS.md', 'agents.md'] as const
@@ -136,6 +136,7 @@ export async function loadWorkspaceInstructions(directories: string[]): Promise<
     budgetExhausted: false,
   }
   let remainingChars = WORKSPACE_INSTRUCTIONS_MAX_CHARS
+  const canonicalRoots = new Set<string>()
 
   for (const [index, directory] of limitedDirectories.entries()) {
     const safeDirectory = await resolveSafeWorkspaceDirectory(directory)
@@ -143,6 +144,9 @@ export async function loadWorkspaceInstructions(directories: string[]): Promise<
       result.skippedDirectoryCount += 1
       continue
     }
+    const rootKey = pathKey(safeDirectory.canonicalRoot)
+    if (canonicalRoots.has(rootKey)) continue
+    canonicalRoots.add(rootKey)
 
     result.directories.push(safeDirectory.selectedRoot)
     if (remainingChars <= 0) {
