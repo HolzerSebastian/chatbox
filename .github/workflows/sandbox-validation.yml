@@ -1,0 +1,118 @@
+name: Sandbox and approval validation
+
+on:
+  push:
+    paths: &sandbox-paths
+      - 'src/main/sandbox/**'
+      - 'src/main/*approval*'
+      - 'src/main/work-network*'
+      - 'src/main/command-output-capture*'
+      - 'src/main/qa-*'
+      - 'src/shared/**'
+      - 'src/renderer/packages/**'
+      - 'src/renderer/components/settings/SandboxSection*'
+      - 'packages/chatbox-core/**'
+      - 'native/mxc-runner/**'
+      - 'test/sandbox-validation/**'
+      - 'test/native/mxc-policy/**'
+      - 'scripts/sandbox-validation/**'
+      - 'scripts/*mxc*'
+      - 'vitest.sandbox.config.ts'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - '.github/workflows/sandbox-validation.yml'
+  pull_request:
+    paths: *sandbox-paths
+  workflow_dispatch:
+    inputs:
+      native:
+        description: Also build and test Windows native execution (MXC requires a supported OS)
+        type: boolean
+        default: true
+      live:
+        description: Run budgeted Fast Model evaluation using configured repository variables/secrets
+        type: boolean
+        default: false
+  schedule:
+    - cron: '17 4 * * 1'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sandbox-validation-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.33.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.13.0'
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: node scripts/sandbox-validation/run.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: sandbox-regression
+          path: test/output/sandbox-validation/
+          retention-days: 14
+  native:
+    if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.native)
+    runs-on: windows-2025
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.33.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.13.0'
+          cache: pnpm
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - run: pnpm install --frozen-lockfile
+      - run: node scripts/sandbox-validation/run.mjs --suite all --build-native
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: sandbox-windows-native
+          path: test/output/sandbox-validation/
+          retention-days: 14
+  live:
+    if: (github.event_name == 'workflow_dispatch' && inputs.live) || (github.event_name == 'schedule' && vars.SANDBOX_VALIDATION_LIVE_SCHEDULED == 'true')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.33.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.13.0'
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: node scripts/sandbox-validation/run.mjs --suite live
+        env:
+          SANDBOX_VALIDATION_FAST_ENDPOINT: ${{ vars.SANDBOX_VALIDATION_FAST_ENDPOINT }}
+          SANDBOX_VALIDATION_FAST_MODEL: ${{ vars.SANDBOX_VALIDATION_FAST_MODEL }}
+          SANDBOX_VALIDATION_FAST_API_KEY: ${{ secrets.SANDBOX_VALIDATION_FAST_API_KEY }}
+          SANDBOX_VALIDATION_MAX_CALLS: '8'
+          SANDBOX_VALIDATION_MAX_TOKENS: '40000'
+          SANDBOX_VALIDATION_OUTPUT_TOKENS: '384'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: sandbox-live-assessments
+          path: test/output/sandbox-validation/
+          retention-days: 14

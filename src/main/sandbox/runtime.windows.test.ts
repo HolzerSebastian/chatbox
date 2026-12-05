@@ -1,9 +1,9 @@
 import { randomUUID } from 'node:crypto'
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { afterEach, describe, expect, test, vi } from 'vitest'
+import { afterAll, afterEach, describe, expect, test, vi } from 'vitest'
 
 const state = vi.hoisted(() => ({ mxc: true, supported: false }))
 vi.mock('electron', () => ({
@@ -31,6 +31,13 @@ import { configureSandboxPreferences } from './preferences'
 
 let root: string | undefined
 let sessionId: string | undefined
+const pipelineReceipts: { mode: string; toolCallId: string; result: Awaited<ReturnType<typeof runSandboxCommand>> }[] =
+  []
+afterAll(() => {
+  if (process.env.SANDBOX_VALIDATION_NATIVE_REPORT) {
+    writeFileSync(process.env.SANDBOX_VALIDATION_NATIVE_REPORT, JSON.stringify(pipelineReceipts, null, 2))
+  }
+})
 afterEach(async () => {
   if (sessionId) {
     const temporary = getStatus(sessionId).temporaryDirectory
@@ -70,6 +77,7 @@ describe.skipIf(process.platform !== 'win32')('PowerShell bundled runtime: Promp
           shell: 'powershell',
           timeout: 15_000,
         })
+        pipelineReceipts.push({ mode, toolCallId: `call-${calls}`, result })
         expect(result, result.stderr).toMatchObject({
           exitCode: 0,
           executionMode: mode === 'legacy' ? 'legacy' : 'sandbox',
@@ -128,6 +136,7 @@ describe.skipIf(process.platform !== 'win32')('PowerShell bundled runtime: Promp
         command: "node -e 'console.error(\"expected failure\");process.exitCode=7'; Write-Output 'after failure'",
         shell: 'powershell',
       })
+      pipelineReceipts.push({ mode, toolCallId: 'native-exit', result: failedNode })
       expect(failedNode, failedNode.stderr).toMatchObject({ exitCode: 7 })
       expect(failedNode.stderr).toContain('expected failure')
       expect(failedNode.stdout).toContain('after failure')
