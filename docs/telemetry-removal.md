@@ -1,5 +1,7 @@
 # Telemetry and background network audit
 
+The [2026-12-05 fork comparison](fork-telemetry-comparison.md) verifies the removal work against `metaory/chatbox-unbundled` and `ivandmpk/workspaice`, including two additional dormant transport removals.
+
 See the [2026-12-04 repeat audit](network-request-review-2026-12-04.md) for additional findings, current behavior and the latest verification.
 
 The later [domain and request review](network-request-review.md) found additional paths missed by this audit, including local-parser uploads, third-party provider routing through Chatbox and device metadata. That review and its address inventory describe the latest changes; the earlier verification counts below refer to their respective passes.

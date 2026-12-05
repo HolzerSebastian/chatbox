@@ -14,6 +14,7 @@ test('runtime source and build integrations cannot reintroduce telemetry collect
     assert.doesNotMatch(source, /from ['"]@sentry\/|import\(['"]@sentry\/|require\(['"]@sentry\//, file)
     assert.doesNotMatch(source, /googletagmanager\.com|google-analytics\.com|sentry\.midway\.run|plausible\.midway\.run/, file)
     assert.doesNotMatch(source, /\/api\/(?:auto_upgrade|system_copilots\/record_usage|user\/behavior_events\/record|copilots\/share-record|report_content)|\/chatbox_need_update\//, file)
+    assert.doesNotMatch(source, /\/api\/(?:provider_models_info|api_origins|auth\/(?:login_status|request_login_ticket))\b|G-B365F44W6E|['"]HTTP-Referer['"]/, file)
     assert.doesNotMatch(source, /cors-proxy\.chatboxai\.app|chatboxapp\.xyz|chatbox-pro\.pages\.dev/, file)
     assert.doesNotMatch(source, /['"]CHATBOX-(?:PLATFORM(?:-TYPE)?|OS|VERSION|CHANNEL)['"]|['"]X-Device-ID['"]|\bdevice_id\s*:|uuid:\s*this\.config\.uuid|['"]chatbox-session-id['"]/, file)
   }
