@@ -23,6 +23,14 @@ const REDIRECT_URL = `http://127.0.0.1:${MCP_OAUTH_CALLBACK_PORT}/callback`
 
 export class MCPOAuthProvider implements OAuthClientProvider {
   private pendingCallback?: Promise<MCPAuthorizationCallback>
+  private authorizationState?: string
+
+  state(): string {
+    this.authorizationState = Array.from(crypto.getRandomValues(new Uint8Array(32)), (byte) =>
+      byte.toString(16).padStart(2, '0')
+    ).join('')
+    return this.authorizationState
+  }
 
   /**
    * @param interactive Whether a browser round trip may be started. App bootstrap connects
@@ -119,8 +127,22 @@ export class MCPOAuthProvider implements OAuthClientProvider {
     if (!this.interactive) {
       throw new Error(t('Authorization required. Open this server in MCP settings and click Connect to sign in.')!)
     }
-    // Start listening before the browser opens so the redirect can never race the server.
-    this.pendingCallback = window.electronAPI.invoke(OAuthIpcChannels.MCP_WAIT_CALLBACK, MCP_OAUTH_CALLBACK_PORT)
+    const state = this.authorizationState
+    if (!state || authorizationUrl.searchParams.get('state') !== state) {
+      throw new Error('Missing or invalid MCP OAuth authorization state')
+    }
+    // Request the loopback listener before opening the authorization URL.
+    this.pendingCallback = window.electronAPI
+      .invoke(OAuthIpcChannels.MCP_WAIT_CALLBACK, MCP_OAUTH_CALLBACK_PORT, state)
+      .then((callback: MCPAuthorizationCallback) => {
+        if (callback.state !== state) throw new Error('MCP OAuth state mismatch')
+        return callback
+      })
+      .finally(() => {
+        if (this.authorizationState === state) this.authorizationState = undefined
+      })
+    // A browser-open failure must not leave a later callback rejection unhandled.
+    void this.pendingCallback.catch(() => undefined)
     await platform.openLink(authorizationUrl.toString())
   }
 

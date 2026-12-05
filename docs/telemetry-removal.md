@@ -1,5 +1,7 @@
 # Telemetry and background network audit
 
+The [2026-12-05 final security/privacy audit](security-privacy-final-audit-2026-12-05.md) records the latest caller/data-flow recheck, security fixes, verification and remaining risks.
+
 The [2026-12-05 fork comparison](fork-telemetry-comparison.md) verifies the removal work against `metaory/chatbox-unbundled` and `ivandmpk/workspaice`, including two additional dormant transport removals.
 
 See the [2026-12-04 repeat audit](network-request-review-2026-12-04.md) for additional findings, current behavior and the latest verification.

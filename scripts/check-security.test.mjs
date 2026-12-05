@@ -47,3 +47,15 @@ test('downloaded skill metadata cannot select executable engines or escape the d
   assert.match(downloads, /resolveSkillDownloadPath\(targetDir, relativePath\)/)
   assert.doesNotMatch(downloads, /pathModule\.join\(targetDir, relativePath\)/)
 })
+
+test('OAuth callbacks retain state correlation and production debugging is disabled early', () => {
+  const provider = read('src/renderer/packages/mcp/oauth-provider.ts')
+  assert.match(provider, /crypto.getRandomValues\(new Uint8Array\(32\)\)/)
+  assert.match(provider, /callback.state !== state/)
+  const oauth = read('src/main/oauth/index.ts')
+  assert.match(oauth, /createCallbackServer\(port, \{ state, path: '\/callback' \}/)
+  const main = read('src/main/main.ts')
+  assert.ok(main.indexOf("import './runtime-security-init'") < main.indexOf("import './pdfjs-globals'"))
+  assert.match(read('src/main/runtime-security-init.ts'), /disablePackagedDebugging\(app.isPackaged, app.commandLine, close\)/)
+  assert.match(read('electron-builder.yml'), /electronFuses:\s*\n\s+enableNodeCliInspectArguments: false/)
+})

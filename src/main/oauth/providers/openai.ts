@@ -68,7 +68,12 @@ export const openaiOAuthProvider: CallbackOAuthProvider = {
     authUrl.searchParams.set('codex_cli_simplified_flow', 'true')
     authUrl.searchParams.set('originator', 'chatbox')
 
-    const { promise, close } = createCallbackServer(CALLBACK_PORT, signal, CALLBACK_HOST)
+    const { promise, close } = createCallbackServer(
+      CALLBACK_PORT,
+      { state, path: '/auth/callback' },
+      signal,
+      CALLBACK_HOST
+    )
 
     try {
       await openUrl(authUrl.toString())

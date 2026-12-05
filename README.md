@@ -42,13 +42,24 @@ Please refer to the upstream Chatbox project for a list of the features: [Chatbo
 
 ### Features of this Fork repository
 
-- **Image Editing**
-  - In addition to Image Generation of the upstream project, you can edit images!
-  - Usage in the "Image Creator" / "Create Image" tab:
-    - After generating an image, simply continue to chat with the LLM to make edits
-    - If you attach an image in a new chat, you can edit the attached image right away.
-    - Chatbox will automatically switch from text-to-image models to image-to-image models when needed
-  - *Requires an image-to-image model*
+**🖼️ Image Editing**
+- In addition to Image Generation of the upstream project, you can edit images!
+- Usage in the "Image Creator" / "Create Image" tab:
+  - After generating an image, simply continue to chat with the LLM to make edits
+  - If you attach an image in a new chat, you can edit the attached image right away
+  - Chatbox will automatically switch from text-to-image models to image-to-image models when needed
+- *Requires an image-to-image model*
+
+**🔒 Removed all Telemetry, while keeping Chatbox AI features as opt-in**
+- Privacy and Data-Protection is our first and most important feature!
+  - This project has removed ALL telemetry, not limited to Chatbox
+  - We also improved security and data-protection (see docs/security-privacy-final-audit-2026-12-05.md and docs/security-assessment.md)
+- However, we also think you are the one who should be able to choose
+  - That is why Chatbox AI features from the upstream project remain available
+  - Other forks have decided to rip out those features entirely, but the Chatbox project is the reason this fork even exists.
+  - Thus, all Chatbox features are opt-in. If you create a Chatbox account and login, you opt-in to those features.
+  - If you do not login to chatbox, this project will not communicate with Chatbox servers at all
+- This project is "Local-first, Online only if you want to". If you want to support this project, please consider creating a Chatbox account. They do a tremendous amount of work and we want to support that, while keeping users protected by default.
 
 ## Download / Installation
 

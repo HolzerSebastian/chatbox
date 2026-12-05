@@ -21,8 +21,11 @@ describe('defaults', () => {
     expect(result.messageLayout).toBe('classic')
   })
 
-  it('settings() returns allowReportingAndTracking as true', () => {
-    expect(settings().allowReportingAndTracking).toBe(true)
+  it('settings() disables reporting and software updates', () => {
+    const result = settings()
+    expect(result.allowReportingAndTracking).toBe(false)
+    expect(result.autoUpdate).toBe(false)
+    expect(result.betaUpdate).toBe(false)
   })
 
   it('uses default interface colors for legacy settings', () => {
