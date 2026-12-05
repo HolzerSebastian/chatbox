@@ -1,5 +1,7 @@
 import type { SessionAttachmentQueryPlan, SessionAttachmentRagMaintenanceScope } from '@shared/types'
-import { embedMany } from 'ai'
+import { validateEmbeddingBatch } from '../../shared/models/rag-inference'
+import { inferenceErrorMessage } from '../../shared/models/inference-diagnostics'
+import { createEmbeddingProviderFromModelString } from '../knowledge-base/model-providers'
 import { ipcMain } from 'electron'
 import { rerank } from '../../shared/models/rerank'
 import { SESSION_ATTACHMENT_RAG_LOG_PREFIX } from '../../shared/session-attachment-rag/logging'
@@ -22,12 +24,8 @@ import {
   retrySessionAttachment,
   type SessionAttachmentRecord,
 } from './db'
-import { isSessionAttachmentCheckpointResumable } from './file-loaders'
-import {
-  getSessionAttachmentEmbeddingModelString,
-  getSessionAttachmentEmbeddingProvider,
-  getSessionAttachmentRerankProvider,
-} from './model-providers'
+import { embedManyWithRetry, isSessionAttachmentCheckpointResumable } from './file-loaders'
+import { getSessionAttachmentEmbeddingModelString, getSessionAttachmentRerankProvider } from './model-providers'
 
 const log = getLogger('session-attachment-rag:ipc-handlers')
 const QUERY_RECALL_TOP_K = 20
@@ -73,10 +71,7 @@ function dedupeByParent<T extends { parentId: number }>(results: T[]) {
 function summarizeQuery(query: string): string {
   const trimmed = query.trim()
   const length = trimmed.length
-  const previewLength = 16
-  const preview = trimmed.slice(0, previewLength).replace(/\s+/g, ' ')
-  const ellipsis = length > previewLength ? '...' : ''
-  return `len=${length}, prefix="${preview}${ellipsis}"`
+  return `len=${length}`
 }
 
 function normalizeQueryPlan(plan?: SessionAttachmentQueryPlan) {
@@ -214,15 +209,21 @@ export function registerSessionAttachmentRagHandlers() {
         return []
       }
 
-      const embeddingModel = await getSessionAttachmentEmbeddingProvider()
-      const embedding = await embedMany({
-        model: embeddingModel,
-        values: [params.query],
-        maxRetries: 0,
-      })
+      // Query each index in the embedding space used to build it, even after defaults change.
+      const queryVectors = new Map<string, number[]>()
+      for (const attachment of readyAttachments) {
+        const modelString = attachment.embeddingModel || getSessionAttachmentEmbeddingModelString()
+        if (!modelString) throw new Error('Session attachment embedding model not set')
+        if (!queryVectors.has(modelString)) {
+          const model = await createEmbeddingProviderFromModelString(modelString)
+          const embedding = await embedManyWithRetry(model, [params.query])
+          validateEmbeddingBatch(embedding.embeddings, 1)
+          queryVectors.set(modelString, embedding.embeddings[0])
+        }
+        validateEmbeddingBatch([queryVectors.get(modelString)!], 1, attachment.embeddingDimension)
+      }
 
       const vectorStore = getVectorStore()
-      const queryVector = embedding.embeddings[0]
       const plan = normalizeQueryPlan(params.plan)
       log.debug(
         `${SESSION_ATTACHMENT_RAG_LOG_PREFIX} [IPC] Query normalized plan: recallTopK=${plan.recallTopK}, finalTopK=${plan.finalTopK}, rerank=${plan.rerank.enabled ? plan.rerank.model || 'enabled' : 'disabled'}`
@@ -232,13 +233,12 @@ export function registerSessionAttachmentRagHandlers() {
           try {
             const hits = await vectorStore.query({
               indexName: `sa_${attachment.id}`,
-              queryVector,
+              queryVector: queryVectors.get(attachment.embeddingModel || getSessionAttachmentEmbeddingModelString()!)!,
               topK: plan.recallTopK,
             })
             return hits.filter((hit) => !!hit.metadata)
           } catch (error) {
-            log.warn(`${SESSION_ATTACHMENT_RAG_LOG_PREFIX} [IPC] Failed to query attachment ${attachment.id}:`, error)
-            return []
+            throw new Error(`Attachment ${attachment.id} retrieval failed: ${inferenceErrorMessage(error)}`)
           }
         })
       )
@@ -263,6 +263,10 @@ export function registerSessionAttachmentRagHandlers() {
           }
         } catch (error) {
           log.error(`${SESSION_ATTACHMENT_RAG_LOG_PREFIX} [IPC] Failed to rerank session attachment query`, error)
+          console.warn('[RAG] Reranking failed; using vector results', {
+            model: plan.rerank.model,
+            error: inferenceErrorMessage(error),
+          })
         }
       }
 

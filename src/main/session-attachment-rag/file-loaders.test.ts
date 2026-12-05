@@ -21,6 +21,8 @@ vi.mock('electron', () => ({
   },
 }))
 
+vi.mock('../adapters', () => ({ createModel: vi.fn(), createModelDependencies: vi.fn() }))
+
 vi.mock('../adapters/sentry', () => ({
   sentry: {
     captureException: vi.fn(),
@@ -59,7 +61,12 @@ beforeAll(async () => {
 
 afterAll(() => {
   ragDb?.getDatabase().close()
-  fs.rmSync(testDir, { recursive: true, force: true })
+  try {
+    fs.rmSync(testDir, { recursive: true, force: true })
+  } catch (error) {
+    // Windows libSQL native handles can remain locked until the test worker exits.
+    if (process.platform !== 'win32' || (error as NodeJS.ErrnoException).code !== 'EBUSY') throw error
+  }
 })
 
 describe('session attachment indexing worker', () => {

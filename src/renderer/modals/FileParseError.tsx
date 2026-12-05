@@ -93,7 +93,7 @@ const FileParseError = NiceModal.create(({ errorCode, fileName }: FileParseError
       )
     }
     if (isSessionAttachmentRagIndexingError(errorCode)) {
-      return <Text>{`${t('Indexing failed')}. ${t('Continue')}`}</Text>
+      return <Text>{`${t('Indexing failed')}: ${errorCode}. ${t('Continue')}`}</Text>
     }
     if (errorCode === SESSION_ATTACHMENT_RAG_REQUIRES_KNOWLEDGE_BASE_ERROR) {
       return (
@@ -122,6 +122,12 @@ const FileParseError = NiceModal.create(({ errorCode, fileName }: FileParseError
     }
 
     if (!errorI18nKey) {
+      if (
+        /^(Inference|Embedding|TLS|Local vector database|Rerank provider|Model .*does not support text embeddings)/.test(
+          errorCode
+        )
+      )
+        return <Text>{errorCode}</Text>
       // 未知错误
       return <Text>{t('Failed to parse file. Please try again or use a different file format.')}</Text>
     }

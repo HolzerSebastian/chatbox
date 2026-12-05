@@ -38,9 +38,7 @@ describe('DashScope host helpers', () => {
 
   it('strips API path suffixes from the host', () => {
     expect(toDashScopeOrigin(HOST)).toBe(ORIGIN)
-    expect(toDashScopeOrigin('https://dashscope.aliyuncs.com/api/v1')).toBe(
-      'https://dashscope.aliyuncs.com'
-    )
+    expect(toDashScopeOrigin('https://dashscope.aliyuncs.com/api/v1')).toBe('https://dashscope.aliyuncs.com')
   })
 
   it('routes only qwen3-rerank to the compatible protocol', () => {
@@ -112,9 +110,9 @@ describe('parseRerankResponse', () => {
   })
 
   it('parses the native response (output.results)', () => {
-    expect(
-      parseRerankResponse({ output: { results: [{ index: 1, relevance_score: 0.5 }] } })
-    ).toEqual([{ index: 1, relevanceScore: 0.5 }])
+    expect(parseRerankResponse({ output: { results: [{ index: 1, relevance_score: 0.5 }] } })).toEqual([
+      { index: 1, relevanceScore: 0.5 },
+    ])
   })
 
   it('returns an empty list for unknown payload shapes', () => {
@@ -165,9 +163,7 @@ describe('DashScopeRerankClient.rerank', () => {
     const fetchMock = mockFetch({})
     const client = new DashScopeRerankClient({ apiHost: HOST, token: 'sk-test' })
 
-    await expect(
-      client.rerank({ query: 'q', documents: [], model: 'qwen3-rerank' })
-    ).resolves.toEqual({ results: [] })
+    await expect(client.rerank({ query: 'q', documents: [], model: 'qwen3-rerank' })).resolves.toEqual({ results: [] })
 
     expect(fetchMock).not.toHaveBeenCalled()
   })
@@ -176,27 +172,25 @@ describe('DashScopeRerankClient.rerank', () => {
     mockFetch({ message: 'nope' }, 500)
     const client = new DashScopeRerankClient({ apiHost: HOST, token: 'sk-test' })
 
-    await expect(
-      client.rerank({ query: 'q', documents: ['a'], model: 'qwen3-rerank' })
-    ).rejects.toThrow(/HTTP 500/)
+    await expect(client.rerank({ query: 'q', documents: ['a'], model: 'qwen3-rerank' })).rejects.toThrow(/HTTP 500/)
   })
 
   it('surfaces DashScope error payloads', async () => {
     mockFetch({ code: 'InvalidApiKey', message: 'bad key' })
     const client = new DashScopeRerankClient({ apiHost: HOST, token: 'sk-test' })
 
-    await expect(
-      client.rerank({ query: 'q', documents: ['a'], model: 'qwen3.7-text-rerank' })
-    ).rejects.toThrow(/InvalidApiKey/)
+    await expect(client.rerank({ query: 'q', documents: ['a'], model: 'qwen3.7-text-rerank' })).rejects.toThrow(
+      /check model access/
+    )
   })
 
   it('throws when a successful response cannot be parsed (avoids silently dropping context)', async () => {
     mockFetch({ object: 'list', results: [] })
     const client = new DashScopeRerankClient({ apiHost: HOST, token: 'sk-test' })
 
-    await expect(
-      client.rerank({ query: 'q', documents: ['a'], model: 'qwen3-rerank' })
-    ).rejects.toThrow(/no parsable results/)
+    await expect(client.rerank({ query: 'q', documents: ['a'], model: 'qwen3-rerank' })).rejects.toThrow(
+      /no parsable results/
+    )
   })
 
   it('maps an aborted request to a timeout error', async () => {
@@ -209,8 +203,6 @@ describe('DashScopeRerankClient.rerank', () => {
 
     const client = new DashScopeRerankClient({ apiHost: HOST, token: 'sk-test' })
 
-    await expect(
-      client.rerank({ query: 'q', documents: ['a'], model: 'qwen3-rerank' })
-    ).rejects.toThrow(/timed out/)
+    await expect(client.rerank({ query: 'q', documents: ['a'], model: 'qwen3-rerank' })).rejects.toThrow(/timed out/)
   })
 })

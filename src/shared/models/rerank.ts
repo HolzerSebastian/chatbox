@@ -25,7 +25,10 @@ export async function rerank(
   const { topK = 5 } = options
 
   // Extract text content from results for reranking
-  const documents = results.map((result) => result?.metadata?.text || '').filter((text) => text.length > 0)
+  const candidates = results.filter(
+    (result) => typeof result?.metadata?.text === 'string' && result.metadata.text.length > 0
+  )
+  const documents = candidates.map((result) => result.metadata!.text as string)
 
   if (documents.length === 0) {
     return []
@@ -38,10 +41,24 @@ export async function rerank(
     model: model.modelId,
     topN: Math.min(topK, documents.length),
   })
+  if (!Array.isArray(response.results) || response.results.length === 0) {
+    throw new Error('Rerank provider returned no results array. Check the native rerank API contract.')
+  }
+  const seen = new Set<number>()
 
   // Map rerank results back to original QueryResult format
   const rerankResults: RerankResult[] = response.results.map((rerankItem) => {
-    const originalResult = results[rerankItem.index]
+    if (
+      !Number.isInteger(rerankItem.index) ||
+      rerankItem.index < 0 ||
+      rerankItem.index >= candidates.length ||
+      !Number.isFinite(rerankItem.relevanceScore) ||
+      seen.has(rerankItem.index)
+    ) {
+      throw new Error('Rerank provider returned an invalid document index or relevance score')
+    }
+    seen.add(rerankItem.index)
+    const originalResult = candidates[rerankItem.index]
 
     return {
       result: originalResult,

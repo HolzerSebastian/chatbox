@@ -1,3 +1,5 @@
+import { inferenceErrorMessage } from '../../shared/models/inference-diagnostics'
+import { validateEmbeddingBatch } from '../../shared/models/rag-inference'
 import { setTimeout } from 'node:timers/promises'
 import { MDocument } from '@mastra/rag'
 import { embedMany } from 'ai'
@@ -51,6 +53,7 @@ export async function processFileWithMastra(
   parserConfig: DocumentParserConfig
 ) {
   const startTime = Date.now()
+  let inferenceStarted = false
   log.debug(
     `[FILE] Starting file processing: ${fileMeta.filename} (id=${fileMeta.fileId}, parser=${parserConfig.type})`
   )
@@ -125,6 +128,7 @@ export async function processFileWithMastra(
     }
 
     // 6. Process remaining chunks in batches
+    inferenceStarted = true
     const embeddingInstance = await getEmbeddingProvider(kbId)
     const vectorStore = getVectorStore()
     const indexName = `kb_${kbId}`
@@ -137,7 +141,7 @@ export async function processFileWithMastra(
       // Embeddings are billable; network-error retries could double-charge.
       maxRetries: 0,
     })
-    await vectorStore.createIndex({ indexName, dimension: firstEmbedding.embeddings[0].length })
+    await vectorStore.createIndex({ indexName, dimension: validateEmbeddingBatch(firstEmbedding.embeddings, 1) })
 
     for (let i = 0; i < remainingChunks.length; i += BATCH_SIZE) {
       // Check if file has been paused before processing each batch
@@ -163,11 +167,7 @@ export async function processFileWithMastra(
         maxRetries: 0,
       })
 
-      if (!embeddingResult.embeddings || embeddingResult.embeddings.length !== batchTexts.length) {
-        throw new Error(
-          `Embedding batch failed: expected ${batchTexts.length}, got ${embeddingResult.embeddings?.length || 0}`
-        )
-      }
+      validateEmbeddingBatch(embeddingResult.embeddings, batchTexts.length, firstEmbedding.embeddings[0].length)
 
       // Store vectors for this batch
       log.debug(`[FILE] Storing batch ${batchNumber}/${totalBatches} to vector store`)
@@ -236,6 +236,11 @@ export async function processFileWithMastra(
 
     // Report processing failures to Sentry with unified context
 
+    if (inferenceStarted) {
+      const message = inferenceErrorMessage(error)
+      console.error('[RAG] Knowledge base indexing failed', { kbId, fileId: fileMeta.fileId, error: message })
+      throw new Error(message)
+    }
     throw error
   }
 }
@@ -348,6 +353,7 @@ export async function searchKnowledgeBase(kbId: number, query: string) {
       // Embeddings are billable; network-error retries could double-charge.
       maxRetries: 0,
     })
+    validateEmbeddingBatch(embedding.embeddings, 1)
     const vectorStore = getVectorStore()
     const indexName = `kb_${kbId}`
     const results = await vectorStore.query({
@@ -363,7 +369,7 @@ export async function searchKnowledgeBase(kbId: number, query: string) {
         })
         return rerankedResults.map((r) => ({
           id: r.result.id,
-          score: r.result.score,
+          score: r.score,
           ...r.result.metadata,
         }))
       }
@@ -373,6 +379,10 @@ export async function searchKnowledgeBase(kbId: number, query: string) {
         ...r.metadata,
       }))
     } catch (e) {
+      console.warn('[RAG] Knowledge base reranking failed; using vector results', {
+        kbId,
+        error: inferenceErrorMessage(e),
+      })
       const expectedRerankError = isExpectedKnowledgeBaseRerankError(e)
       const logMessage = `[FILE] Failed to rerank: kbId=${kbId}, queryLength=${query.length}`
 

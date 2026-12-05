@@ -36,8 +36,8 @@ function getTranslatedErrorMessage(
   }
   if (isSessionAttachmentRagIndexingError(errorCode)) {
     return recoveryAction
-      ? `${t('Indexing failed')}. ${t(recoveryAction === 'continue' ? 'Continue' : 'Retry')}`
-      : t('Indexing failed')
+      ? `${t('Indexing failed')}: ${errorCode}. ${t(recoveryAction === 'continue' ? 'Continue' : 'Retry')}`
+      : `${t('Indexing failed')}: ${errorCode}`
   }
   if (errorCode === SESSION_ATTACHMENT_RAG_REQUIRES_KNOWLEDGE_BASE_ERROR) {
     return t('This attachment is too large for chat attachments. Please upload it through Knowledge Base instead.')
@@ -57,7 +57,7 @@ function getTranslatedErrorMessage(
     // 移除 HTML/JSX 标签，只保留纯文本
     return translated.replace(/<[^>]*>/g, '')
   }
-  return t('Processing failed')
+  return errorCode
 }
 
 function getErrorStatusLabel(errorCode: string | undefined, t: (key: string) => string): string {

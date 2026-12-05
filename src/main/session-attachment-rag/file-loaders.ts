@@ -1,3 +1,5 @@
+import { validateEmbeddingBatch as validateVectors } from '../../shared/models/rag-inference'
+import { inferenceErrorMessage } from '../../shared/models/inference-diagnostics'
 import { setTimeout } from 'node:timers/promises'
 import { APICallError, type EmbeddingModel, embedMany } from 'ai'
 import { ApiError, NetworkError } from '../../shared/models/errors'
@@ -142,7 +144,7 @@ export async function embedManyWithRetry(model: EmbeddingModel, values: string[]
         throw error
       }
 
-      const message = error instanceof Error ? error.message : String(error)
+      const message = inferenceErrorMessage(error)
       log.warn(
         `${SESSION_ATTACHMENT_RAG_LOG_PREFIX} [FILE] Retrying embedding batch after transient error (attempt ${attempt}/${EMBEDDING_MAX_RETRIES}): ${message}`
       )
@@ -166,17 +168,13 @@ const defaultWorkerDependencies: SessionAttachmentWorkerDependencies = {
 }
 
 function validateEmbeddingBatch(embeddings: number[][], expectedCount: number, expectedDimension?: number) {
-  if (embeddings.length !== expectedCount) {
-    throw new Error(`Embedding batch failed: expected ${expectedCount}, got ${embeddings.length}`)
+  if (expectedDimension !== undefined && embeddings.some((vector) => vector.length !== expectedDimension)) {
+    throw new SessionAttachmentEmbeddingDimensionMismatchError(
+      expectedDimension,
+      embeddings.find((vector) => vector.length !== expectedDimension)!.length
+    )
   }
-  for (const embedding of embeddings) {
-    if (embedding.length === 0) {
-      throw new Error('Embedding provider returned an empty vector')
-    }
-    if (expectedDimension !== undefined && embedding.length !== expectedDimension) {
-      throw new SessionAttachmentEmbeddingDimensionMismatchError(expectedDimension, embedding.length)
-    }
-  }
+  validateVectors(embeddings, expectedCount, expectedDimension)
 }
 
 async function getContinuationPlan(
@@ -237,6 +235,13 @@ async function embedAttachmentChunks(params: {
     await ensureAttachmentNotCanceled(attachment.id)
     const batchChunks = chunks.slice(index, index + BATCH_SIZE)
     const batchValues = batchChunks.map((chunk) => chunk.embeddedText)
+    console.info('[RAG] Embedding batch', {
+      attachmentId: attachment.id,
+      modelId: typeof embeddingModel === 'string' ? embeddingModel : embeddingModel.modelId,
+      batchStart: index,
+      batchSize: batchValues.length,
+      dimension: embeddingDimension,
+    })
     let embeddings: number[][]
     if (index === 0 && prefetchedFirstEmbedding) {
       embeddings = [prefetchedFirstEmbedding]
@@ -461,7 +466,7 @@ export async function processPendingAttachmentsOnce(
         await deleteAttachmentGraph(attachment.id)
         continue
       }
-      const message = error instanceof Error ? error.message : String(error)
+      const message = inferenceErrorMessage(error)
       log.error(
         `${SESSION_ATTACHMENT_RAG_LOG_PREFIX} [FILE] Failed to process attachment ${attachment.id} (${attachment.filename}):`,
         error
@@ -469,6 +474,7 @@ export async function processPendingAttachmentsOnce(
       log.debug(
         `${SESSION_ATTACHMENT_RAG_LOG_PREFIX} [FILE] Transition indexing -> failed: attachmentId=${attachment.id}, error=${message}`
       )
+      console.error('[RAG] Attachment indexing failed', { attachmentId: attachment.id, error: message })
       await markSessionAttachmentFailed(attachment.id, message)
     }
   }

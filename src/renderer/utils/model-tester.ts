@@ -1,6 +1,14 @@
+import { getTextEmbeddingModel, createRerankClient, validateEmbeddingBatch } from '@shared/models/rag-inference'
+import { inferenceErrorMessage } from '@shared/models/inference-diagnostics'
+import { createFetchWithProxy } from '@shared/models/utils/fetch-proxy'
+import { getProviderSettings } from '@shared/models'
+import { resolveEffectiveApiKey } from '@shared/oauth'
+import { getChatboxAPIOrigin } from '@shared/request/chatboxai_pool'
+import { rerank } from '@shared/models/rerank'
+import { embed, embedMany } from 'ai'
 import { getModel } from '@shared/models'
 import type { CallChatCompletionOptions, ModelInterface } from '@shared/models/types'
-import type { Config, Settings } from '@shared/types'
+import type { Config, ProviderModelInfo, Settings } from '@shared/types'
 import type { ModelDependencies } from '@shared/types/adapters'
 import { jsonSchema, type ToolSet } from 'ai'
 
@@ -19,6 +27,7 @@ export type ModelTestState = {
 export type TestModelOptions = {
   providerId: string
   modelId: string
+  modelType?: ProviderModelInfo['type']
   settings: Settings
   configs: Config
   dependencies: ModelDependencies
@@ -50,6 +59,12 @@ export async function pingModel(
   options: Omit<TestModelOptions, 'onStateChange'> & { vision?: boolean; signal?: AbortSignal }
 ): Promise<{ ok: boolean; error?: string }> {
   const { providerId, modelId, settings, configs, dependencies, vision, signal } = options
+  const modelType =
+    options.modelType ?? settings.providers?.[providerId]?.models?.find((m) => m.modelId === modelId)?.type
+  if (modelType === 'embedding' || modelType === 'rerank') {
+    const result = await testModelCapabilities(options)
+    return { ok: result.basicTest?.status === 'success', error: result.basicTest?.error }
+  }
   try {
     const modelInstance = getModel({ ...settings, provider: providerId, modelId }, settings, configs, dependencies)
     if (vision) {
@@ -70,8 +85,7 @@ export async function pingModel(
     }
     return { ok: true }
   } catch (e: unknown) {
-    const error = e as { responseBody?: string; message?: string }
-    return { ok: false, error: error?.responseBody || error?.message || String(e) }
+    return { ok: false, error: inferenceErrorMessage(e) }
   }
 }
 
@@ -82,16 +96,69 @@ export async function pingModel(
 export async function testModelCapabilities(options: TestModelOptions): Promise<ModelTestState> {
   const { providerId, modelId, settings, configs, dependencies, onStateChange } = options
 
+  const modelType =
+    options.modelType ?? settings.providers?.[providerId]?.models?.find((m) => m.modelId === modelId)?.type ?? 'chat'
+  const isRagModel = modelType === 'embedding' || modelType === 'rerank'
   let state: ModelTestState = {
     testing: true,
     basicTest: { status: 'pending' },
-    visionTest: { status: 'pending' },
-    toolTest: { status: 'pending' },
+    ...(isRagModel ? {} : { visionTest: { status: 'pending' as const }, toolTest: { status: 'pending' as const } }),
   }
 
   onStateChange?.(state)
 
   try {
+    if (isRagModel) {
+      state = { testing: true, basicTest: { status: 'pending' } }
+      onStateChange?.(state)
+      if (modelType === 'embedding') {
+        const model = getTextEmbeddingModel(
+          getModel({ ...settings, provider: providerId, modelId }, settings, configs, dependencies)
+        )
+        const single = await embed({
+          model,
+          value: 'Chatbox embedding test',
+          maxRetries: 0,
+          abortSignal: AbortSignal.timeout(30_000),
+        })
+        const dimension = validateEmbeddingBatch([single.embedding], 1)
+        const batch = await embedMany({
+          model,
+          values: ['Chatbox batch test one', 'Chatbox batch test two'],
+          maxRetries: 0,
+          abortSignal: AbortSignal.timeout(30_000),
+        })
+        validateEmbeddingBatch(batch.embeddings, 2, dimension)
+      } else {
+        const { providerSetting, formattedApiHost } = getProviderSettings(
+          { ...settings, provider: providerId, modelId },
+          settings,
+          dependencies.platformType
+        )
+        const client = createRerankClient({
+          apiHost: providerId === 'chatbox-ai' ? getChatboxAPIOrigin() : formattedApiHost,
+          token:
+            providerId === 'chatbox-ai'
+              ? settings.licenseKey
+              : resolveEffectiveApiKey(providerSetting, dependencies.platformType ?? 'desktop'),
+          fetch: createFetchWithProxy(providerSetting.useProxy, dependencies),
+        })
+        const ranked = await rerank(
+          [
+            { id: '0', score: 1, metadata: { text: 'Paris is the capital of France.' } },
+            { id: '1', score: 0, metadata: { text: 'Berlin is the capital of Germany.' } },
+          ],
+          'What is the capital of France?',
+          { client, modelId },
+          { topK: 2 }
+        )
+        if (!ranked.length) throw new Error('Rerank provider returned no results')
+      }
+      state = { testing: false, basicTest: { status: 'success' } }
+      onStateChange?.(state)
+      return state
+    }
+
     const modelInstance = getModel({ ...settings, provider: providerId, modelId }, settings, configs, dependencies)
 
     // Test 1: Basic text request
@@ -112,7 +179,7 @@ export async function testModelCapabilities(options: TestModelOptions): Promise<
     state = { ...state, testing: false }
     onStateChange?.({ ...state })
   } catch (e: unknown) {
-    state = { ...state, testing: false, basicTest: { status: 'error', error: String(e) } }
+    state = { ...state, testing: false, basicTest: { status: 'error', error: inferenceErrorMessage(e) } }
     onStateChange?.({ ...state })
   }
   return state
@@ -124,12 +191,11 @@ async function testBasicRequest(modelInstance: ModelInterface, state: ModelTestS
 
     return { ...state, basicTest: { status: 'success' } }
   } catch (e: unknown) {
-    const error = e as { responseBody?: string; message?: string }
     return {
       ...state,
       basicTest: {
         status: 'error',
-        error: error?.responseBody || error?.message || String(e),
+        error: inferenceErrorMessage(e),
       },
     }
   }
@@ -154,13 +220,11 @@ async function testVisionRequest(modelInstance: ModelInterface, state: ModelTest
       visionTest: { status: 'success' },
     }
   } catch (e: unknown) {
-    const error = e as { responseBody?: string; message?: string }
-
     return {
       ...state,
       visionTest: {
         status: 'error',
-        error: error?.responseBody || error?.message || String(e),
+        error: inferenceErrorMessage(e),
       },
     }
   }
@@ -175,12 +239,11 @@ async function testToolUseRequest(modelInstance: ModelInterface, state: ModelTes
     })
     return { ...state, toolTest: { status: 'success' } }
   } catch (e: unknown) {
-    const error = e as { responseBody?: string; message?: string }
     return {
       ...state,
       toolTest: {
         status: 'error',
-        error: error?.responseBody || error?.message || String(e),
+        error: inferenceErrorMessage(e),
       },
     }
   }
