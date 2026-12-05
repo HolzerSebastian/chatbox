@@ -56,7 +56,7 @@ describe.skipIf(process.platform !== 'win32')('native Windows sandbox tools', ()
 
   beforeEach(async () => {
     sessionId = `windows-tools-${randomUUID()}`
-    workDir = mkdtempSync(path.join(tmpdir(), 'chatbox Windows 中文-'))
+    workDir = mkdtempSync(path.join(tmpdir(), 'KidChatSandbox-Windows-中文-'))
     await expect(initSandbox(workDir, sessionId)).resolves.toEqual({
       success: true,
       acceptedWorkingDirectories: [],

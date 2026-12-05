@@ -48,6 +48,7 @@ import {
 import { parseLinkTool, webSearchTool } from '@/packages/model-calls/toolsets/web-search'
 import { buildWorkspaceInstructions } from '@/packages/model-calls/workspace-instructions'
 import { withRememberedApprovals } from '@/packages/remembered-approvals'
+import { TOOL_RECOVERY_INSTRUCTION, withBoundedToolRecovery } from '@/packages/tool-recovery'
 import { skillsController, subscribeSkillsChanged } from '@/packages/skills/controller'
 import {
   type ExplanationContext,
@@ -724,6 +725,10 @@ When you create a Git commit that includes code changes, append this exact trail
       projectId: options.projectId,
       ...(approvalSessionId ? { resolveProjectId: () => resolveApprovalProjectId(approvalSessionId) } : {}),
     })
+  }
+  if (includeAgentTools) {
+    tools = withBoundedToolRecovery(tools, options.fileMessages ?? options.messages)
+    instructions += TOOL_RECOVERY_INSTRUCTION
   }
   return { tools, instructions, ...(prepareStepMessages ? { prepareStepMessages } : {}) }
 }

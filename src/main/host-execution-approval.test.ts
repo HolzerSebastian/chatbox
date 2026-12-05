@@ -25,6 +25,45 @@ afterEach(() => {
   rmSync(cwd, { recursive: true, force: true })
 })
 describe('main-process host authorization', () => {
+  test.each([
+    [false, false],
+    [true, false],
+    [false, true],
+    [true, true],
+  ])(
+    'both host flags are required: eligibility=%s unrestricted=%s',
+    (allowHostExecution, allowUnrestrictedHostExecution) => {
+      readPolicy.mockReturnValue({ ...DEFAULT_MANAGED_WORK_POLICY, allowHostExecution, allowUnrestrictedHostExecution })
+      const approvals = new HostExecutionApprovals()
+      const params = { command: 'echo disposable', cwd, sessionId: 'chat', toolCallId: 'flags' }
+      if (allowHostExecution && allowUnrestrictedHostExecution) {
+        const token = approvals.issue(1, params)
+        approvals.consume(1, { ...params, hostApprovalToken: token })
+      } else {
+        expect(() => approvals.issue(1, params)).toThrow(
+          'Both allowHostExecution and allowUnrestrictedHostExecution must be true'
+        )
+      }
+    }
+  )
+  test.each(['allowHostExecution', 'allowUnrestrictedHostExecution'] as const)(
+    'revoking %s blocks a pending token and remembered command',
+    (flag) => {
+      const params = { command: 'echo disposable', cwd, sessionId: 'chat', toolCallId: 'pending' }
+      const commandIdentity = describeCommandIdentity({
+        ...params,
+        shell: process.platform === 'win32' ? 'powershell' : 'bash',
+        executionMode: 'host',
+      })
+      const approvals = new HostExecutionApprovals()
+      const token = approvals.issue(1, { ...params, commandIdentity })
+      readPolicy.mockReturnValue({ ...readPolicy(), [flag]: false })
+      expect(() => approvals.consume(1, { ...params, commandIdentity, hostApprovalToken: token })).toThrow(
+        'disabled by managed policy'
+      )
+      expect(() => approvals.issue(1, { ...params, commandIdentity })).toThrow('disabled by managed policy')
+    }
+  )
   test('revalidates a remembered command boundary before issuing and consuming host tokens', () => {
     const shell = process.platform === 'win32' ? ('powershell' as const) : ('bash' as const)
     const params = { command: 'echo allowed', cwd, sessionId: 'chat', toolCallId: 'call', shell }

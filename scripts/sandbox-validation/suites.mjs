@@ -2,6 +2,11 @@ import fs from 'node:fs'
 import path from 'node:path'
 
 const approvalFiles = [
+  'src/shared/work-mode-policy.test.ts',
+  'src/main/command-execution-policy.test.ts',
+  'src/renderer/packages/tool-recovery.test.ts',
+  'src/shared/models/persistent-tool-call-pause.test.ts',
+  'packages/chatbox-core/src/generation/GenerationService.test.ts',
   'src/main/host-execution-approval.test.ts',
   'src/main/command-output-capture.test.ts',
   'src/main/work-network.test.ts',
@@ -45,12 +50,12 @@ export function regressionFiles(root) {
     .map((file) => `src/main/sandbox/${file}`)].sort()
 }
 
-export const legacyFiles = ['src/main/sandbox/fallback.windows.test.ts', 'src/main/sandbox/runtime.windows.test.ts']
+export const legacyFiles = ['src/main/sandbox/fallback.windows.test.ts', 'src/main/sandbox/runtime.windows.test.ts', 'src/main/sandbox/exec-script.windows.test.ts']
 export const mxcFiles = ['src/main/sandbox/mxc.windows.test.ts', 'src/main/sandbox/manager.windows.test.ts', 'src/main/sandbox/legacy.windows.test.ts']
 export const liveFile = 'test/sandbox-validation/assessment.live.test.ts'
 
 export function isRelevantChange(file) {
   const normalized = file.replaceAll('\\', '/')
-  return /^(src\/main\/(main\.ts|sandbox\/|host-execution-approval|file-deletion|work-network|command-output-capture|qa-)|src\/shared\/(types\/session|work-mode-policy|sandbox-provider|approval-assessment)|src\/renderer\/(platform\/|packages\/(.*approval|model-calls\/)|components\/(InputBox\/PendingActionBar|message-parts\/ToolCallPartUI|settings\/(SandboxSection|ApprovalPolicySection)))|packages\/chatbox-core\/src\/(generation\/|domain\/settings\/|message-approval)|native\/mxc-runner\/|scripts\/(sandbox-validation\/|ensure-mxc-runner)|test\/sandbox-validation\/|test\/native\/mxc-policy\/|docs\/technical\/work-mode-|electron\.vite\.config|vitest\.sandbox\.config|package\.json)/.test(normalized)
+  return /^(src\/main\/(main\.ts|sandbox\/|host-execution-approval|file-deletion|work-network|command-output-capture|qa-)|src\/shared\/(types\/session|work-mode-policy|sandbox-provider|approval-assessment|models\/persistent-tool-call-pause)|src\/renderer\/(stores\/session\/tools-builder|platform\/|packages\/(.*approval|tool-recovery|model-calls\/)|components\/(InputBox\/PendingActionBar|message-parts\/ToolCallPartUI|settings\/(SandboxSection|ApprovalPolicySection)))|packages\/chatbox-core\/src\/(generation\/|domain\/settings\/|message-approval)|native\/mxc-runner\/|scripts\/(sandbox-validation\/|ensure-mxc-runner|deploy-work-mode-policy)|test\/sandbox-validation\/|test\/native\/mxc-policy\/|docs\/technical\/work-mode-|electron\.vite\.config|vitest\.sandbox\.config|package\.json)/.test(normalized)
     && !/(^|\/)(bin|obj|node_modules|output)(\/|$)/.test(normalized)
 }

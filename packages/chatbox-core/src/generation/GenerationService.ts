@@ -1311,14 +1311,13 @@ export class GenerationService<TContext> {
           duration: undefined,
         })
       )
-      await sessions.modifyMessage(sessionId, nextMessage, true)
+      await sessions.modifyMessage(
+        sessionId,
+        { ...nextMessage, generating: false, finishReason: hasPausedToolCallPart(nextMessage) ? 'tool-call-paused' : 'approval-denied' },
+        true
+      )
       if (!hasPausedToolCallPart(nextMessage)) {
         this.dependencies.runtime.clear(sessionId, messageId)
-        await this.orchestrate(
-          sessionId,
-          { ...nextMessage, generating: true },
-          { operationType: 'regenerate', appendToMessage: true }
-        )
       }
       return
     }

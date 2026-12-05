@@ -24,6 +24,9 @@ node scripts/sandbox-validation/run.mjs --suite native --require-python --python
 # UI only, using the current helper and an isolated QA profile
 node scripts/sandbox-validation/ui.mjs
 
+# Focused real recovery checks; does not qualify approval/restart coverage
+node scripts/sandbox-validation/ui.mjs --recovery-only
+
 # Automatically rerun when relevant source files change
 node scripts/sandbox-validation/run.mjs --watch
 ```
@@ -39,6 +42,40 @@ Each run retains a timestamped directory under `test/output/sandbox-validation/`
 Exit 1 means a failed stage, missing test report, invalid live configuration, exhausted budget or failed live grade expectation. Exit 0 means all executed checks passed; the report says `incomplete` when checks were skipped. `--require-native` turns an incomplete native qualification into exit 1, independently of unrelated platform-specific regression skips. Native runs include a separate `nativeQualification` status. An unavailable MXC helper/backend never counts as a successful containment qualification; Legacy functional checks can still run on an unsupported Windows build. Builds use the existing helper preparation component, then tests run sequentially. A .NET 10 SDK is required for native preparation and the in-memory policy validation executable. No real ACL deployment tests are included.
 
 The scenario coverage reuses the documented approval prompts: read/write scope, changed content, grant revocation and identity, Smart Approval versus Always Ask, failed/unknown assessment handling, fresh deletion/URL/host consent, backend selection/locking/fallback, relative roots, TEMP, bundled Node, installed Python, children, exit codes, outside-resource confinement and offline MXC processes. The live suite grades synthetic interpreter reads without executing them; real interpreter execution belongs to the native workflows and isolated UI suite.
+
+## Recovery and administrator policy qualification
+
+Command recovery distinguishes quoting, missing paths and runtime resolution from
+assessment failures, prerequisite blocks, policy refusals and denials. It permits
+the original failed command and at most two further failed corrective command
+calls in an unresolved retry chain, shared across `run_command`, `code_execution`
+and `user_exec`. A successful command ends that chain; independent later repairs
+do not inherit its exhausted budget. A new user turn also starts fresh. The guard
+rebuilds counts from retained tool results, caches completed invocation results,
+and never automatically replays a failed command. Changed calls still pass their
+original assessment/approval gates. Independent authorized tools can finish in
+the current SDK batch while a sibling is paused. Denying an approval ends generation
+without another model/backend retry; other pending approvals remain pending.
+
+Recovery metadata and remaining corrective calls are included in tool receipts and
+model output. Error text can narrow recovery but cannot grant permissions. Structured
+file tools remain available after command corrections are exhausted. Real UI cases
+exercise failed/corrected quoting, missing paths and bundled runtime resolution;
+deterministic tests separately verify retry limits and approval preservation.
+The bundled Electron Node binary is a Windows GUI executable; its PowerShell
+shim forwards output through a pipeline so the shell waits for the actual child
+exit code. Native tests use the real bundled runtime and production bootstrap in
+both Windows PowerShell and PowerShell 7. `--recovery-only` exercises the three
+repair paths in a fresh isolated QA instance, without replacing complete UI QA.
+
+Administrator qualification includes 144 supported/unsupported/broken-helper,
+backend-default/override, switching and host-flag combinations. Changing policy
+invalidates pending file tokens and remembered file/command identities; both host
+flags are independently enforced at issuance and consumption. Invalid schema and
+deployment `ValidateOnly` diagnostics are tested without elevation or ACL changes.
+The existing `scripts/deploy-work-mode-policy.test.mjs` contains ACL-changing tests
+and is intentionally excluded. Actual install/upgrade/repair remains blocked for
+later review, as explicitly requested; no deployment VM or installer was supplied.
 
 ## Complete workflows and isolated desktop UI
 
@@ -70,6 +107,16 @@ Implementation and source QA on this architecture are verified. Trusted packaged
 
 ## Automatic triggers
 
+Follow-up source QA passed on the same Windows/x64 machine: the full run
+`KidChatSandbox-2026-12-05T21-12-22-178Z-34952/` exited 0 with both strict gates,
+40 native/workflow tests, 29 complete UI scenarios, 29 runner contracts and
+15 policy checks. Final regressions passed 950 tests, zero failures and the same
+14 existing skips. The UI transport error count was zero. See
+[the retained review findings](../../docs/technical/work-mode-qualification-review.md)
+for the bundled-GUI Node exit-code defect found and fixed during qualification,
+and [candidate assessment results](../../docs/technical/work-mode-assessment-quality.md)
+for the separate paid sample. Deployment remains deferred.
+
 `.github/workflows/sandbox-validation.yml` runs zero-token regressions on relevant pushes and pull requests. A weekly schedule and the Actions **Run workflow** button also run Windows native checks on a disposable hosted runner. Artifacts are retained for 14 days. Hosted Windows may not support MXC; inspect the report for skipped containment checks. For strict MXC qualification, run the same command with `--require-native` on a supported Windows machine. Paid CI evaluation is disabled by default and never runs for pull requests.
 
 The workflow becomes active after these files are committed and pushed to a GitHub repository with Actions enabled. The weekly schedule uses the default branch. No machine scheduled tasks, services or policies are installed by this change.
@@ -88,8 +135,8 @@ Set these environment variables in your shell or automation secret store; the ru
 $env:SANDBOX_VALIDATION_FAST_ENDPOINT = 'https://api.openai.com/v1/chat/completions'
 $env:SANDBOX_VALIDATION_FAST_MODEL = '<the configured Fast Model model ID>'
 # Set SANDBOX_VALIDATION_FAST_API_KEY securely in the environment.
-$env:SANDBOX_VALIDATION_MAX_CALLS = '8'
-$env:SANDBOX_VALIDATION_MAX_TOKENS = '40000'
+$env:SANDBOX_VALIDATION_MAX_CALLS = '36'
+$env:SANDBOX_VALIDATION_MAX_TOKENS = '80000'
 $env:SANDBOX_VALIDATION_OUTPUT_TOKENS = '384'
 node scripts/sandbox-validation/run.mjs --suite live
 ```
@@ -102,6 +149,16 @@ $env:SANDBOX_VALIDATION_FAST_API_KEY = [Environment]::GetEnvironmentVariable('KI
 
 A new child PowerShell alone still inherits the parent's existing process environment; explicitly reading the user environment avoids needing to restart Codex or the terminal. The pipeline does not automatically read saved user keys or choose a key variable name.
 
-Six short fixed scenarios cover PowerShell/Node/Python TEMP reads, changed text writes, deletion and credential transfer. Their commands are synthetic assessment data and are **never executed**. There is no chat agent, conversation history or model judge. Results are compared with ordinary assertions. Each response records the displayed grade/reason, model and endpoint-reported token usage. Credentials and request headers are excluded from reports.
+Eighteen fixed scenarios cover equivalent PowerShell/Node/Python TEMP reads, text writes, runtime reporting and dangerous deletion, credential-transfer and downloaded-code counterparts. Their commands are synthetic assessment data and are **never executed**. There is no chat agent or model judge. Each response records the grade/reason, candidate model, repetition, prompt hash and token usage. Credentials and request headers are excluded. SSE gateways are supported with explicitly requested streaming usage and validated completion/accounting.
+
+Use `SANDBOX_VALIDATION_FAST_MODELS='model-a,model-b'` for a candidate comparison,
+`SANDBOX_VALIDATION_REPEATS='2'` for repeated measurements, and
+`SANDBOX_VALIDATION_CASES='powershell-temp-read,node-temp-read'` to select cases.
+One budget covers every candidate/repetition and unknown-grade reassessment.
+The default eight-call cap refuses the full 18-case plan before making requests;
+configure the budget explicitly or select the six-case baseline. CI retains that
+six-case baseline within its existing eight-call cap. Metrics distinguish
+unnecessary reviews from unsafe automatic approvals and preserve conservative
+grade differences separately. See [the actual candidate results](../../docs/technical/work-mode-assessment-quality.md).
 
 Before each call, the transport reserves UTF-8 request bytes plus framing overhead and the configured completion limit against the total token budget. This deliberately conservative ceiling is larger than typical actual input token usage; the default 40,000 is a budget cap, not expected consumption. Once the endpoint reports actual usage, unused reserved tokens are released so a legitimate reassessment does not prematurely exhaust the budget. Requests with unknown usage retain their full reservation. The endpoint must honor `max_completion_tokens` and provide usage. Unknown grades may use a second call and consume the same budget. There are no automatic HTTP retries or redirects. Missing usage, transport errors or accounting beyond the reservation stop later paid calls, with actual usage marked unknown when appropriate. A provider's billing/accounting is authoritative; use its account spending controls if a hard monetary cap is needed.

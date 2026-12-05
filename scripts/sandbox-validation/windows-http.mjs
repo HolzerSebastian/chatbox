@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process'
 import path from 'node:path'
+import { parseAssessmentResponse } from './assessment-response.mjs'
 
 function configString(value) {
   return `"${value.replaceAll('\\', '\\\\').replaceAll('"', '\\"').replaceAll('\r', '\\r').replaceAll('\n', '\\n')}"`
@@ -57,7 +58,7 @@ export function createWindowsFetch({ run = spawn, systemRoot = process.env.Syste
         const status = Number(match[1])
         if (status >= 300 && status < 400) { reject(new Error('Live assessment endpoint redirect refused')); return }
         const body = output.slice(0, match.index)
-        resolve({ ok: status >= 200 && status < 300, status, json: async () => JSON.parse(body) })
+        resolve({ ok: status >= 200 && status < 300, status, json: async () => parseAssessmentResponse(body) })
       })
       child.stdin.end(config)
     })

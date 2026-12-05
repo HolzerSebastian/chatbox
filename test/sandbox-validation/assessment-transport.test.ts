@@ -17,7 +17,7 @@ import { generateCommandExplanation } from '../../src/renderer/packages/model-ca
 
 test('live transport uses the production prompt/schema and preserves assessments without network calls', async () => {
   const client = createLiveClient({ endpoint: 'https://fixture.invalid', model: 'offline-fast-fixture', apiKey: 'fake',
-    maxCalls: 8, maxTokens: 40_000, outputTokens: 384 }, async (_url, request) => {
+    maxCalls: assessmentCases.length, maxTokens: 40_000, outputTokens: 384 }, async (_url, request) => {
     const body = JSON.parse(request.body)
     expect(body.messages[0].content).toContain('verifiedFileOperations')
     const input = JSON.parse(body.messages[1].content)

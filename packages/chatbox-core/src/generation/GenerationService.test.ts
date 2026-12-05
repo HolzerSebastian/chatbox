@@ -693,6 +693,11 @@ describe('generation context sources', () => {
     else if (operation === 'deny') await harness.service.stopPausedToolCall('session-1', 'assistant-1', 'tool-1')
     else await harness.service.retryFromLastToolCallAfterApiError('session-1', 'assistant-1', 'tool-1')
 
+    if (operation === 'deny') {
+      expect(harness.preparedRequests).toHaveLength(0)
+      expect(harness.session.messages[1]).toMatchObject({ generating: false, finishReason: 'approval-denied' })
+      return
+    }
     const request = harness.preparedRequests.at(-1)
     if (!request) throw new Error('The resumed request was not prepared')
     const beforeTarget = request.messages.slice(0, request.targetMessageIndex)

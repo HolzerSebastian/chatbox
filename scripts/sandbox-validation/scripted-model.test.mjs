@@ -21,3 +21,9 @@ test('denied and failed tools are reported without generating an unauthorized re
   assert.equal(message.tool_calls, undefined)
   assert.ok(message.content.includes('Approval denied by user.'))
 })
+
+test('truncated QA excerpts in background title requests cannot cause transport retry loops', () => {
+  const messages = [{ role: 'user', content: 'Name this conversation:\n_KID_QA_REQUEST_{"id":"truncated' }]
+  assert.equal(scriptedMessage({ messages }).content, 'KidChatSandbox QA')
+  assert.throws(() => scriptedMessage({ messages, tools: [{ function: { name: 'run_command' } }] }), SyntaxError)
+})

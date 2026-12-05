@@ -17,7 +17,14 @@ export function scriptedMessage(input) {
   const content = userIndex >= 0 ? messages[userIndex].content : ''
   const text = typeof content === 'string' ? content : content.filter(p=>p.type==='text').map(p=>p.text).join('\n')
   const line = text.split('\n').find(line=>line.startsWith('_KID_QA_REQUEST_'))
-  const request = line ? JSON.parse(line.slice('_KID_QA_REQUEST_'.length)) : undefined
+  let request
+  try { request = line ? JSON.parse(line.slice('_KID_QA_REQUEST_'.length)) : undefined }
+  catch (error) {
+    // Background title/summary requests have no executable tools and can contain
+    // truncated excerpts of the QA marker. They are not fixture tool requests.
+    if (!input.tools?.length) return { role: 'assistant', content: 'KidChatSandbox QA' }
+    throw error
+  }
   const completed = messages.slice(userIndex+1).some(m=>m.role==='tool')
   if (request && !completed) {
     const toolName = request.toolName ?? 'run_command'

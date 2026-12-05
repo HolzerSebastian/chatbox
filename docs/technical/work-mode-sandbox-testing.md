@@ -26,6 +26,17 @@ Full receipts and screenshots are retained under `test/output/sandbox-validation
 
 ## Configuration and prerequisites
 
+The follow-up work on assessment, recovery and administrator policy is recorded
+in [qualification review](work-mode-qualification-review.md) and
+[Fast Model assessment quality](work-mode-assessment-quality.md). The full rerun
+`KidChatSandbox-2026-12-05T21-12-22-178Z-34952/` passed both strict native/Python
+gates, 40 native/workflow tests and 29 complete UI scenarios with zero transport
+errors. Final regressions passed 950 tests with the same 14 existing skips.
+Recovery now reports real bundled Node failures, bounds unresolved correction
+chains, preserves normal approval gates and ends generation after denial.
+Install/upgrade/repair remains blocked for later review at the user's request.
+
+
 The preferred backend and active backend are separate. Settings → Agent → Sandbox and agent instructions identify automatic Legacy fallback and its probe reason. On Windows, MXC needs a supported Windows update: minimum builds are 24H2 **26100.9278**, 25H2 **26200.9278**, 26H2 **26300.9550**, or 26H1 **28000.2804**. For example, 24H2 build 26100.8246 automatically uses Legacy Windows, even when `allowSandboxSwitching` and both host flags are false. No administrator change is needed to use Legacy operations. Update Windows before qualifying MXC containment; Legacy provides application path checks without OS filesystem/network containment.
 
 - Open **Settings → Agent → Approval Policy** for persistent approval revocation and **Smart Approval Policy** for timers and ordinary timeout responses. The shortcut below Smart Approval in the chat's Code Execution menu opens this section.

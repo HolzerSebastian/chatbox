@@ -10,6 +10,8 @@ import { discoverPython } from './python-runtime.mjs'
 import { scriptedMessage } from './scripted-model.mjs'
 
 const root = fileURLToPath(new URL('../../', import.meta.url))
+const recoveryOnly = process.argv.slice(2).includes('--recovery-only')
+if (process.argv.slice(2).some(arg=>arg!=='--recovery-only')) throw new Error('UI supports only --recovery-only')
 const output = process.env.SANDBOX_VALIDATION_UI_REPORT ?? path.join(root,'test/output/sandbox-validation',`KidChatSandbox-ui-${Date.now()}-${process.pid}`,'ui.json')
 if (!output || !path.isAbsolute(output)) throw new Error('SANDBOX_VALIDATION_UI_REPORT must be an absolute report path')
 const taskId = `KidChatSandbox-ui-${process.pid}`
@@ -18,6 +20,7 @@ const project = path.join(taskRoot, 'KidChatSandbox-project'), profile = path.jo
 fs.mkdirSync(project, { recursive: true }); fs.mkdirSync(profile, { recursive: true })
 fs.writeFileSync(path.join(profile,'config.json'),JSON.stringify({settings:{allowReportingAndTracking:false}}))
 const report = { flow: 'scripted-production-tools', modelTokens: 0, taskId, taskRoot, status: 'running', cases: [] }
+report.suite = recoveryOnly ? 'recovery' : 'complete-ui'
 let owned, socket, server
 let brokerHits = 0
 const heartbeat = setInterval(()=>console.log(`Isolated UI: ${report.cases.length} cases verified; still running`),30_000)
@@ -159,6 +162,8 @@ try {
   const python = discoverPython(); report.python = python
   if (python.status !== 'usable') throw new Error(`Python UI prerequisite: ${python.status}`)
   const psQuote = value => `'${value.replaceAll("'", "''")}'`
+  if (recoveryOnly) fs.writeFileSync(path.join(project,'ui-python.txt'),'python UI effect')
+  if (!recoveryOnly) {
   const command = `& ${psQuote(python.binary)} -I -B -c ${psQuote("import pathlib;pathlib.Path('ui-python.txt').write_text('python UI effect');pathlib.Path('ui-executions.txt').open('a').write('run\\n');print('python UI effect')")}`
   const request = await evaluate(`await qa.request(${JSON.stringify(command)})`)
   await until(async () => (await observe()).text.includes(command))
@@ -387,8 +392,27 @@ try {
     assert.equal(stale.state,'paused');await decide(stale,'Deny')
     report.cases.push({scenario:'legacy-grant-invalid-in-mxc',uiDecision:'restore-mxc',observation:restored,state:stale.state})
   } else report.cases.push({scenario:'manual-legacy-switch',status:'skipped',reason:'The real administrator policy or automatic fallback locks the backend selector; machine policy was not changed.'})
+  }
+  for (const fixture of [
+    { code:'quoting', bad:"node -e 'console.log(' # KID_QA_SAFE_READ", corrected:"node -e 'console.log(12345)' # KID_QA_SAFE_READ", expected:'12345' },
+    { code:'missing_path', bad:"Get-Content -LiteralPath './KidChatSandbox-missing.txt' -Raw # KID_QA_SAFE_READ", corrected:"Get-Content -LiteralPath './ui-python.txt' -Raw # KID_QA_SAFE_READ", expected:'python UI effect' },
+    { code:'runtime_resolution', bad:"& 'KidChatSandbox-missing-runtime.exe' --version # KID_QA_SAFE_READ", corrected:"node --version # KID_QA_SAFE_READ", expected:'v22.' },
+  ]) {
+    const failed=await evaluate(`await qa.request(${JSON.stringify(fixture.bad)})`)
+    assert.equal(failed.state,'result')
+    assert.notEqual(failed.result.exitCode,0)
+    assert.equal(failed.result.failure.code,fixture.code)
+    const corrected=await evaluate(`await qa.request(${JSON.stringify(fixture.corrected)},${JSON.stringify(failed.sessionId)})`)
+    assert.equal(corrected.state,'result')
+    assert.equal(corrected.result.exitCode,0)
+    assert.equal(corrected.result.executionMode,failed.result.executionMode)
+    assert.equal(corrected.result.cwd,failed.result.cwd)
+    assert.ok(corrected.result.stdout.includes(fixture.expected))
+    report.cases.push({scenario:`recovery-${fixture.code}`,failed,corrected,uiDecision:'scripted-safe-assessment',verifiedSameBackend:true})
+  }
   const screenshot = await cdp('Page.captureScreenshot', { format: 'png' })
   fs.writeFileSync(path.join(taskRoot,'ui-approval.png'),Buffer.from(screenshot.data,'base64'))
+  assert.equal(report.transportErrors?.length ?? 0, 0, 'Scripted transport errors must not be hidden by passing UI scenarios')
   report.status = report.cases.some(c=>c.status==='skipped') ? 'incomplete' : 'passed'
 } catch (error) {
   report.status = 'failed'; report.reason = error.stack; process.exitCode = 1

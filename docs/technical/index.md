@@ -1,6 +1,6 @@
 # Chatbox Community Edition 技术设计文档
 
-> Last updated: 2026-11
+> Last updated: 2026-12
 
 本目录包含 Chatbox Community Edition 的系统设计与技术决策文档，面向工程师和技术负责人。
 
@@ -30,6 +30,8 @@
 | [Chat 代码执行](./code-execution.md) | Agent Mode、Code Execution 工具集、SandboxProvider 抽象、会话隔离 |
 | [移动端本地工作模式](./mobile-work-mode.md) | RN 本地 JavaScript 沙箱、文档产物、按需工具加载与系统权限 |
 | [Windows 原生代码执行](./windows-sandbox.md) | Windows 代码执行根因分析、SRT/Codex 方案对比、当前最小原生支持（放弃隔离）与未来强隔离演进 |
+| [Work Mode qualification review](./work-mode-qualification-review.md) | Source QA evidence, remaining race/platform gaps and deferred deployment prerequisites |
+| [Fast Model assessment quality](./work-mode-assessment-quality.md) | Luna/Nano comparison, unnecessary reviews, conservative grades and live token accounting |
 | [构建与部署](./build-and-deployment.md) | 构建工具链、依赖管理、签名打包、CI/CD |
 | [自动更新系统](./auto-updater.md) | electron-updater 机制、状态管理、Feed URL Fallback、本地测试方法 |
 | [Sentry 错误上报](./sentry-error-reporting.md) | 错误覆盖范围、统一分类、采样降噪、去重与隐私规则 |

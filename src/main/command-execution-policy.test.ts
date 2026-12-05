@@ -78,7 +78,7 @@ describe('failed sandbox command retry policy', () => {
   })
 
   test('rejects a retry when the approved path now resolves to another directory', () => {
-    const root = mkdtempSync(path.join(tmpdir(), 'command-retry-policy-'))
+    const root = mkdtempSync(path.join(tmpdir(), 'KidChatSandbox-command-retry-policy-'))
     const original = mkdtempSync(path.join(root, 'original-'))
     const replacement = mkdtempSync(path.join(root, 'replacement-'))
     const link = path.join(root, 'project')

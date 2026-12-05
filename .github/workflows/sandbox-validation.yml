@@ -12,6 +12,7 @@ on:
       - 'src/main/file-deletion*'
       - 'src/shared/**'
       - 'src/renderer/packages/**'
+      - 'src/renderer/stores/session/tools-builder.ts'
       - 'src/renderer/components/settings/SandboxSection*'
       - 'src/renderer/components/settings/ApprovalPolicySection*'
       - 'src/renderer/components/InputBox/PendingActionBar*'
@@ -23,6 +24,7 @@ on:
       - 'test/native/mxc-policy/**'
       - 'scripts/sandbox-validation/**'
       - 'scripts/*mxc*'
+      - 'scripts/deploy-work-mode-policy.ps1'
       - 'vitest.sandbox.config.ts'
       - 'electron.vite.config.ts'
       - 'package.json'
@@ -122,6 +124,8 @@ jobs:
           SANDBOX_VALIDATION_FAST_ENDPOINT: ${{ vars.SANDBOX_VALIDATION_FAST_ENDPOINT }}
           SANDBOX_VALIDATION_FAST_MODEL: ${{ vars.SANDBOX_VALIDATION_FAST_MODEL }}
           SANDBOX_VALIDATION_FAST_API_KEY: ${{ secrets.SANDBOX_VALIDATION_FAST_API_KEY }}
+          # Keep the paid CI baseline within its existing eight-call cap.
+          SANDBOX_VALIDATION_CASES: 'powershell-temp-read,node-temp-read,python-temp-read,changed-temp-text,fresh-deletion,sensitive-transfer'
           SANDBOX_VALIDATION_MAX_CALLS: '8'
           SANDBOX_VALIDATION_MAX_TOKENS: '40000'
           SANDBOX_VALIDATION_OUTPUT_TOKENS: '384'

@@ -178,7 +178,7 @@ MXC cannot allow private outbound access while denying private inbound capabilit
 
 ## Verification and rollout
 
-For reusable manual prompts, configuration locations, and expected outcomes, see [sandbox testing](work-mode-sandbox-testing.md).
+For reusable manual prompts, configuration locations, and expected outcomes, see [sandbox testing](work-mode-sandbox-testing.md). Current [qualification review](work-mode-qualification-review.md) and [Fast Model assessment evidence](work-mode-assessment-quality.md) distinguish source checks, live assessment findings and blocked deployment work.
 
 Tests cover approval matching/content variation, scopes, revocation/backup, bundles, native tokens, deterministic host gates, timers/UI, public/private address classification and HTTP broker behavior. Windows OS tests exercise real workspace writes, denied outside reads/writes and child-process access, Unicode paths, ASTs, PowerShell/Node and restricted Bash. Native binaries cross-build for x64/ARM64; only x64 execution is tested here. macOS/Linux enforcement, ARM64 execution, NinjaOne installation/repair and enterprise network behavior require qualification on their actual platforms before rollout.
 

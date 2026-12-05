@@ -28,7 +28,7 @@ test('selected suites exist and zero-token regression excludes live/native launc
   assert.ok(files.includes('src/renderer/packages/model-calls/command-explanation.test.ts'))
 })
 test('watch ignores its artifacts and helper build outputs but includes approval changes', () => {
-  for (const file of ['src/main/sandbox/manager.ts', 'native/mxc-runner/Program.cs', 'package.json', 'src/renderer/packages/model-calls/command-explanation.ts']) assert.equal(isRelevantChange(file), true, file)
+  for (const file of ['src/main/sandbox/manager.ts', 'native/mxc-runner/Program.cs', 'package.json', 'src/renderer/packages/model-calls/command-explanation.ts', 'src/renderer/packages/tool-recovery.ts', 'src/renderer/stores/session/tools-builder.ts', 'src/shared/models/persistent-tool-call-pause.ts', 'scripts/deploy-work-mode-policy.ps1']) assert.equal(isRelevantChange(file), true, file)
   for (const file of ['test/output/sandbox-validation/latest.json', 'native/mxc-runner/bin/test.dll', '.git/index', 'src/renderer/routeTree.gen.ts']) assert.equal(isRelevantChange(file), false, file)
 })
 test('reports preserve skipped cases and individual failure evidence', () => {

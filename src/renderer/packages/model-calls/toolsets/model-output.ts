@@ -22,7 +22,12 @@ export function toTextModelOutput(format: (output: unknown) => string, options: 
         : ''
     return {
       type: 'text',
-      value: (value.trim() ? value : options.emptyFallback || EMPTY_TOOL_OUTPUT_TEXT) + receipt,
+      value:
+        (value.trim() ? value : options.emptyFallback || EMPTY_TOOL_OUTPUT_TEXT) +
+        receipt +
+        (asRecord(asRecord(output)?.failure)
+          ? `\n\nFailure classification: ${JSON.stringify(asRecord(output)?.failure)}${typeof asRecord(output)?.correctiveRetriesRemaining === 'number' ? `\nCorrective retries remaining: ${asRecord(output)?.correctiveRetriesRemaining}` : ''}`
+          : ''),
     }
   }
 }

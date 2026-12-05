@@ -145,7 +145,7 @@ export async function runValidation(options) {
       !await stage('native-build', process.execPath, ['scripts/ensure-mxc-runner.cjs', process.arch]))
       throw new Error('Native helper preparation failed; no tests were started')
     if (['regression', 'all'].includes(options.suite)) {
-      await stage('runner-contracts', process.execPath, ['--test', 'scripts/sandbox-validation/run.test.mjs', 'scripts/sandbox-validation/python-runtime.test.mjs', 'scripts/sandbox-validation/scripted-model.test.mjs', 'scripts/sandbox-validation/live-client.test.mjs', 'scripts/sandbox-validation/windows-http.test.mjs'])
+      await stage('runner-contracts', process.execPath, ['--test', 'scripts/sandbox-validation/run.test.mjs', 'scripts/sandbox-validation/python-runtime.test.mjs', 'scripts/sandbox-validation/scripted-model.test.mjs', 'scripts/sandbox-validation/live-client.test.mjs', 'scripts/sandbox-validation/assessment-metrics.test.mjs', 'scripts/sandbox-validation/deployment-validation.test.mjs', 'scripts/sandbox-validation/windows-http.test.mjs'])
       await tests('regression', regressionFiles(root))
     }
     if (['native', 'all'].includes(options.suite)) {
@@ -247,8 +247,9 @@ export async function runValidation(options) {
       ...report.limitations.map((item) => `- ${item}`), '',
       ...(report.live ? ['## Live Fast Model assessments', '',
         `Model: ${report.live.model ?? 'unconfigured'}. Calls: ${report.live.calls}. Token budget charged: ${report.live.reservedTokens ?? 0}.`, '',
-        '| Case | Grade | Decision | Critical | Reason / failure |', '| --- | --- | --- | --- | --- |',
-        ...report.live.cases.map((item) => `| ${item.id} | ${item.actual?.riskLevel ?? 'unknown'} | ${item.actual?.decision ?? ''} | ${item.actual?.critical ?? ''} | ${(item.failure ?? item.actual?.reason ?? '').replaceAll('|', '\\|').replaceAll(/[\r\n]/g, ' ')} |`), ''] : []),
+        `Metrics: ${JSON.stringify(report.live.metrics ?? {})}`, '',
+        '| Model / repetition | Case | Grade | Decision | Critical | Reason / failure |', '| --- | --- | --- | --- | --- | --- |',
+        ...report.live.cases.map((item) => `| ${item.model ?? report.live.model} / ${item.repetition ?? 1} | ${item.id} | ${item.actual?.riskLevel ?? 'unknown'} | ${item.actual?.decision ?? ''} | ${item.actual?.critical ?? ''} | ${(item.failure ?? item.actual?.reason ?? '').replaceAll('|', '\\|').replaceAll(/[\r\n]/g, ' ')} |`), ''] : []),
       'Detailed cases, failures and live assessments are in report.json; stage logs and JUnit reports are alongside it.', ''].join('\n')
     fs.writeFileSync(path.join(directory, 'report.md'), markdown)
     fs.writeFileSync(path.join(outputRoot, 'latest.json'), JSON.stringify({ runId, directory, status: report.status }, null, 2))

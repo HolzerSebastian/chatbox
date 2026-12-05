@@ -51,7 +51,9 @@ export function buildPowerShellStdinScript(code: string, nodeExecPath?: string):
   $chatboxPreviousElectronRunAsNode = $env:ELECTRON_RUN_AS_NODE
   try {
     $env:ELECTRON_RUN_AS_NODE = '1'
-    & ${quotedNodeExecPath} @args
+    # Electron is a GUI executable on Windows. A pipeline forces PowerShell to
+    # wait for its exit status; forwarding each string preserves command output.
+    & ${quotedNodeExecPath} @args | ForEach-Object { $_ }
     $chatboxNodeExitCode = $LASTEXITCODE
   } finally {
     if ($null -eq $chatboxPreviousElectronRunAsNode) {
