@@ -16,7 +16,7 @@ describe('fixed-path instruction files', () => {
   let files: InstructionFiles
   beforeEach(async () => {
     root = await mkdtemp(path.join(tmpdir(), 'kid-instructions-'))
-    files = new InstructionFiles(root, path.join(root, 'programData'))
+    files = new InstructionFiles(path.join(root, 'xyz.chatboxapp.ce'), path.join(root, 'programData'))
   })
   afterEach(async () => {
     vi.restoreAllMocks()
@@ -27,11 +27,12 @@ describe('fixed-path instruction files', () => {
     await writeFile(files.administratorPath!, content, 'utf8')
   }
 
-  it('initialises a missing personal file with entirely commented examples', async () => {
+  it('initialises a missing personal file with the supplied personal contract', async () => {
     const personal = await files.personal()
     expect(personal.content).toBe(USER_AGENTS_TEMPLATE)
-    expect(personal.content.replace(/<!--[\s\S]*?-->/g, '').trim()).toBe('')
-    expect(personal.directory).toBe(path.join(root, 'KID-Chat-Desktop'))
+    expect(personal.content).toContain('## Working Style')
+    expect(personal.directory).toBe(path.join(root, 'xyz.chatboxapp.ce'))
+    expect(files.administratorPath).toBe(path.join(root, 'programData', 'KidChat', 'AGENTS.md'))
   })
   it.each(['', '# Existing instructions\nAntworten auf Deutsch. 中文 🙂'])(
     'preserves an existing personal file including an empty file: %s',
@@ -91,7 +92,7 @@ describe('fixed-path instruction files', () => {
     await expect(files.personal()).rejects.toThrow('Unsafe instruction directory')
   })
   it('rejects nonabsolute directory configuration', () => {
-    expect(() => new InstructionFiles('../appData', root)).toThrow('Invalid AppData')
+    expect(() => new InstructionFiles('../appData', root)).toThrow('Invalid userData')
     expect(() => new InstructionFiles(root, undefined, 'win32')).toThrow('ProgramData')
   })
 })

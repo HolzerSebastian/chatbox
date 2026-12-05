@@ -7,6 +7,7 @@ import type {
   PersonalInstructionsFile,
   PersonalInstructionsSaveResult,
 } from '../../shared/types/kid-instructions'
+import { administratorConfigurationDirectory } from '../managed-configuration'
 import { isSameFileIdentity } from '../workspace-instructions'
 import { USER_AGENTS_TEMPLATE } from './template'
 
@@ -21,14 +22,12 @@ export class InstructionFiles {
   readonly administratorPath: string | null
   private writes: Promise<unknown> = Promise.resolve()
 
-  constructor(appData: string, programData: string | undefined, platform = process.platform) {
-    if (!path.isAbsolute(appData)) throw new Error('Invalid AppData directory')
-    if (platform === 'win32' && (!programData || !path.isAbsolute(programData))) {
-      throw new Error('ProgramData directory could not be resolved')
-    }
-    this.personalDirectory = path.join(appData, 'KID-Chat-Desktop')
+  constructor(userData: string, programData: string | undefined, platform = process.platform) {
+    if (!path.isAbsolute(userData)) throw new Error('Invalid userData directory')
+    this.personalDirectory = userData
     this.personalPath = path.join(this.personalDirectory, 'AGENTS.md')
-    this.administratorPath = programData ? path.join(programData, 'KID-Chat-Desktop', 'AGENTS.md') : null
+    const administratorDirectory = administratorConfigurationDirectory(programData, platform)
+    this.administratorPath = administratorDirectory ? path.join(administratorDirectory, 'AGENTS.md') : null
     if (this.administratorPath?.toLowerCase() === this.personalPath.toLowerCase())
       throw new Error('Administrator and personal instruction paths must be distinct')
   }

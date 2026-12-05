@@ -28,7 +28,7 @@ function Settings() {
   )
 }
 const initial = {
-  directory: 'D:\\Users\\Example\\AppData\\Roaming\\KID-Chat-Desktop',
+  directory: 'D:\\Users\\Example\\AppData\\Roaming\\xyz.chatboxapp.ce',
   content: '# Personal\nDeutsch 中文',
   revision: 'one',
 }
@@ -42,7 +42,7 @@ describe('personal instruction settings', () => {
   afterEach(cleanup)
   it('loads actual file, opens the fixed directory through IPC, and saves Markdown', async () => {
     render(<Settings />)
-    const editor = await screen.findByLabelText('Personal Agent Instructions (AGENTS.md)')
+    const editor = await screen.findByLabelText('Agents.md')
     await waitFor(() => expect((editor as HTMLTextAreaElement).value).toBe(initial.content))
     expect(screen.getByText(initial.directory)).toBeTruthy()
     fireEvent.click(screen.getByText('Open user configuration folder'))
@@ -58,7 +58,7 @@ describe('personal instruction settings', () => {
   })
   it.each(['failure', 'conflict'])('preserves unsaved changes after %s', async (kind) => {
     render(<Settings />)
-    const editor = await screen.findByLabelText('Personal Agent Instructions (AGENTS.md)')
+    const editor = await screen.findByLabelText('Agents.md')
     await waitFor(() => expect((editor as HTMLTextAreaElement).value).toBe(initial.content))
     invoke.mockImplementation(async () => {
       if (kind === 'failure') throw new Error('write failed')
@@ -75,18 +75,12 @@ describe('personal instruction settings', () => {
   })
   it('reloads current external file contents when settings reopen', async () => {
     const first = render(<Settings />)
-    await waitFor(() =>
-      expect((screen.getByLabelText('Personal Agent Instructions (AGENTS.md)') as HTMLTextAreaElement).value).toBe(
-        initial.content
-      )
-    )
+    await waitFor(() => expect((screen.getByLabelText('Agents.md') as HTMLTextAreaElement).value).toBe(initial.content))
     first.unmount()
     invoke.mockResolvedValue({ ...initial, content: 'Externally updated', revision: 'new' })
     render(<Settings />)
     await waitFor(() =>
-      expect((screen.getByLabelText('Personal Agent Instructions (AGENTS.md)') as HTMLTextAreaElement).value).toBe(
-        'Externally updated'
-      )
+      expect((screen.getByLabelText('Agents.md') as HTMLTextAreaElement).value).toBe('Externally updated')
     )
   })
 })

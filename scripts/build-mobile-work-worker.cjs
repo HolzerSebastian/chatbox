@@ -14,6 +14,7 @@ function buildWorkModeWorker() {
     minify: true,
     write: false,
     legalComments: 'inline',
+    loader: { '.txt': 'text', '.md': 'text' },
     alias: { exceljs: resolve('exceljs/dist/exceljs.min.js') },
   })
   const source = result.outputFiles[0].text

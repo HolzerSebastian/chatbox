@@ -98,9 +98,9 @@ export function PersonalInstructionsEditor({ state }: { state: PersonalInstructi
   return (
     <SettingRow
       id={id}
-      label={t('Personal Agent Instructions (AGENTS.md)')}
+      label={t('Agents.md')}
       description={t(
-        'Define persistent personal instructions that apply across conversations and workspaces. These instructions are stored in your user configuration folder and cannot override administrator-managed policies.'
+        'Your personal contract with the agent: persistent communication preferences and working rules used across chats and workspaces.'
       )}
       controlLayout="block"
       control={(id) => (
@@ -108,7 +108,7 @@ export function PersonalInstructionsEditor({ state }: { state: PersonalInstructi
           {state.error && <Alert color="red">{errors[state.error]}</Alert>}
           <Textarea
             id={id}
-            aria-label={t('Personal Agent Instructions (AGENTS.md)') ?? undefined}
+            aria-label={t('Agents.md') ?? undefined}
             value={state.content}
             onChange={(event) => state.setContent(event.currentTarget.value)}
             autosize

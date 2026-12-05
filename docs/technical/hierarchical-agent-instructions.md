@@ -1,6 +1,6 @@
 # Hierarchical agent instructions — implementation report
 
-Implemented on 2026-12-05. No commits, pushes, dependency changes, database migrations, installer changes, or edits to deployed administrator files were made.
+Implemented on 2026-12-05, with path/default/installer updates described in [Managed configuration](managed-configuration.md). No commits, pushes, dependency changes, database migrations, or runtime edits to deployed administrator files were made.
 
 ## Effective hierarchy
 
@@ -15,8 +15,8 @@ Native instructions and policy use system roles; personal instructions, workspac
 
 ## Loading and request lifecycle
 
-- Administrator path: `path.join(process.env.ProgramData ?? process.env.PROGRAMDATA, 'KID-Chat-Desktop', 'AGENTS.md')`. Windows requires a valid resolved ProgramData value; there is no hardcoded `C:\ProgramData`, renderer-supplied policy path, editor, or disable switch. The application only reads this file.
-- Personal path: `path.join(app.getPath('appData'), 'KID-Chat-Desktop', 'AGENTS.md')`, corresponding to Windows roaming AppData. Startup and first use create the directory and exclusively create the commented template only if the file is absent. Existing and intentionally empty files are preserved.
+- Administrator path: `%PROGRAMDATA%\KidChat\AGENTS.md`, using the shared `administratorConfigurationDirectory` resolver. All future administrator-managed files must use that directory too. Windows requires a valid resolved ProgramData value; there is no hardcoded `C:\ProgramData`, renderer-supplied policy path, editor, or disable switch. The running application only reads this file; installation seeds it when missing.
+- Personal path: `path.join(app.getPath('userData'), 'AGENTS.md')`, beside the active profile's `config.json`. Startup and first use create the directory and exclusively create the supplied personal default only if the file is absent. The user explicitly selected an active personal contract as the default, replacing the earlier commented template. Existing and intentionally empty files are preserved.
 - Both persistent files are read afresh for each model-request preparation, including automatic tool steps. Transient network retries reuse that step's prepared request; the next preparation reloads changes. The desktop renderer and native model adapters share this loading seam in `AbstractAISDKModel`; it covers ordinary Chat/Work calls, auxiliary calls, streaming/nonstreaming, and the common OpenAI, Responses, Gemini, and Anthropic provider paths.
 - Missing administrator policy is allowed. An existing unreadable, unsafe, invalid-UTF-8, or oversized policy blocks model dispatch with a user-facing error. A content-free failure code is recorded in the personal directory's `instruction-errors.log`, capped at 64 KiB. Logging failures never permit the request.
 - Persistent files are limited to 256 KiB each and are never silently truncated. Requests are checked against known context limits using the existing token estimator. Unknown context limits and provider-specific exact token counts remain subject to explicit provider errors. Ordinary compaction budgeting counts persistent context and retains it; requests reload it after compaction and resumption. No copies of corporate/personal files are stored in conversation history or settings.
@@ -34,7 +34,7 @@ The Chat settings page now orders these controls as requested:
 
 1. **Open user configuration folder**, with its resolved path and native Explorer opening through a fixed IPC action.
 2. Existing system-prompt editor, preserving its settings storage and default/reset controls. On desktop, Work Mode now receives applicable user-authored prompts as lower-priority user configuration; a Copilot prompt already present in its frozen overlay is not injected twice.
-3. **Personal Agent Instructions (AGENTS.md)**: full Markdown editor with load, save, reload, loading and error states.
+3. **Agents.md**: full Markdown editor with load, save, reload, loading and error states. Its description explains that it is the persistent personal contract used across chats and workspaces, while the system prompt sets the role and purpose for new chats and can be overridden per chat.
 
 The personal file is the source of truth. Settings reopen reloads it. SHA-256 revisions and serialised writes detect stale edits; conflicts block saving until reload, with instructions to copy/merge the draft. Failed writes preserve the editor draft. Saves verify the subsequently read file before accepting its revision. English and German strings use the existing i18n resources; other locales fall back to English.
 
@@ -58,7 +58,7 @@ The critical “ALWAYS followed” requirement is encoded explicitly as a mandat
 
 External-edit protection is optimistic concurrency. It prevents saving against a stale revision and verifies post-save contents, but cannot guarantee isolation against an arbitrary external writer racing between filesystem checks and a write. Directory/handle checks similarly do not replace Windows ACL enforcement against hostile concurrent filesystem mutation. Unsupported nonregular, redirected, or hardlinked personal instruction files are rejected. Corporate policy limits and unknown-provider context limits produce errors rather than policy truncation.
 
-KID/IT must deploy `%PROGRAMDATA%\KID-Chat-Desktop\AGENTS.md` during installation or through NinjaOne, secure the file and directory ACLs against ordinary user writes, and update it centrally. Deploy UTF-8 content within 256 KiB and compatible model context budgets. Nothing in application startup/upgrades overwrites personal instructions. No installer migration is required; administrators should verify the deployed path, ACLs, error display, and behaviour with the organisation's real providers. External delegated-agent products require their own policy configuration.
+The Windows installer now seeds `%PROGRAMDATA%\KidChat\AGENTS.md` from the bundled corporate default during elevated per-machine installation, preserving existing files on upgrades. KID/IT must secure directory/file ACLs and manage subsequent updates through NinjaOne. Deploy UTF-8 content within 256 KiB and compatible model context budgets. Nothing in application startup/upgrades overwrites personal instructions. `policy.json` is not implemented on this branch and was explicitly excluded from this change; when integrated, it must use `%PROGRAMDATA%\KidChat` too. Administrators should verify the deployed path, ACLs, error display, and behaviour with the organisation's real providers. External delegated-agent products require their own policy configuration.
 
 ## Added files
 

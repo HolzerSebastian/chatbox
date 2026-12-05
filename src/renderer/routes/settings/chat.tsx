@@ -97,7 +97,7 @@ export function RouteComponent() {
         <SettingRow
           id="system-prompt"
           label={t('System prompt')}
-          description={t('User-configured instructions, subject to administrator-managed policies')}
+          description={t('Sets the assistant’s role and purpose for new chats. Each chat can override it.')}
           controlLayout="block"
           control={(fieldId) => (
             <div className="flex flex-col gap-1.5">
