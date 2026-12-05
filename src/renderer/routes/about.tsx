@@ -103,15 +103,6 @@ export function RouteComponent() {
                 GNU General Public License v3.0
               </Anchor>
             </Text>
-            <Anchor
-              href="https://github.com/chatboxai/chatbox"
-              target="_blank"
-              rel="noopener noreferrer"
-              size="sm"
-              underline="hover"
-            >
-              Upstream Chatbox project on GitHub
-            </Anchor>
             <Flex gap="sm">
               <Anchor
                 size="sm"
@@ -121,7 +112,7 @@ export function RouteComponent() {
                 underline="hover"
                 c="chatbox-tertiary"
               >
-                {t('Privacy Policy')}
+                {t('Upstream Project Privacy Policy')}
               </Anchor>
               <Anchor
                 size="sm"
@@ -131,9 +122,18 @@ export function RouteComponent() {
                 underline="hover"
                 c="chatbox-tertiary"
               >
-                {t('User Terms')}
+                {t('Upstream Project User Terms')}
               </Anchor>
             </Flex>
+            <Anchor
+              href="https://github.com/chatboxai/chatbox"
+              target="_blank"
+              rel="noopener noreferrer"
+              size="sm"
+              underline="hover"
+            >
+              Upstream Chatbox project on GitHub
+            </Anchor>
           </Stack>
 
           <List>
