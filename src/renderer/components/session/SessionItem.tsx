@@ -6,6 +6,7 @@ import {
   IconArchive,
   IconArrowsMoveVertical,
   IconClockHour4,
+  IconDownload,
   IconFolderShare,
   IconLoader2,
   IconPinned,
@@ -209,6 +210,14 @@ function SessionItem(props: Props) {
             onClick: openMoveToProject,
           },
         ]),
+    {
+      text: t('Export Chat'),
+      icon: IconDownload,
+      onClick: () => {
+        if (isSmallScreen) setShowSidebar(false)
+        void NiceModal.show('export-chat', { sessionId: session.id })
+      },
+    },
     // Hover layouts reorder by dragging; the menu entry starts the touch reorder mode.
     ...(touchLayout
       ? [

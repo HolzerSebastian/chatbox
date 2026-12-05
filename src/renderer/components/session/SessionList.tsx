@@ -26,6 +26,7 @@ import { AutomationAdjacentAttr, TestId } from '@shared/automation/testids'
 import type { SessionFolder, SessionMetaRecord } from '@shared/types'
 import {
   IconArrowsMoveVertical,
+  IconChevronRight,
   IconDots,
   IconFolder,
   IconFolderOpen,
@@ -51,13 +52,20 @@ import { useTranslation } from 'react-i18next'
 import { GroupedVirtuoso } from 'react-virtuoso'
 import { rendererApplication } from '@/app/renderer-application'
 import { useAppTitleBarHeight } from '@/components/layout/AppTitleBar'
+import { AppTooltip as Tooltip } from '@/components/ui/tooltip'
 import { useIsSmallScreen } from '@/hooks/useScreenChange'
 import { useSessionSwitchHintDigits } from '@/hooks/useSessionSwitchHints'
 import { useTouchLayout } from '@/hooks/useTouchLayout'
 import platform from '@/platform'
 import { setSessionAgentMode } from '@/stores/session/agent-mode'
 import { reorderSessions } from '@/stores/session/crud'
-import { deleteSessionFolder, moveSessionToFolder, renameSessionFolder } from '@/stores/session/folders'
+import {
+  deleteSessionFolder,
+  moveSessionToFolder,
+  openSessionFolderDirectories,
+  renameSessionFolder,
+} from '@/stores/session/folders'
+import * as toastActions from '@/stores/toastActions'
 import { uiStore, useUIStore } from '@/stores/uiStore'
 import ActionMenu, { type ActionMenuItemProps } from '../ActionMenu'
 import { ICON_SIZE, IconButton } from '../common/IconButton'
@@ -78,6 +86,7 @@ export interface Props {
 }
 
 const PROJECTS_SECTION_ID = 'section:projects'
+const PINNED_SECTION_ID = 'section:pinned'
 
 type SessionListItem =
   | { type: 'section'; id: string; label: string; droppable?: boolean }
@@ -95,7 +104,8 @@ function buildDisplayItems(
   folders: SessionFolder[],
   collapsedFolderIds: readonly string[],
   hasNextPage: boolean,
-  labels: { pinned: string; projects: string; chats: string }
+  labels: { pinned: string; projects: string; chats: string },
+  collapsedSections: { pinned?: boolean; projects: boolean; chats: boolean }
 ): SessionListItem[] {
   const folderIds = folders.map((folder) => folder.id)
   const lastSession = sessions.at(-1)
@@ -127,12 +137,14 @@ function buildDisplayItems(
 
   const items: SessionListItem[] = []
   if (pinned.length > 0) {
-    items.push({ type: 'section', id: 'section:pinned', label: labels.pinned }, ...pinned)
+    items.push({ type: 'section', id: PINNED_SECTION_ID, label: labels.pinned })
+    if (!collapsedSections.pinned) items.push(...pinned)
   }
   if (loadedRank >= 1) {
     items.push(projectsHeader)
   }
   folders.forEach((folder, index) => {
+    if (collapsedSections.projects) return
     const rank = index + 1
     if (rank > loadedRank) return
     const collapsed = collapsedFolderIds.includes(folder.id)
@@ -147,7 +159,8 @@ function buildDisplayItems(
     if (!collapsed) items.push(...rows)
   })
   if (unfiledRank <= loadedRank) {
-    items.push({ type: 'section', id: UNFILED_DROP_ID, label: labels.chats, droppable: folders.length > 0 }, ...unfiled)
+    items.push({ type: 'section', id: UNFILED_DROP_ID, label: labels.chats, droppable: folders.length > 0 })
+    if (!collapsedSections.chats) items.push(...unfiled)
   }
   return items
 }
@@ -160,7 +173,13 @@ function SessionListLoadingFooter() {
   )
 }
 
-function SessionListSectionHeader(props: { label: string; testId?: string; children?: ReactNode }) {
+function SessionListSectionHeader(props: {
+  label: string
+  testId?: string
+  children?: ReactNode
+  collapsed?: boolean
+  onToggle?: () => void
+}) {
   const titleBarHeight = useAppTitleBarHeight()
   return (
     <Flex
@@ -175,9 +194,23 @@ function SessionListSectionHeader(props: { label: string; testId?: string; child
         titleBarHeight ? 'bg-chatbox-background-primary-hover' : 'bg-chatbox-background-primary'
       )}
     >
-      <Text data-testid={props.testId} size="xs" fw={600} c="chatbox-tertiary">
-        {props.label}
-      </Text>
+      {props.onToggle ? (
+        <UnstyledButton
+          data-testid={props.testId}
+          aria-expanded={!props.collapsed}
+          onClick={props.onToggle}
+          className="flex flex-1 items-center gap-1 self-stretch"
+        >
+          <Text span size="xs" fw={600} c="chatbox-tertiary">
+            {props.label}
+          </Text>
+          {props.collapsed && <ScalableIcon icon={IconChevronRight} size={12} className="text-chatbox-tertiary" />}
+        </UnstyledButton>
+      ) : (
+        <Text data-testid={props.testId} size="xs" fw={600} c="chatbox-tertiary">
+          {props.label}
+        </Text>
+      )}
       {props.children}
     </Flex>
   )
@@ -250,6 +283,8 @@ export default function SessionList(props: Props) {
   } = useSessionList()
   const { folders } = useSessionFolders()
   const collapsedFolderIds = useUIStore((state) => state.collapsedSessionFolderIds)
+  const collapsedSections = useUIStore((state) => state.collapsedSidebarSections)
+  const setSectionCollapsed = useUIStore((state) => state.setSidebarSectionCollapsed)
   const setSessionFolderCollapsed = useUIStore((state) => state.setSessionFolderCollapsed)
   // Digits appear only while the switch modifier is held (see the hook); the
   // rows read them by session id, so a pinned row keeps its own key.
@@ -308,12 +343,19 @@ export default function SessionList(props: Props) {
     if (!sortedSessions) {
       return []
     }
-    return buildDisplayItems(sortedSessions, folders ?? [], collapsedFolderIds, Boolean(hasNextPage), {
-      pinned: t('Pinned'),
-      projects: t('Projects'),
-      chats: t('Chats'),
-    })
-  }, [sortedSessions, folders, collapsedFolderIds, hasNextPage, t])
+    return buildDisplayItems(
+      sortedSessions,
+      folders ?? [],
+      collapsedFolderIds,
+      Boolean(hasNextPage),
+      {
+        pinned: t('Pinned'),
+        projects: t('Projects'),
+        chats: t('Chats'),
+      },
+      collapsedSections
+    )
+  }, [sortedSessions, folders, collapsedFolderIds, collapsedSections, hasNextPage, t])
   const groupedItems = useMemo(() => {
     const groups: { header: Extract<SessionListItem, { type: 'section' }>; count: number }[] = []
     const items: Exclude<SessionListItem, { type: 'section' }>[] = []
@@ -359,8 +401,12 @@ export default function SessionList(props: Props) {
       lastLoadedSession,
       (folders ?? []).map((folder) => folder.id)
     )
-    return group.kind === 'folder' && collapsedFolderIds.includes(group.folderId)
-  }, [lastLoadedSession, folders, collapsedFolderIds])
+    return (
+      (group.kind === 'folder' && (collapsedSections.projects || collapsedFolderIds.includes(group.folderId))) ||
+      (group.kind === 'unfiled' && collapsedSections.chats) ||
+      (group.kind === 'pinned' && Boolean(collapsedSections.pinned))
+    )
+  }, [lastLoadedSession, folders, collapsedFolderIds, collapsedSections])
   useEffect(() => {
     if ((lastLoadedCollapsed || atListEnd) && hasNextPage && !isFetchingNextPage && !isFetchNextPageError) {
       void fetchNextPage()
@@ -380,12 +426,40 @@ export default function SessionList(props: Props) {
     if (isEmpty) props.atTopStateChange?.(true)
   }, [isEmpty, props.atTopStateChange])
 
+  const renderSectionHeader = (item: Extract<SessionListItem, { type: 'section' }>) => {
+    const section =
+      item.id === PROJECTS_SECTION_ID
+        ? 'projects'
+        : item.id === UNFILED_DROP_ID
+          ? 'chats'
+          : item.id === PINNED_SECTION_ID
+            ? 'pinned'
+            : undefined
+    const header = (
+      <SessionListSectionHeader
+        label={item.label}
+        testId={
+          section === 'projects'
+            ? TestId.sidebar.projectsSection
+            : section === 'chats'
+              ? TestId.sidebar.chatsSection
+              : TestId.sidebar.pinnedSection
+        }
+        collapsed={section ? Boolean(collapsedSections[section]) : undefined}
+        onToggle={section ? () => setSectionCollapsed(section, !collapsedSections[section]) : undefined}
+      >
+        {section === 'projects' ? <CreateProjectButton /> : section === 'chats' ? <ChatsSectionMenu /> : null}
+      </SessionListSectionHeader>
+    )
+    return item.droppable ? <DropTarget id={item.id}>{header}</DropTarget> : header
+  }
+
   if (isEmpty) {
     return (
       <Flex direction="column" flex={1} className="sidebar-session-list" ref={props.sessionListViewportRef}>
-        <SessionListSectionHeader label={t('Projects')} testId={TestId.sidebar.projectsSection}>
-          <CreateProjectButton />
-        </SessionListSectionHeader>
+        {groupedItems.groups.map(({ header }) => (
+          <div key={header.id}>{renderSectionHeader(header)}</div>
+        ))}
       </Flex>
     )
   }
@@ -449,19 +523,7 @@ export default function SessionList(props: Props) {
             components={virtuosoComponents}
             groupContent={(index) => {
               const item = groupedItems.groups[index].header
-              const header =
-                item.id === UNFILED_DROP_ID ? (
-                  <SessionListSectionHeader label={item.label} testId={TestId.sidebar.chatsSection}>
-                    <ChatsSectionMenu />
-                  </SessionListSectionHeader>
-                ) : item.id === PROJECTS_SECTION_ID ? (
-                  <SessionListSectionHeader label={item.label} testId={TestId.sidebar.projectsSection}>
-                    <CreateProjectButton />
-                  </SessionListSectionHeader>
-                ) : (
-                  <SessionListSectionHeader label={item.label} testId={TestId.sidebar.pinnedSection} />
-                )
-              return item.droppable ? <DropTarget id={item.id}>{header}</DropTarget> : header
+              return renderSectionHeader(item)
             }}
             itemContent={(index) => {
               const item = groupedItems.items[index]
@@ -617,6 +679,17 @@ function FolderHeader(props: {
   }
   const menuItems: ActionMenuItemProps[] = [
     { text: t('New Chat'), icon: IconMessagePlus, onClick: startChat },
+    {
+      text: t('Open Project Folder'),
+      icon: IconFolderOpen,
+      disabled: !platform.openFolder,
+      onClick: () => {
+        void openSessionFolderDirectories(folder).catch((error: unknown) => {
+          console.error('Failed to open project folders:', error)
+          toastActions.add(t('Failed to open project folders. Check that the working directories exist.'))
+        })
+      },
+    },
     { text: t('Rename'), icon: IconPencil, onClick: () => void rename() },
     {
       text: t('Delete project'),
@@ -640,7 +713,7 @@ function FolderHeader(props: {
           ? longPressing && 'bg-chatbox-background-gray-secondary'
           : 'hover:bg-chatbox-background-gray-secondary'
       )}
-      onContextMenu={touchLayout ? handleContextMenu : undefined}
+      onContextMenu={handleContextMenu}
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
       onPointerUp={clearLongPressTimer}
@@ -652,6 +725,9 @@ function FolderHeader(props: {
         title={folder.workingDirectory}
         onClick={() => {
           if (!consumeClick()) onToggle()
+        }}
+        onDoubleClick={() => {
+          if (!props.isReordering) startChat()
         }}
         className="flex min-w-0 flex-1 items-center gap-1.5 py-1.5"
       >
@@ -676,26 +752,35 @@ function FolderHeader(props: {
           />
         </ActionMenu>
       )}
+      {!touchLayout && (
+        <Tooltip label={t('Start new Chat')} openDelay={500} withArrow>
+          <IconButton
+            icon={IconMessagePlus}
+            iconSize={ICON_SIZE.inline}
+            size={isSmallScreen ? 'md' : 'sm'}
+            color="chatbox-tertiary"
+            aria-label={t('Start new Chat')}
+            className="opacity-0 group-hover/folder-header:opacity-100 focus-visible:opacity-100"
+            onClick={startChat}
+          />
+        </Tooltip>
+      )}
     </Flex>
   )
   return (
     <DropTarget id={`${FOLDER_DROP_PREFIX}${folder.id}`} className="mx-2">
-      {touchLayout ? (
-        <ActionMenu
-          type="contextual"
-          trigger="manual"
-          items={menuItems}
-          opened={menuOpened}
-          portalProps={{ target: menuPortalTarget }}
-          onChange={handleMenuChange}
-          position={isSmallScreen ? 'bottom-end' : 'bottom-start'}
-          offset={0}
-        >
-          {header}
-        </ActionMenu>
-      ) : (
-        header
-      )}
+      <ActionMenu
+        type="contextual"
+        trigger="manual"
+        items={touchLayout ? menuItems : menuItems.slice(0, 2)}
+        opened={menuOpened}
+        portalProps={{ target: menuPortalTarget }}
+        onChange={handleMenuChange}
+        position={isSmallScreen ? 'bottom-end' : 'bottom-start'}
+        offset={0}
+      >
+        {header}
+      </ActionMenu>
       {empty && !collapsed && (
         <Text size="xs" c="chatbox-tertiary" pl={30} pb={6}>
           {t('Drag chats here')}

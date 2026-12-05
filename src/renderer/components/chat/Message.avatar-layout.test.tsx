@@ -117,12 +117,15 @@ function replyLayout({ row, column, content }: ReturnType<typeof renderReply>) {
 
 /** The model and time line below the reply. */
 function details() {
-  return { model: screen.getByText('gpt-test-model'), time: screen.getByText('· 2001-03-04 07:08') }
+  return { model: screen.getByText('· gpt-test-model'), time: screen.getByText('2001-03-04 07:08') }
 }
 
 beforeEach(() => {
   h.settings.showModelName = true
   h.settings.showMessageTimestamp = true
+  h.settings.showTokenUsed = false
+  h.settings.showWordCount = false
+  h.settings.showFirstTokenLatency = false
   Object.defineProperty(window, 'matchMedia', {
     writable: true,
     value: vi.fn((query: string) => ({
@@ -159,7 +162,7 @@ describe.each([true, false])('assistant reply layout, small screen: %s', (smallS
         expect(content.contains(detail)).toBe(false)
         expect(isBefore(content, detail)).toBe(true)
       }
-      expect(isBefore(model, time)).toBe(true)
+      expect(isBefore(time, model)).toBe(true)
       expect(screen.queryByText('OpenAI')).toBeNull()
     })
 
@@ -228,4 +231,24 @@ describe('streaming reply feedback', () => {
     expect(content.contains(spinner)).toBe(false)
     expect(isBefore(content, spinner)).toBe(true)
   })
+})
+
+test.each([true, false])('keeps the other metadata in order when Time is enabled: %s', (showTime) => {
+  h.settings.showMessageTimestamp = showTime
+  h.settings.showTokenUsed = true
+  h.settings.showWordCount = true
+  h.settings.showFirstTokenLatency = true
+  renderReply({
+    finishReason: 'stop',
+    usage: { totalTokens: 42, cachedInputTokens: 12 },
+    wordCount: 7,
+    firstTokenLatency: 1200,
+  })
+  const labels = ['gpt-test-model', '42 tokens', '12 cached', '7 words', '1.2s']
+  if (showTime) labels.unshift('2001-03-04 07:08')
+  const items = labels.map((label, index) => screen.getByText(index > 0 ? `· ${label}` : label))
+  for (let index = 1; index < items.length; index++) {
+    expect(isBefore(items[index - 1], items[index])).toBe(true)
+  }
+  if (!showTime) expect(screen.queryByText(/2001-03-04/)).toBeNull()
 })

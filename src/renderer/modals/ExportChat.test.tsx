@@ -54,7 +54,7 @@ import ExportChat from './ExportChat'
 const modalId = 'export-chat-test'
 NiceModal.register(modalId, ExportChat)
 
-function showExportModal() {
+function showExportModal(sessionId?: string) {
   const store = createStore()
   store.set(currentSessionIdAtom, 'session-1')
   render(
@@ -65,7 +65,7 @@ function showExportModal() {
     </MantineProvider>
   )
   act(() => {
-    void NiceModal.show(modalId)
+    void NiceModal.show(modalId, { sessionId })
   })
 }
 
@@ -92,5 +92,12 @@ describe('ExportChat', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Export' }))
 
     expect(mockExportSessionChat).toHaveBeenCalledWith('session-1', 'all_threads', 'HTML', true)
+  })
+
+  test('exports the sidebar target instead of the currently open chat', async () => {
+    showExportModal('project-chat')
+    await screen.findByRole('checkbox', { name: 'Export all branches' })
+    fireEvent.click(screen.getByRole('button', { name: 'Export' }))
+    expect(mockExportSessionChat).toHaveBeenCalledWith('project-chat', 'all_threads', 'HTML', false)
   })
 })

@@ -53,7 +53,7 @@ function Copilots() {
         <Flex align="center" gap="md" justify="space-between" mb="md">
           <Flex align="center" gap="md">
             <Title order={5} c="chatbox-primary" className="font-normal">
-              {t('My Created & Added Copilots')}
+              {t('My Created & Added AI-Assistants')}
             </Title>
             <Button
               variant="outline"
@@ -134,7 +134,7 @@ function Copilots() {
         <Switch
           checked={showCopilotsInNewSession}
           onChange={(event) => setShowCopilotsInNewSession(event.currentTarget.checked)}
-          label={t('Show My Copilots in New Conversations')}
+          label={t('Show My AI-Assistants in New Conversations')}
           size="md"
         />
       </section>

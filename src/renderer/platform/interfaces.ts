@@ -115,6 +115,8 @@ export interface Platform extends Storage {
   finishTaskClose?(confirmed: boolean): Promise<void>
   onNavigate?(callback: (path: string) => void): () => void
   openLink(url: string): Promise<void>
+  /** Opens a directory in the operating system's file explorer, when supported. */
+  openFolder?(directory: string): Promise<void>
   getDeviceName(): Promise<string>
   getInstanceName(): Promise<string>
   getLocale(): Promise<Language>

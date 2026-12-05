@@ -18,6 +18,39 @@ class MemorySettingsStorage implements SettingsStoragePort {
 }
 
 describe('SettingsService', () => {
+  test('keeps reporting and updates opt-in on a new installation through hydration and edits', async () => {
+    const storage = new MemorySettingsStorage()
+    const service = new SettingsService(storage, { isDesktopLike: true })
+    expect(await service.hydrate()).toMatchObject({
+      allowReportingAndTracking: false,
+      autoUpdate: false,
+      messageLayout: 'bubble',
+      showMessageTimestamp: true,
+      showModelName: false,
+      showTokenUsed: false,
+      hideSystemPromptMessage: true,
+      extension: { webSearch: { provider: 'bing' } },
+    })
+    service.updateSettings({ fontSize: 16 })
+    await service.flushPersistence()
+    expect(storage.value).toMatchObject({ allowReportingAndTracking: false, autoUpdate: false })
+  })
+
+  test('preserves existing display choices and explicit reporting and update consent', async () => {
+    const choices = {
+      ...createDefaultSettings(),
+      allowReportingAndTracking: true,
+      autoUpdate: true,
+      messageLayout: 'classic' as const,
+      showMessageTimestamp: false,
+      showModelName: true,
+      showTokenUsed: true,
+      hideSystemPromptMessage: false,
+    }
+    const storage = new MemorySettingsStorage({ ...choices, __version: SETTINGS_PERSIST_VERSION })
+    const service = new SettingsService(storage, { isDesktopLike: true })
+    expect(await service.hydrate()).toEqual(choices)
+  })
   test('reloads external settings changes before the next user edit', async () => {
     const storage = new MemorySettingsStorage({
       ...createDefaultSettings(),
@@ -59,7 +92,7 @@ describe('SettingsService', () => {
     )
   })
 
-  test('resolves host defaults lazily when a legacy envelope needs migration', async () => {
+  test('resolves host defaults lazily without enabling cloud parsing during migration', async () => {
     const storage = new MemorySettingsStorage({
       ...createDefaultSettings(),
       extension: { documentParser: { type: 'none' } },
@@ -75,7 +108,7 @@ describe('SettingsService', () => {
     const settings = await service.hydrate()
 
     expect(resolveDesktopLike).toHaveBeenCalledOnce()
-    expect(settings.extension.documentParser).toEqual({ type: 'chatbox-ai' })
+    expect(settings.extension.documentParser).toEqual({ type: 'none' })
   })
 
   test('publishes synchronous updates and restores them through a new service', async () => {

@@ -87,8 +87,8 @@ export function migrateSettings(persisted: unknown, version: number, host: Setti
     settings.compactionThreshold = createDefaultSettings().compactionThreshold
   }
 
-  // Version 9 makes the flat classic layout the default. Settings written before it rendered a missing
-  // layout as bubbles, so they keep bubbles; only fresh installs, which have no stored settings, start classic.
+  // Version 9 introduced the classic default. Earlier settings rendered a missing layout as bubbles,
+  // so preserve that historical behavior independently of the current installation default.
   if (shouldRunMigration(8) && (persisted as Record<string, unknown> | null | undefined)?.messageLayout == null) {
     settings.messageLayout = 'bubble'
   }

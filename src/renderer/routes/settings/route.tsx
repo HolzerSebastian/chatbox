@@ -29,6 +29,7 @@ import {
 import { useProviders } from '@/hooks/useProviders'
 import { useIsSmallScreen } from '@/hooks/useScreenChange'
 import { useSettingsStore } from '@/stores/settingsStore'
+import { useUIStore } from '@/stores/uiStore'
 
 export const Route = createFileRoute('/settings')({
   component: RouteComponent,
@@ -79,7 +80,13 @@ export function RouteComponent() {
             iconSize={ICON_SIZE.touch}
             icon={IconChevronLeft}
             aria-label={t('Back')}
-            onClick={() => router.history.back()}
+            onClick={() => {
+              if (section) {
+                void router.navigate({ to: '/settings', replace: true })
+              } else {
+                router.history.back()
+              }
+            }}
           />
         ) : undefined
       }
@@ -218,6 +225,12 @@ export function SettingsRoot() {
   const { t } = useTranslation()
   const navigate = useNavigate()
   const pathname = useRouterState({ select: (s) => s.location.pathname })
+  const setLastSettingsPath = useUIStore((s) => s.setLastSettingsPath)
+  useEffect(() => {
+    if (pathname.startsWith('/settings/') && pathname !== '/settings/') {
+      setLastSettingsPath(pathname)
+    }
+  }, [pathname, setLastSettingsPath])
   const section = useSettingsSection()
   const activeKey = settingsNavKeyForSection(section)
   const isSmallScreen = useIsSmallScreen()

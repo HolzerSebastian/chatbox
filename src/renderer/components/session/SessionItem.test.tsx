@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import NiceModal from '@ebay/nice-modal-react'
 import { MantineProvider } from '@mantine/core'
 import { TestId } from '@shared/automation/testids'
 import type { SessionMetaRecord } from '@shared/types'
@@ -78,6 +79,18 @@ function renderItem(selected = true, hideAvatar = false) {
 }
 
 describe('SessionItem', () => {
+  test.each([false, true])('exports an unopened chat from the sidebar (project child: %s)', async (nested) => {
+    const show = vi.spyOn(NiceModal, 'show').mockResolvedValue(undefined)
+    try {
+      renderItem(false, nested)
+      fireEvent.contextMenu(screen.getByTestId(TestId.sidebar.sessionItem))
+      fireEvent.click(await screen.findByRole('button', { name: 'Export Chat' }))
+      expect(show).toHaveBeenCalledWith('export-chat', { sessionId: session.id })
+      expect(switchCurrentSessionMock).not.toHaveBeenCalled()
+    } finally {
+      show.mockRestore()
+    }
+  })
   test('renders project children without an avatar', () => {
     const { container } = renderItem(true, true)
     expect(container.querySelector('.mantine-Avatar-root')).toBeNull()

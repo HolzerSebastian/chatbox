@@ -72,19 +72,19 @@ For more information for the Chatbox app: [chatboxai.app](https://chatboxai.app/
 
 We welcome contributions from the community! Here's how you can help make Chatbox better:
 
-### Dibit Fork
+### KID Fork - "Kingdom of Intelligence for Desktop"
 
-We highly encourage you to contribute directly to the upstream project. If you wish to contribute to this fork, please create any PR towards the branch [`dibit/main`](https://github.com/dibitmesstechnik/chatbox/tree/dibit/main).
+We highly encourage you to contribute directly to the upstream project. If you wish to contribute to this fork, please create any PR towards the branch [`kid/main`](https://github.com/HolzerSebastian/chatbox/tree/kid/main).
 
 ### 🐛 Reporting Issues
 
-- Use [GitHub Issues](https://github.com/dibitmesstechnik/chatbox/issues) to report bugs or request features
+- Use [GitHub Issues](https://github.com/HolzerSebastian/chatbox/issues) to report bugs or request features
 - Before creating a new issue, please search existing issues to avoid duplicates
 - Provide detailed information including steps to reproduce, expected behavior, and screenshots if applicable
 
 ### 🔧 Pull Requests
 
-1. Fork the repository and create your branch from `dibit/main` or `main` (upstream project main branch)
+1. Fork the repository and create your branch from `kid/main` or `main` (upstream project main branch)
 2. Make your changes and ensure the code follows our coding standards
 3. Test your changes thoroughly
 4. Update documentation if needed
@@ -100,7 +100,7 @@ We highly encourage you to contribute directly to the upstream project. If you w
 
 - Star the repository to show your support
 - Share Chatbox with others
-- Answer questions in [GitHub Issues](https://github.com/dibitmesstechnik/chatbox/discussions)
+- Answer questions in [GitHub Issues](https://github.com/HolzerSebastian/chatbox/discussions)
 - Answer questions in [GitHub Discussions in upstream Chatbox Repository](https://github.com/chatboxai/chatbox/discussions)
 - Provide feedback and suggestions
 
@@ -120,7 +120,7 @@ Before you begin, ensure you have the following installed:
 
 1. **Clone the repository**
    ```bash
-   git clone https://github.com/dibitmesstechnik/chatbox.git
+   git clone https://github.com/HolzerSebastian/chatbox.git
    cd chatbox
    ```
 
@@ -199,7 +199,7 @@ Skip onboarding and open a page with `CHATBOX_SKIP_GUIDE=1 CHATBOX_START_PAGE=/s
 
 This is a fork of the repository for the Chatbox Community Edition, open-sourced under the GPLv3 license.
 
-The fork is maintained by [sebastianholzer-dibit](https://github.com/sebastianholzer-dibit). We recommend to use and contribute to the upstream project [Chatbox](https://github.com/chatboxai/chatbox) directly.
+The fork is maintained by [sebastianholzer](https://github.com/sebastianholzer). We recommend to use and contribute to the upstream project [Chatbox](https://github.com/chatboxai/chatbox) directly.
 
 ## Contact
 
@@ -207,4 +207,4 @@ The fork is maintained by [sebastianholzer-dibit](https://github.com/sebastianho
 [Email](mailto:hi@chatboxai.com)
 
 ### For this fork:
-Please use the Github Issues or contact [sebastianholzer-dibit](https://github.com/sebastianholzer-dibit)
+Please use the Github Issues or contact [sebastianholzer](https://github.com/sebastianholzer)

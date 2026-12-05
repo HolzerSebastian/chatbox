@@ -930,6 +930,16 @@ ipcMain.handle('openLink', (event, link) => {
   if (!isAllowedExternalLink(link)) throw new Error('Unsupported external link protocol')
   return shell.openExternal(link)
 })
+ipcMain.handle('openFolder', async (_event, directory: unknown) => {
+  if (typeof directory !== 'string' || !path.isAbsolute(directory)) {
+    throw new Error('A directory must be an absolute path')
+  }
+  if (!(await fs.promises.stat(directory)).isDirectory()) {
+    throw new Error('The path is not a directory')
+  }
+  const error = await shell.openPath(directory)
+  if (error) throw new Error(error)
+})
 ipcMain.handle('window:is-focused', () => {
   return Boolean(mainWindow?.isFocused())
 })

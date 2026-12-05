@@ -116,6 +116,10 @@ export default class DesktopPlatform implements Platform {
   public async openLink(url: string): Promise<void> {
     return this.ipc.invoke('openLink', url)
   }
+
+  public async openFolder(directory: string): Promise<void> {
+    return await this.ipc.invoke('openFolder', directory)
+  }
   public async getDeviceName(): Promise<string> {
     const deviceName = await cache('ipc:getDeviceName', () => this.ipc.invoke('getDeviceName'), {
       ttl: 5 * 60 * 1000,

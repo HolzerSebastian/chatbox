@@ -557,7 +557,7 @@ const CopilotPicker = ({ selectedId, onSelect }: { selectedId?: string; onSelect
       <Stack gap="xs" className={paddedContentColumnClassName(widthFull)}>
         <Flex align="center" justify="space-between">
           <Text size="xxs" c="chatbox-tertiary">
-            {t('My Copilots').toUpperCase()}
+            {t('My AI-Assistants').toUpperCase()}
           </Text>
 
           {!isSmallScreen && (
@@ -633,7 +633,7 @@ const CopilotPicker = ({ selectedId, onSelect }: { selectedId?: string; onSelect
             )}
             {showMoreButton && (
               <CopilotItem
-                name={t('View All Copilots')}
+                name={t('View All AI-Assistants')}
                 noAvatar={true}
                 selected={false}
                 onClick={() =>
