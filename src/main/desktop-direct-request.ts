@@ -46,6 +46,8 @@ export class DesktopDirectRequestManager {
         headers: payload.headers,
         body: payload.body,
         signal: activeRequest.controller.signal,
+        credentials: 'omit',
+        referrerPolicy: 'no-referrer',
       })
       activeRequest.reader = response.body?.getReader() ?? null
 

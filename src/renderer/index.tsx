@@ -1,4 +1,5 @@
 import '../shared/utils/disable-console'
+import './setup/desktop_fetch'
 import { SplashScreen } from '@capacitor/splash-screen'
 import { ChatboxProvider } from '@chatbox/react'
 import '@mantine/core/styles.css'

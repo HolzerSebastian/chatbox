@@ -10,6 +10,9 @@ import { CHATBOX_QA_PREFLIGHT } from './qa-preflight'
 // solve electron breaking changes, see https://www.electronjs.org/docs/latest/breaking-changes#behavior-changed-directory-databases-in-userdata-will-be-deleted
 // since 1.21.0, and this NEEDS to be the first import that initializes Electron's app module.
 import './legacy-database-migration'
+import { trustApplicationRenderer, trustedRendererUrl } from './ipc-security-init'
+import { isAllowedExternalLink, secureApplicationNavigation } from './renderer-security'
+import { isSandboxPreviewNavigationAllowed } from './sandbox/preview-server'
 import { registerFileTransferIpc } from './file-transfer-ipc'
 
 /* eslint global-require: off, no-console: off, promise/always-return: off */
@@ -497,14 +500,26 @@ async function createWindow() {
     minHeight: windowState.minHeight,
     icon: getAssetPath('icon.png'),
     webPreferences: {
-      spellcheck: true,
-      webSecurity: false, // 其中一个作用是解决跨域问题
+      spellcheck: false,
+      webSecurity: true,
+      sandbox: true,
+      contextIsolation: true,
+      nodeIntegration: false,
+      nodeIntegrationInSubFrames: false,
       allowRunningInsecureContent: false,
       preload:
         app.isPackaged || IS_HARMONY_BUILD
           ? path.join(__dirname, '../preload/index.js')
           : path.join(__dirname, '../../out/preload/index.js'),
     },
+  })
+
+  trustApplicationRenderer(mainWindow.webContents)
+  secureApplicationNavigation(mainWindow.webContents, trustedRendererUrl)
+  mainWindow.webContents.on('will-frame-navigate', (event) => {
+    if (!event.isMainFrame && event.frame && !isSandboxPreviewNavigationAllowed(event.frame.url, event.url)) {
+      event.preventDefault()
+    }
   })
 
   if (qaWindowTitle) {
@@ -622,7 +637,7 @@ async function createWindow() {
 
   // Open urls in the user's browser
   mainWindow.webContents.setWindowOpenHandler((edata) => {
-    shell.openExternal(edata.url)
+    if (isAllowedExternalLink(edata.url)) void shell.openExternal(edata.url)
     return { action: 'deny' }
   })
 
@@ -913,6 +928,7 @@ ipcMain.handle('getLocale', () => {
   }
 })
 ipcMain.handle('openLink', (event, link) => {
+  if (!isAllowedExternalLink(link)) throw new Error('Unsupported external link protocol')
   return shell.openExternal(link)
 })
 ipcMain.handle('openFolder', async (_event, directory: unknown) => {

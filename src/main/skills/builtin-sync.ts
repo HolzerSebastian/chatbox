@@ -115,7 +115,7 @@ function writeManifest(manifest: SnapshotManifest): void {
 
 /**
  * 序列化 frontmatter 为标准 YAML。标量值用 JSON.stringify（合法的 YAML 双引号字符串），
- * 数组/对象用标准缩进格式，保证能被 parser 的 gray-matter（js-yaml）正确解析回来。
+ * Arrays and objects use standard indentation for the data-only YAML parser.
  */
 function serializeFrontmatter(fm: Record<string, unknown>): string {
   const lines: string[] = []

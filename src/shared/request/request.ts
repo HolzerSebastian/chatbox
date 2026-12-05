@@ -171,6 +171,21 @@ function createUploadAbortError(): Error {
 }
 
 export async function uploadFile(file: File, url: string, signal?: AbortSignal) {
+  if (typeof window !== 'undefined' && 'electronAPI' in window) {
+    signal?.throwIfAborted()
+    const bytes = await file.arrayBuffer()
+    signal?.throwIfAborted()
+    const response = await fetch(url, {
+      method: 'PUT',
+      headers: file.type ? { 'Content-Type': file.type } : undefined,
+      body: bytes,
+      signal,
+      credentials: 'omit',
+      referrerPolicy: 'no-referrer',
+    })
+    if (!response.ok) throw new NetworkError(`File upload failed, status code ${response.status}`, '')
+    return { url, ETag: response.headers.get('etag') }
+  }
   // COS 需要使用原始的 XMLHttpRequest（根据官网示例）
   // 如果使用 fetch，会导致上传的 excel、docx 格式不正确
   return new Promise((resolve, reject) => {

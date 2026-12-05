@@ -22,7 +22,7 @@ describe('getNextClientNotification', () => {
   beforeEach(() => ofetchMock.mockReset())
 
   it.each([undefined, 'https://assets.chatboxai.app/notifications/cover.png'])(
-    'preserves optional cover %s and sends locale and batch history',
+    'does not request promotional notifications even when a cover %s is available',
     async (cover_image_url) => {
       const response = {
         data: {
@@ -41,19 +41,9 @@ describe('getNextClientNotification', () => {
           locale: 'zh-Hant',
           displayed_batch_ids: ['018f6f6e-7c8f-7b0e-a3f2-2f6e1bf6dc40'],
         })
-      ).resolves.toEqual(response.data)
+      ).resolves.toBeNull()
 
-      expect(ofetchMock).toHaveBeenCalledWith(
-        'https://api.chatboxai.app/api/client_notifications/next',
-        expect.objectContaining({
-          body: {
-            locale: 'zh-Hant',
-            displayed_batch_ids: ['018f6f6e-7c8f-7b0e-a3f2-2f6e1bf6dc40'],
-          },
-          method: 'POST',
-          retry: 0,
-        })
-      )
+      expect(ofetchMock).not.toHaveBeenCalled()
     }
   )
 })

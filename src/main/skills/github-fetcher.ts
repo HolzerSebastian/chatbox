@@ -1,4 +1,5 @@
 import { getLogger } from '../util'
+import { resolveSkillDownloadPath, UnsafeSkillDownloadPathError } from './download-path'
 
 const log = getLogger('skills:github-fetcher')
 
@@ -339,6 +340,7 @@ export async function downloadSkillFiles(
     const downloaded = await downloadSkillFilesViaTree(owner, repo, skillPath, targetDir)
     if (downloaded) return
   } catch (error) {
+    if (error instanceof UnsafeSkillDownloadPathError) throw error
     if (error instanceof GitHubApiError && (error.statusCode === 403 || error.statusCode === 429)) {
       throw error
     }
@@ -377,7 +379,7 @@ async function downloadSkillFilesViaTree(
       files.slice(i, i + SKILL_FILE_DOWNLOAD_BATCH).map(async (item) => {
         const relativePath = normalizedSkillPath ? item.path.slice(prefix.length) : item.path
         if (!relativePath) return
-        const localPath = pathModule.join(targetDir, relativePath)
+        const localPath = resolveSkillDownloadPath(targetDir, relativePath)
         const content = await fetchFileContent(owner, repo, item.path)
         const dir = pathModule.dirname(localPath)
         fs.mkdirSync(dir, { recursive: true })
@@ -404,8 +406,10 @@ async function downloadSkillFilesViaContents(
   const contents = await fetchRepoContents(owner, repo, contentsPath)
 
   for (const item of contents) {
+    if (skillPath && !item.path.startsWith(`${skillPath}/`))
+      throw new UnsafeSkillDownloadPathError('Downloaded skill entry is outside the requested path')
     const relativePath = skillPath ? item.path.slice(skillPath.length + 1) : item.path
-    const localPath = pathModule.join(targetDir, relativePath)
+    const localPath = resolveSkillDownloadPath(targetDir, relativePath)
 
     if (item.type === 'file') {
       const content = await fetchFileContent(owner, repo, item.path)
@@ -413,7 +417,7 @@ async function downloadSkillFilesViaContents(
       fs.mkdirSync(dir, { recursive: true })
       fs.writeFileSync(localPath, content, 'utf-8')
     } else if (item.type === 'dir') {
-      await downloadSkillFilesViaContents(owner, repo, item.path, pathModule.join(targetDir, relativePath))
+      await downloadSkillFilesViaContents(owner, repo, item.path, localPath)
     }
   }
 }

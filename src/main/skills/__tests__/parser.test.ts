@@ -7,10 +7,6 @@ vi.mock('fs', () => ({
   },
 }))
 
-vi.mock('gray-matter', () => ({
-  default: vi.fn(),
-}))
-
 vi.mock('../../util', () => ({
   getLogger: () => ({
     warn: vi.fn(),
@@ -20,10 +16,13 @@ vi.mock('../../util', () => ({
 }))
 
 import fs from 'fs'
-import matter from 'gray-matter'
 
 const mockedReadFileSync = vi.mocked(fs.readFileSync)
-const mockedMatter = vi.mocked(matter)
+type FrontmatterFixture = { data: Record<string, unknown>; content: string }
+const mockedMatter = {
+  mockReturnValue: (fixture: FrontmatterFixture) =>
+    mockedReadFileSync.mockReturnValue(`---\n${JSON.stringify(fixture.data)}\n---\n${fixture.content}`),
+}
 
 describe('parseSkillFile', () => {
   beforeEach(() => {
@@ -36,7 +35,7 @@ describe('parseSkillFile', () => {
     mockedMatter.mockReturnValue({
       data: { name: 'my-skill', description: 'A test skill' },
       content: '\n# Instructions\nDo something useful.',
-    } as unknown as ReturnType<typeof matter>)
+    } as unknown as FrontmatterFixture)
 
     const result = parseSkillFile('/path/to/SKILL.md')
 
@@ -51,7 +50,7 @@ describe('parseSkillFile', () => {
     mockedMatter.mockReturnValue({
       data: { description: 'A test skill' },
       content: 'Body',
-    } as unknown as ReturnType<typeof matter>)
+    } as unknown as FrontmatterFixture)
 
     const result = parseSkillFile('/path/to/SKILL.md')
     expect(result).toBeNull()
@@ -62,7 +61,7 @@ describe('parseSkillFile', () => {
     mockedMatter.mockReturnValue({
       data: { name: 'my-skill' },
       content: 'Body',
-    } as unknown as ReturnType<typeof matter>)
+    } as unknown as FrontmatterFixture)
 
     const result = parseSkillFile('/path/to/SKILL.md')
     expect(result).toBeNull()
@@ -73,7 +72,7 @@ describe('parseSkillFile', () => {
     mockedMatter.mockReturnValue({
       data: { name: 'My Skill', description: 'desc' },
       content: 'Body',
-    } as unknown as ReturnType<typeof matter>)
+    } as unknown as FrontmatterFixture)
 
     const result = parseSkillFile('/path/to/SKILL.md')
     expect(result).toBeNull()
@@ -84,7 +83,7 @@ describe('parseSkillFile', () => {
     mockedMatter.mockReturnValue({
       data: { name: 'wrong-name', description: 'A test skill' },
       content: 'Body content',
-    } as unknown as ReturnType<typeof matter>)
+    } as unknown as FrontmatterFixture)
 
     const result = parseSkillFile('/path/to/SKILL.md', 'correct-name')
 
@@ -98,7 +97,7 @@ describe('parseSkillFile', () => {
     mockedMatter.mockReturnValue({
       data: { name: longName, description: 'desc' },
       content: 'Body',
-    } as unknown as ReturnType<typeof matter>)
+    } as unknown as FrontmatterFixture)
 
     const result = parseSkillFile('/path/to/SKILL.md')
     expect(result).toBeNull()
@@ -110,7 +109,7 @@ describe('parseSkillFile', () => {
     mockedMatter.mockReturnValue({
       data: { name: 'my-skill', description: longDescription },
       content: 'Body',
-    } as unknown as ReturnType<typeof matter>)
+    } as unknown as FrontmatterFixture)
 
     const result = parseSkillFile('/path/to/SKILL.md')
     expect(result).toBeNull()
@@ -137,7 +136,7 @@ describe('parseSkillFile', () => {
         allowedTools: ['web_search', 'file_read'],
       },
       content: 'Body',
-    } as unknown as ReturnType<typeof matter>)
+    } as unknown as FrontmatterFixture)
 
     const result = parseSkillFile('/path/to/SKILL.md')
 
@@ -157,7 +156,7 @@ describe('parseSkillFile', () => {
         compatibility: 'a'.repeat(501),
       },
       content: 'Body',
-    } as unknown as ReturnType<typeof matter>)
+    } as unknown as FrontmatterFixture)
 
     const result = parseSkillFile('/path/to/SKILL.md')
 
@@ -174,7 +173,7 @@ describe('parseSkillFile', () => {
         allowedTools: ['web_search', 42, null, 'file_read'],
       },
       content: 'Body',
-    } as unknown as ReturnType<typeof matter>)
+    } as unknown as FrontmatterFixture)
 
     const result = parseSkillFile('/path/to/SKILL.md')
 
@@ -187,7 +186,7 @@ describe('parseSkillFile', () => {
     mockedMatter.mockReturnValue({
       data: { name: 'my-skill', description: 'desc' },
       content: '\n\n  Body content  \n\n',
-    } as unknown as ReturnType<typeof matter>)
+    } as unknown as FrontmatterFixture)
 
     const result = parseSkillFile('/path/to/SKILL.md')
 

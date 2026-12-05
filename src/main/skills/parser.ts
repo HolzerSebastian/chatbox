@@ -1,6 +1,6 @@
 import type { SkillMetadata } from '@shared/types/skills'
 import fs from 'fs'
-import matter from 'gray-matter'
+import { parseDocument } from 'yaml'
 import { getLogger } from '../util'
 import { isValidSkillName } from './validation'
 
@@ -18,7 +18,16 @@ interface ParsedSkillFile {
 export function parseSkillFile(skillMdPath: string, directoryName?: string): ParsedSkillFile | null {
   try {
     const content = fs.readFileSync(skillMdPath, 'utf-8')
-    const { data, content: body } = matter(content)
+    // Skill metadata is data. Never let a frontmatter language choose an executable parser.
+    const normalized = content.replace(/^\uFEFF/, '')
+    const match = normalized.match(/^---[ \t]*(?:yaml|yml)?[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/)
+    if (!match) return null
+    const document = parseDocument(match[1], { schema: 'core', strict: true, uniqueKeys: true })
+    if (document.errors.length || document.warnings.length) return null
+    const parsedData: unknown = document.toJS({ maxAliasCount: 100 })
+    if (!parsedData || typeof parsedData !== 'object' || Array.isArray(parsedData)) return null
+    const data = parsedData as Record<string, unknown>
+    const body = normalized.slice(match[0].length)
 
     if (!data.name || typeof data.name !== 'string') {
       log.warn(`Skill file missing or invalid 'name' field: ${skillMdPath}`)

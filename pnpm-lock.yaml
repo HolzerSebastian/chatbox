@@ -558,9 +558,6 @@ importers:
       form-data:
         specifier: ^4.0.6
         version: 4.0.6
-      gray-matter:
-        specifier: ^4.0.3
-        version: 4.0.3
       highlight.js:
         specifier: ^11.7.0
         version: 11.11.1
@@ -582,9 +579,6 @@ importers:
       immer:
         specifier: ^10.1.1
         version: 10.2.0
-      javascript-obfuscator:
-        specifier: ^4.0.2
-        version: 4.2.2
       jotai:
         specifier: ^2.1.0
         version: 2.17.0(@babel/core@7.29.0)(@babel/template@7.29.7)(@types/react@18.3.31)(react@18.3.1)
@@ -828,9 +822,9 @@ importers:
       webpack-merge:
         specifier: ^5.9.0
         version: 5.10.0
-      webpack-obfuscator:
-        specifier: ^3.5.1
-        version: 3.6.0(javascript-obfuscator@4.2.2)(webpack@5.104.1)
+      yaml:
+        specifier: 2.8.2
+        version: 2.8.2
       zod:
         specifier: ^4.0.17
         version: 4.3.6

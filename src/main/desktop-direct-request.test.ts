@@ -41,6 +41,8 @@ describe('DesktopDirectRequestManager', () => {
       headers: { authorization: 'Bearer secret', 'content-type': 'application/json' },
       body: '{"stream":true}',
       signal: expect.any(AbortSignal),
+      credentials: 'omit',
+      referrerPolicy: 'no-referrer',
     })
     expect(metadata).toEqual({
       status: 201,

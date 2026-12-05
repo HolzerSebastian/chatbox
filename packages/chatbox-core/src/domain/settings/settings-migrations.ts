@@ -62,13 +62,6 @@ export function migrateSettings(persisted: unknown, version: number, host: Setti
     }
   }
 
-  if (shouldRunMigration(4)) {
-    const extension = settings.extension as { documentParser?: { type?: string } } | undefined
-    if (!host.isDesktopLike && extension?.documentParser?.type === 'none') {
-      extension.documentParser.type = 'chatbox-ai'
-    }
-  }
-
   if (shouldRunMigration(5)) {
     const mcp = settings.mcp as { enabledBuiltinServers?: unknown } | undefined
     if (Array.isArray(mcp?.enabledBuiltinServers)) {

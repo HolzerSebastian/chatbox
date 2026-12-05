@@ -1,5 +1,7 @@
 # Repeat audit: unsolicited network requests
 
+The later [security assessment](security-assessment.md) documents additional trust-boundary fixes, opt-in parser defaults, runtime binary/encoded-code findings, and the limits of the network guarantees.
+
 This pass started from a clean working tree and read the previous telemetry review, request review and address inventories. It traced request sinks and their callers again across main, preload, renderer and shared/workspace code: startup/bootstrap, saved credentials, React query lifecycle, onboarding, attachment parsing/indexing, image jobs/history, MCP, skills, provider transports, external resources, installers and build integrations. The existing address inventory remains a historical candidate inventory; a domain literal or link is not evidence of a request.
 
 Software updates remain entirely disabled. There is no updater dependency, feed, download/install transport or scheduled check. The remaining legacy updater API is inert; the runtime policy now also always disables it, and the settings schema defaults its historical backup key to false. Saved reporting/update values cannot enable a collector or updater. Analytics, Sentry, usage pings, diagnostic transports, promotional polling and API-origin probing remain disabled/removed; this pass found no active reporting transport to restore.
