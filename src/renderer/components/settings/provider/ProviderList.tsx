@@ -1,16 +1,20 @@
-import { Button, Flex, Image, Indicator, ScrollArea, Stack, Text } from '@mantine/core'
+import { Button, Flex, Image, Indicator, Menu, ScrollArea, Stack, Text } from '@mantine/core'
 import { AutomationAdjacentAttr, TestId } from '@shared/automation/testids'
-import { ModelProviderEnum, type ProviderBaseInfo } from '@shared/types'
+import { ModelProviderEnum, type ProviderBaseInfo, type ProviderInfo } from '@shared/types'
 import { IconChevronRight, IconPlus } from '@tabler/icons-react'
 import { Link, useRouterState } from '@tanstack/react-router'
 import clsx from 'clsx'
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import CustomProviderIcon from '@/components/CustomProviderIcon'
 import Divider from '@/components/common/Divider'
 import { ScalableIcon } from '@/components/common/ScalableIcon'
 import { useProviders } from '@/hooks/useProviders'
 import { useIsSmallScreen } from '@/hooks/useScreenChange'
+import { settingsStore } from '@/stores/settingsStore'
+import { add as addToast } from '@/stores/toastActions'
+import { exportJsonFile } from '@/utils/export-json'
+import { exportProviderConfig } from '@/utils/provider-export'
 import { FEATURED_PROVIDER_IDS, ProviderIconImage } from './providerIcons'
 
 interface ProviderListProps {
@@ -30,6 +34,28 @@ export function ProviderList({ providers, onAddProvider }: ProviderListProps) {
   }, [routerState.location.pathname])
 
   const { providers: availableProviders } = useProviders()
+  const [contextMenu, setContextMenu] = useState<{ provider: ProviderBaseInfo; x: number; y: number } | null>(null)
+  const exportProvider = async (copy: boolean) => {
+    if (!contextMenu) return
+    const provider = contextMenu.provider
+    setContextMenu(null)
+    try {
+      const configured = availableProviders.find((item) => item.id === provider.id)
+      const value = exportProviderConfig({
+        ...provider,
+        ...configured,
+        ...settingsStore.getState().providers?.[provider.id],
+      } as ProviderInfo)
+      if (copy) {
+        await navigator.clipboard.writeText(JSON.stringify(value, null, 2))
+        addToast(t('Copied to clipboard'))
+      } else {
+        await exportJsonFile(`${provider.id.replace(/[^a-zA-Z0-9_-]/g, '_')}.json`, value)
+      }
+    } catch (error) {
+      if (!(error instanceof Error && error.name === 'AbortError')) addToast(t('Export failed'))
+    }
+  }
 
   const activatedProviderIds = useMemo(() => new Set(availableProviders.map((p) => p.id)), [availableProviders])
 
@@ -70,6 +96,16 @@ export function ProviderList({ providers, onAddProvider }: ProviderListProps) {
               to={provider.id === 'chatbox-ai' ? `/settings/provider/chatbox-ai` : `/settings/provider/$providerId`}
               params={{ providerId: provider.id }}
               className={'block no-underline'}
+              onContextMenu={(event) => {
+                if (
+                  !activatedProviderIds.has(provider.id) &&
+                  !provider.isCustom &&
+                  !settingsStore.getState().providers?.[provider.id]
+                )
+                  return
+                event.preventDefault()
+                setContextMenu({ provider, x: event.clientX, y: event.clientY })
+              }}
               data-testid={TestId.settings.providerItem}
               {...{ [AutomationAdjacentAttr.providerId]: provider.id }}
             >
@@ -120,6 +156,22 @@ export function ProviderList({ providers, onAddProvider }: ProviderListProps) {
           ))}
         </Stack>
       </ScrollArea>
+      <Menu
+        opened={contextMenu !== null}
+        onChange={(opened) => !opened && setContextMenu(null)}
+        position="bottom-start"
+        withinPortal
+      >
+        <Menu.Target>
+          <span
+            style={{ position: 'fixed', left: contextMenu?.x ?? 0, top: contextMenu?.y ?? 0, width: 1, height: 1 }}
+          />
+        </Menu.Target>
+        <Menu.Dropdown>
+          <Menu.Item onClick={() => void exportProvider(true)}>{t('Copy to Clipboard')}</Menu.Item>
+          <Menu.Item onClick={() => void exportProvider(false)}>{t('Export JSON')}</Menu.Item>
+        </Menu.Dropdown>
+      </Menu>
       <Stack gap="xs" mx="md" my="sm">
         <Button
           data-testid={TestId.settings.addProvider}

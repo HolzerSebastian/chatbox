@@ -2115,5 +2115,17 @@
   "Could not save personal instructions. Your unsaved changes are preserved.": "Could not save personal instructions. Your unsaved changes are preserved.",
   "The file was changed externally. Copy your unsaved changes before reloading, then merge them with the current file.": "The file was changed externally. Copy your unsaved changes before reloading, then merge them with the current file.",
   "Could not open the user configuration folder.": "Could not open the user configuration folder.",
-  "Reload from file": "Reload from file"
+  "Reload from file": "Reload from file",
+  "Admin Settings Export": "Admin Settings Export",
+  "Administration": "Administration",
+  "Copy to Clipboard": "Copy to Clipboard",
+  "Export JSON": "Export JSON",
+  "Unselect all": "Unselect all",
+  "No configured settings": "No configured settings",
+  "Stored outside config.json": "Stored outside config.json",
+  "Default (unset)": "Default (unset)",
+  "Select the settings to apply on other devices. Unselected settings will remain unchanged.": "Select the settings to apply on other devices. Unselected settings will remain unchanged.",
+  "Selected credentials are included in this admin export. Keep the file private. External files and data are listed separately and cannot be exported to config.json.": "Selected credentials are included in this admin export. Keep the file private. External files and data are listed separately and cannot be exported to config.json.",
+  "A provider with this ID already exists. Included settings will be updated; omitted settings and credentials will be kept.": "A provider with this ID already exists. Included settings will be updated; omitted settings and credentials will be kept.",
+  "No API key included. An existing API key will be kept; new providers require their own credentials.": "No API key included. An existing API key will be kept; new providers require their own credentials."
 }

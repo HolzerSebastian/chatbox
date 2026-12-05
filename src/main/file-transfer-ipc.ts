@@ -35,7 +35,10 @@ export function registerFileTransferIpc() {
   ipcMain.handle('deepseek-download:close', (event, id: string) => downloads.close(event.sender.id, id))
   ipcMain.handle('file-transfer:open-save', async (event, filename: string) => {
     if (typeof filename !== 'string' || filename.length > 256) throw new Error('Invalid filename')
-    const selected = await dialog.showSaveDialog({ defaultPath: filename })
+    const selected = await dialog.showSaveDialog({
+      defaultPath: filename,
+      ...(filename.toLowerCase().endsWith('.json') ? { filters: [{ name: 'JSON', extensions: ['json'] }] } : {}),
+    })
     if (selected.canceled || !selected.filePath || event.sender.isDestroyed()) return null
     watch(event.sender)
     return files.create(event.sender.id, selected.filePath)

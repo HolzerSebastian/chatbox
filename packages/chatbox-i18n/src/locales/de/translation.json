@@ -2106,5 +2106,17 @@
   "Could not save personal instructions. Your unsaved changes are preserved.": "Persönliche Anweisungen konnten nicht gespeichert werden. Ihre ungespeicherten Änderungen bleiben erhalten.",
   "The file was changed externally. Copy your unsaved changes before reloading, then merge them with the current file.": "Die Datei wurde extern geändert. Kopieren Sie Ihre ungespeicherten Änderungen vor dem Neuladen und führen Sie diese mit der aktuellen Datei zusammen.",
   "Could not open the user configuration folder.": "Der Benutzerkonfigurationsordner konnte nicht geöffnet werden.",
-  "Reload from file": "Aus Datei neu laden"
+  "Reload from file": "Aus Datei neu laden",
+  "Admin Settings Export": "Administratoreinstellungen exportieren",
+  "Administration": "Administration",
+  "Copy to Clipboard": "In Zwischenablage kopieren",
+  "Export JSON": "JSON exportieren",
+  "Unselect all": "Auswahl aufheben",
+  "No configured settings": "Keine konfigurierten Einstellungen",
+  "Stored outside config.json": "Außerhalb von config.json gespeichert",
+  "Default (unset)": "Standard (nicht gesetzt)",
+  "Select the settings to apply on other devices. Unselected settings will remain unchanged.": "Wählen Sie die Einstellungen für andere Geräte aus. Nicht ausgewählte Einstellungen bleiben unverändert.",
+  "Selected credentials are included in this admin export. Keep the file private. External files and data are listed separately and cannot be exported to config.json.": "Ausgewählte Zugangsdaten werden mitexportiert. Bewahren Sie die Datei vertraulich auf. Externe Dateien und Daten werden separat aufgeführt und können nicht in config.json exportiert werden.",
+  "A provider with this ID already exists. Included settings will be updated; omitted settings and credentials will be kept.": "Ein Anbieter mit dieser ID existiert bereits. Enthaltene Einstellungen werden aktualisiert; nicht enthaltene Einstellungen und Zugangsdaten bleiben erhalten.",
+  "No API key included. An existing API key will be kept; new providers require their own credentials.": "Kein API-Schlüssel enthalten. Ein vorhandener API-Schlüssel bleibt erhalten; neue Anbieter benötigen eigene Zugangsdaten."
 }

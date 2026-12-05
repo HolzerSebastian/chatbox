@@ -3,6 +3,19 @@
 ; Shared convention with src/main/managed-configuration.ts. Every administrator-
 ; managed file, including future configuration, belongs in ProgramData\KidChat.
 !define KID_ADMIN_DIRECTORY "KidChat"
+!searchparse /file "${PROJECT_DIR}\release\app\package.json" '"name": "' KID_PROFILE_DIRECTORY '"'
+!ifndef APP_EXECUTABLE_FILENAME
+  !define APP_EXECUTABLE_FILENAME "Chatbox.exe"
+!endif
+
+; Optional export produced by Settings > Advanced > Admin Settings Export.
+; Omit this file, use {}, or use an export with no operations for an unchanged profile.
+!ifndef KID_ADMIN_SETTINGS_FILE
+  !define KID_ADMIN_SETTINGS_FILE "${PROJECT_DIR}\assets\admin-settings.json"
+!endif
+!if /FileExists "${KID_ADMIN_SETTINGS_FILE}"
+  !define KID_HAS_ADMIN_SETTINGS
+!endif
 
 !macro customInstall
   Push $R8
@@ -23,6 +36,23 @@
     Abort
   ${EndIf}
   kidAdministratorInstructionsPresent:
+  !ifdef KID_HAS_ADMIN_SETTINGS
+    ; This per-machine installer patches existing user profiles, including when
+    ; NinjaOne runs it as SYSTEM. It never seeds an absent personal config.json.
+    InitPluginsDir
+    SetOutPath "$PLUGINSDIR"
+    File /oname=admin-settings.json "${KID_ADMIN_SETTINGS_FILE}"
+    File /oname=import-admin-settings.ps1 "${PROJECT_DIR}\scripts\import-admin-settings.ps1"
+    ; ExecutionPolicy is scoped to this child process, never changed on the machine.
+    ; Enforced Group Policy still applies and failures are reported to the installer.
+    nsExec::ExecToLog '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$PLUGINSDIR\import-admin-settings.ps1" -JsonPath "$PLUGINSDIR\admin-settings.json" -AllUsers -ProfileDirectory "${KID_PROFILE_DIRECTORY}" -ProcessName "${APP_EXECUTABLE_FILENAME}"'
+    Pop $R8
+    ${If} $R8 != 0
+      DetailPrint "Admin settings import failed (exit $R8). Existing settings were not silently replaced."
+      SetErrorLevel 2
+      Abort
+    ${EndIf}
+  !endif
   SetOutPath "$R9"
   Pop $R9
   Pop $R8
