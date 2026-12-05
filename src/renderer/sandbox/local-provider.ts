@@ -191,6 +191,7 @@ export class LocalSandboxProvider implements SandboxProvider {
   }
 
   async exec(params: {
+    commandIdentity?: string
     code: string
     language: SandboxExecLanguage
     timeout?: number
@@ -207,6 +208,7 @@ export class LocalSandboxProvider implements SandboxProvider {
     // encoding and no shell escaping (see src/main/sandbox/manager.ts execCode).
     return platform.sandboxExecCode({
       code: params.code,
+      ...(params.commandIdentity ? { commandIdentity: params.commandIdentity } : {}),
       language: params.language,
       timeout,
       sessionId: this.sessionId ?? undefined,
@@ -218,6 +220,7 @@ export class LocalSandboxProvider implements SandboxProvider {
   }
 
   async runCommand(params: {
+    commandIdentity?: string
     command: string
     shell: 'bash' | 'powershell'
     workdir?: string

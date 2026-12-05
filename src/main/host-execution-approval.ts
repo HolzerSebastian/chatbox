@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { realpathSync } from 'node:fs'
 import path from 'node:path'
 import { hostExecutionPermitted } from '../shared/work-mode-policy'
+import { assertCommandIdentity } from './sandbox/command-identity'
 import { readWindowsManagedWorkPolicy } from './sandbox/mxc'
 import type { UserExecParams } from './skills/user-exec-runner'
 import { readUnixManagedWorkPolicy } from './work-mode-policy'
@@ -31,6 +32,10 @@ function identity(owner: number, params: UserExecParams): string {
     (!Number.isSafeInteger(params.timeout) || params.timeout <= 0 || params.timeout > 2_147_483_647)
   )
     throw new Error('Host execution requires a valid positive timeout')
+  assertCommandIdentity(
+    { command: params.command, cwd: params.cwd, shell, executionMode: 'host' },
+    params.commandIdentity
+  )
   return JSON.stringify([
     owner,
     params.sessionId,
@@ -42,6 +47,7 @@ function identity(owner: number, params: UserExecParams): string {
     params.timeout ?? 120_000,
     params.retryOf ?? null,
     params.injectBundledNode === true,
+    params.commandIdentity ?? null,
   ])
 }
 

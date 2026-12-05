@@ -1,6 +1,7 @@
 import { isApprovalPauseReason } from '@chatbox/core/message-approval'
 import NiceModal from '@ebay/nice-modal-react'
 import { Alert, Box, Button, Code, Collapse, Group, Paper, Stack, Text, Tooltip, UnstyledButton } from '@mantine/core'
+import { approvalRiskLabel } from '@shared/approval-assessment'
 import { BUILT_IN_BROWSER_TOOL_NAME, builtInBrowserCommandOf } from '@shared/built-in-browser'
 import { workExecutionFeedback } from '@shared/mobile-work/execution-feedback'
 import { ChatboxAIAPIError } from '@shared/models/errors'
@@ -1373,6 +1374,13 @@ const PausedToolCallDetails: FC<{ part: MessageToolCallPart }> = ({ part }) => {
             : stringifyToolPayload(part.args)
   return (
     <Stack data-tool-call-id={part.toolCallId} gap="xs">
+      {pauseReason && 'assessment' in pauseReason && pauseReason.assessment && (
+        <Text
+          size="sm"
+          fw={500}
+          style={PREFORMATTED_OVERFLOW_STYLE}
+        >{`${t(approvalRiskLabel(pauseReason.assessment.riskLevel))} — ${pauseReason.assessment.summary}`}</Text>
+      )}
       <Text size="xs" c="chatbox-secondary">
         {title}
       </Text>
@@ -1386,7 +1394,12 @@ const PausedToolCallDetails: FC<{ part: MessageToolCallPart }> = ({ part }) => {
           </Code>
         </Box>
       )}
-      {pauseReason?.type === 'user_exec_approval' && pauseReason.explanation && (
+      {isApprovalPauseReason(pauseReason) && pauseReason.assessment?.reason && (
+        <Text size="xs" c="chatbox-secondary" style={PREFORMATTED_OVERFLOW_STYLE}>
+          {pauseReason.assessment.reason}
+        </Text>
+      )}
+      {pauseReason?.type === 'user_exec_approval' && !pauseReason.assessment && pauseReason.explanation && (
         <Text size="xs" c="chatbox-secondary" style={PREFORMATTED_OVERFLOW_STYLE}>
           {pauseReason.explanation}
         </Text>

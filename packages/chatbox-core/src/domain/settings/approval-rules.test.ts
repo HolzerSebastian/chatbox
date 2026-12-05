@@ -17,6 +17,30 @@ const pause: ApprovalPauseReason = {
 const task = approvalTaskIdentity('run_command', { command: pause.command }, pause)
 
 describe('remembered approval rules', () => {
+  it.each(['global', 'chat', 'project'] as const)(
+    'exact normal host commands support %s scope without crossing an execution boundary',
+    (type) => {
+      const exact = {
+        type: 'user_exec_approval' as const,
+        command: 'custom powershell command',
+        workdir: 'C:/project',
+        approvalPolicy: 'rememberable' as const,
+        commandIdentity: 'a'.repeat(64),
+      }
+      const task = approvalTaskIdentity('user_exec', { command: exact.command }, exact)
+      const scope = type === 'global' ? { type } : { type, id: type === 'chat' ? 'chat-a' : 'project-a' }
+      const rules = rememberApproval(undefined, task, scope)
+      expect(hasRememberedApproval(rules, task, { sessionId: 'chat-a', projectId: 'project-a' })).toBe(true)
+      const changed = approvalTaskIdentity(
+        'user_exec',
+        { command: exact.command },
+        { ...exact, commandIdentity: 'b'.repeat(64) }
+      )
+      expect(hasRememberedApproval(rules, changed, { sessionId: 'chat-a', projectId: 'project-a' })).toBe(false)
+      if (type !== 'global')
+        expect(hasRememberedApproval(rules, task, { sessionId: 'other', projectId: 'other' })).toBe(false)
+    }
+  )
   it('deduplicates compact global grants and restores them from JSON on another computer', () => {
     const rules = rememberApproval(undefined, task, { type: 'global' })
     expect(rememberApproval(rules, task, { type: 'global' })).toEqual(rules)

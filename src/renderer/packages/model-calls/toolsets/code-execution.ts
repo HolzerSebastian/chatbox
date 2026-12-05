@@ -18,6 +18,11 @@ import { isUploadedFilePath, READ_FILE_DEFAULT_LINES, readFileSchema } from '@sh
 import { validatedToolSchema } from '@shared/validated-tool-schema'
 import type { ToolSet } from 'ai'
 import { getLogger } from '@/lib/utils'
+import {
+  attachCommandAssessment,
+  type CommandAssessor,
+  commandApprovalPolicy,
+} from '@/packages/command-approval-assessment'
 import { UserExecApprovalPausedError } from '@/packages/user-exec-approval'
 import platform from '@/platform'
 import { ensureFileAccess, fileAccessResult, withFileAccess } from './file-access'
@@ -30,6 +35,8 @@ const log = getLogger('toolset:code-execution')
 const MAX_STDOUT_LENGTH = 50_000
 
 interface CodeExecutionContext {
+  approvalMode?: 'smart' | 'always_ask' | 'full_access'
+  assessCommand?: CommandAssessor
   backend?: 'mxc' | 'legacy' | 'srt'
   sessionId: string
   files: SandboxSeedAttachment[]
@@ -307,22 +314,44 @@ export function buildCodeExecutionTools(context: CodeExecutionContext): {
         return { stdout: '', stderr: setupResult.error || 'Sandbox setup failed', exitCode: 1 }
       }
       if (abortSignal?.aborted) return { stdout: '', stderr: '', exitCode: 130, cancelled: true }
-      if (provider.type === 'local') {
-        const status = await provider.getStatus()
+      const status = await provider.getStatus()
+      const cwd = status.workingDirectory ?? undefined
+      const assessment = await context.assessCommand?.(
+        {
+          command: codeInput.code,
+          cwd,
+          shell: codeInput.language ?? 'node',
+          executionMode: context.backend === 'legacy' ? 'legacy' : 'sandbox',
+        },
+        abortSignal
+      )
+      if (provider.type === 'local' || context.approvalMode === 'always_ask' || (assessment && !assessment.safe)) {
         const approval = options as typeof options & {
           approved?: boolean
           approvalWorkdir?: string
           approvalSource?: string
+          approvalCommandIdentity?: string
         }
-        const cwd = status.workingDirectory ?? undefined
-        if (!approval.approved || approval.approvalWorkdir !== cwd || approval.approvalSource === 'persistent')
-          throw new UserExecApprovalPausedError(
-            toolCallId,
-            codeInput.code,
-            'Script execution requires Allow Once regardless of folder trust.',
-            false,
-            cwd,
-            'once'
+        const identityMatches =
+          !approval.approvalCommandIdentity || approval.approvalCommandIdentity === assessment?.commandIdentity
+        if (
+          !approval.approved ||
+          approval.approvalWorkdir !== cwd ||
+          !identityMatches ||
+          (approval.approvalSource === 'persistent' &&
+            (commandApprovalPolicy(assessment) !== 'rememberable' ||
+              approval.approvalCommandIdentity !== assessment?.commandIdentity))
+        )
+          throw attachCommandAssessment(
+            new UserExecApprovalPausedError(
+              toolCallId,
+              codeInput.code,
+              'Script execution requires command-specific authorization. Normal commands can use remembered approvals; critical operations require Allow Once.',
+              false,
+              cwd,
+              commandApprovalPolicy(assessment)
+            ),
+            assessment
           )
       }
 
@@ -342,6 +371,7 @@ export function buildCodeExecutionTools(context: CodeExecutionContext): {
       let result: Awaited<ReturnType<typeof provider.exec>>
       try {
         result = await provider.exec({
+          ...(assessment?.commandIdentity ? { commandIdentity: assessment.commandIdentity } : {}),
           code: codeInput.code,
           language: codeInput.language ?? 'node',
           timeout: codeInput.timeout ?? DEFAULT_EXEC_TIMEOUT,

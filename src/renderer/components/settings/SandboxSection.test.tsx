@@ -77,6 +77,20 @@ function show() {
   )
 }
 describe('sandbox settings', () => {
+  test('fallback disables the Legacy-selected dropdown even when administrator switching is enabled', async () => {
+    mocks.policy.mockResolvedValue({
+      backend: 'legacy',
+      fallbackReason: 'Unsupported Windows',
+      policy: { allowSandboxSwitching: true },
+    })
+    show()
+    expect(await screen.findByText('Legacy Windows fallback active')).toBeTruthy()
+    const input = screen.getByRole('textbox', { name: 'Sandbox system' }) as HTMLInputElement
+    expect(input.value).toBe('Legacy Windows')
+    expect(input.disabled).toBe(true)
+    expect(screen.queryByText(/Host execution requires both administrator policy flags/)).toBeNull()
+    expect(screen.getByText(/Approved host commands run outside/)).toBeTruthy()
+  })
   test('shows effective Legacy fallback while manual switching stays disabled and preference is preserved', async () => {
     mocks.policy.mockResolvedValue({
       backend: 'legacy',

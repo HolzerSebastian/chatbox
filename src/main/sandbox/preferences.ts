@@ -23,8 +23,10 @@ export function getSandboxBackendStatus(
   policy = getManagedWorkPolicy()
 ): { backend: 'mxc' | 'legacy' | 'srt'; fallbackReason?: string; unavailableReason?: string } {
   if (process.platform !== 'win32') return { backend: 'srt' }
-  if (preferences.backend === 'legacy' && policy.allowSandboxSwitching) return { backend: 'legacy' }
   const health = probeMxc()
+  if (!health.available && !health.failed)
+    return { backend: 'legacy', fallbackReason: health.reason ?? 'Windows MXC is unavailable on this computer' }
+  if (preferences.backend === 'legacy' && policy.allowSandboxSwitching) return { backend: 'legacy' }
   if (health.available) return { backend: 'mxc' }
   // A functioning native helper is still required for local-path checks and protected
   // policy validation. Corrupt/missing installation files are repair errors, not OS fallback.

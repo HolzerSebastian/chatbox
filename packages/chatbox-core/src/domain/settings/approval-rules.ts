@@ -53,6 +53,10 @@ function canonical(value: unknown): unknown {
 
 /** Excludes call IDs, explanations, retry IDs and file versions, which change between identical tasks. */
 export function approvalTaskIdentity(toolName: string, args: unknown, pause: ApprovalPauseReason): string {
+  // Main binds exact command bytes, actual shell, canonical cwd, mode and policy.
+  // Optional/default shell arguments and retry prose cannot change that boundary.
+  if ((pause.type === 'user_exec_approval' || pause.type === 'command_escalation_approval') && pause.commandIdentity)
+    return JSON.stringify([3, toolName, pause.commandIdentity])
   // A validated file capability covers the requested resource and operation, independent of text payload.
   // Execution mode, canonical resource and current machine policy remain part of the match.
   if (pause.type === 'file_mutation_approval' && pause.capability)
@@ -68,7 +72,11 @@ export function approvalTaskIdentity(toolName: string, args: unknown, pause: App
       : args
   const boundary =
     pause.type === 'user_exec_approval' || pause.type === 'command_escalation_approval'
-      ? { command: pause.command, workdir: pause.workdir }
+      ? {
+          command: pause.command,
+          workdir: pause.workdir,
+          ...(pause.commandIdentity ? { commandIdentity: pause.commandIdentity } : {}),
+        }
       : pause.type === 'file_mutation_approval'
         ? { title: pause.title }
         : { action: pause.action, preview: pause.preview, details: pause.details }

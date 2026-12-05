@@ -1,9 +1,12 @@
 import type { SessionSettings } from '@shared/types'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const { chatMock, createModelMock } = vi.hoisted(() => ({
+const { chatMock, createModelMock, fastSettings } = vi.hoisted(() => ({
   chatMock: vi.fn(),
   createModelMock: vi.fn(),
+  fastSettings: {
+    selection: { provider: 'openai', model: 'fast-fixture' } as { provider: string; model: string } | undefined,
+  },
 }))
 
 vi.mock('@/adapters', () => ({
@@ -17,14 +20,17 @@ vi.mock('@/packages/model-calls/message-utils', () => ({
 vi.mock('@/stores/settingsStore', () => ({
   settingsStore: {
     getState: () => ({
-      getSettings: () => ({ language: 'en' }),
+      getSettings: () => ({ language: 'en', threadNamingModel: fastSettings.selection }),
     }),
   },
 }))
 
+vi.mock('@/stores/settingActions', () => ({ getRemoteConfig: () => ({}) }))
+
 import { generateCommandExplanation, isCommandAssessmentSafe, parseCommandAssessment } from './command-explanation'
 
 beforeEach(() => {
+  fastSettings.selection = { provider: 'openai', model: 'fast-fixture' }
   chatMock.mockReset()
   createModelMock.mockReset()
   createModelMock.mockResolvedValue({
@@ -35,6 +41,56 @@ beforeEach(() => {
 })
 
 describe('command safety assessment', () => {
+  it('never falls back to the chat model if Fast Model is missing', async () => {
+    fastSettings.selection = undefined
+    await expect(
+      generateCommandExplanation({ provider: 'openai', modelId: 'chat-model' } as SessionSettings, 'chat', 'pwd', '')
+    ).rejects.toThrow('Configure the Fast Model')
+    expect(createModelMock).not.toHaveBeenCalled()
+  })
+  it('uses the configured Fast Model for critical host commands and produces a red assessment', async () => {
+    chatMock.mockResolvedValue({
+      contentParts: [
+        {
+          type: 'tool-call',
+          toolName: 'submit_command_assessment',
+          args: {
+            decision: 'review',
+            summary: 'Deletes the named file.',
+            reason: 'Deletion is irreversible.',
+            riskFlags: ['filesystem'],
+            riskLevel: 'high',
+            critical: true,
+          },
+        },
+      ],
+    })
+    const result = await generateCommandExplanation(
+      { provider: 'anthropic', modelId: 'chat-model' } as SessionSettings,
+      'chat',
+      'Remove-Item a.txt',
+      'Delete a.txt',
+      undefined,
+      undefined,
+      {
+        executionMode: 'host',
+        shell: 'powershell',
+        workingDirectory: 'C:/project',
+        authorizedReadRoots: [],
+        authorizedWriteRoots: [],
+      }
+    )
+    expect(createModelMock).toHaveBeenCalledWith(
+      expect.objectContaining({ provider: 'openai', modelId: 'fast-fixture' })
+    )
+    expect(result.assessment).toMatchObject({
+      model: 'fast-fixture',
+      riskLevel: 'high',
+      critical: true,
+      executionMode: 'host',
+    })
+    expect(result.explanation).toContain('🔴 High risk')
+  })
   it('auto-approves a valid approve assessment without risk flags', async () => {
     chatMock.mockResolvedValue({
       contentParts: [
@@ -48,6 +104,8 @@ describe('command safety assessment', () => {
             summary: 'Creates the requested temporary file.',
             reason: 'Safe and reversible.',
             riskFlags: [],
+            riskLevel: 'low',
+            critical: false,
           },
         },
       ],
@@ -62,11 +120,14 @@ describe('command safety assessment', () => {
         'create a temporary file',
         onUpdate
       )
-    ).resolves.toEqual({
-      explanation: 'Creates the requested temporary file.\n✅ Safe and reversible.',
+    ).resolves.toMatchObject({
+      explanation: '🟢 Low risk — Creates the requested temporary file.\nSafe and reversible.',
       safe: true,
     })
-    expect(onUpdate).toHaveBeenCalledWith('Creates the requested temporary file.\n✅ Safe and reversible.')
+    expect(onUpdate).toHaveBeenCalledWith('🟢 Low risk — Creates the requested temporary file.\nSafe and reversible.')
+    expect(createModelMock).toHaveBeenCalledWith(
+      expect.objectContaining({ provider: 'openai', modelId: 'fast-fixture' })
+    )
     expect(chatMock).toHaveBeenCalledWith(
       expect.arrayContaining([expect.objectContaining({ role: 'system' }), expect.objectContaining({ role: 'user' })]),
       expect.objectContaining({

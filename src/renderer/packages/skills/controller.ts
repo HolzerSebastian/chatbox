@@ -81,6 +81,7 @@ export const skillsController = {
   userExec(
     command: string,
     options?: {
+      commandIdentity?: string
       cwd?: string
       timeout?: number
       sessionId?: string
@@ -103,6 +104,7 @@ export const skillsController = {
   approveHostExecution(
     command: string,
     options: {
+      commandIdentity?: string
       cwd: string
       sessionId: string
       toolCallId: string

@@ -100,7 +100,8 @@ export function SandboxSection() {
     }
   }
   const windowsBackend = policy?.backend !== 'srt'
-  const canSwitch = windowsBackend && policy?.policy.allowSandboxSwitching === true
+  const fallbackActive = !!policy?.fallbackReason
+  const canSwitch = windowsBackend && !fallbackActive && policy?.policy.allowSandboxSwitching === true
   if (!platform.sandboxManagedPolicy) return null
   return (
     <SettingsSection title={t('Sandbox')}>
@@ -108,13 +109,17 @@ export function SandboxSection() {
         <SettingRow
           label={t('Sandbox system')}
           description={
-            canSwitch
+            fallbackActive
               ? t(
-                  'Changes apply to subsequent operations. MXC provides OS isolation; Legacy Windows uses application path checks without OS containment.'
+                  'MXC is unavailable. Legacy Windows is selected automatically; manual switching is unavailable until MXC becomes available.'
                 )
-              : t(
-                  'Manual sandbox switching is disabled by administrator policy. MXC is used when available; otherwise Legacy Windows is selected automatically.'
-                )
+              : canSwitch
+                ? t(
+                    'Changes apply to subsequent operations. MXC provides OS isolation; Legacy Windows uses application path checks without OS containment.'
+                  )
+                : t(
+                    'Manual sandbox switching is disabled by administrator policy. MXC is used when available; otherwise Legacy Windows is selected automatically.'
+                  )
           }
           disabled={!canSwitch || busy}
           control={
@@ -165,7 +170,7 @@ export function SandboxSection() {
       <SettingsListItem className="!block">
         <Text size="xs" c="chatbox-tertiary">
           {t(
-            'Host execution requires both administrator policy flags: allowHostExecution and allowUnrestrictedHostExecution. Approved host commands run outside sandbox filesystem and network protections. Network requests and deletion always require Allow Once.'
+            'Approved host commands run outside sandbox filesystem and network protections. Critical operations such as deletion require Allow Once.'
           )}
         </Text>
       </SettingsListItem>

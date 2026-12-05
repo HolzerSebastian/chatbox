@@ -82,6 +82,139 @@ beforeEach(() => {
 })
 
 describe('run_command', () => {
+  test.each(['legacy', 'mxc', 'host'] as const)(
+    'normal %s commands have assessed persistent approvals bound to identity',
+    async (backend) => {
+      const identity = 'a'.repeat(64)
+      const assessment = {
+        summary: 'Runs the requested custom script.',
+        reason: 'A reversible project operation.',
+        riskLevel: 'medium' as const,
+        critical: false,
+        decision: 'review' as const,
+        provider: 'openai',
+        model: 'fast',
+        executionMode: backend === 'mxc' ? ('sandbox' as const) : backend,
+      }
+      const assessCommand = vi.fn().mockResolvedValue({ assessment, safe: false, commandIdentity: identity })
+      const runCommand = vi
+        .fn()
+        .mockResolvedValue({ exitCode: 0, stdout: 'ok', stderr: '', sandboxed: backend === 'mxc' })
+      sandboxPlanCommandMock.mockResolvedValue({ backend, unknown: true, operations: [] })
+      const provider = Object.assign(createProvider(runCommand), { type: 'local' as const })
+      const { tool } = buildRunCommandTool({
+        sessionId: 'chat',
+        platform: 'win32',
+        backend: backend === 'host' ? undefined : backend,
+        provider: backend === 'host' ? undefined : provider,
+        ensureSandbox: vi.fn().mockResolvedValue({ success: true }),
+        assessCommand,
+        workingDirectories: ['/workspace/project'],
+        approvalMode: 'smart',
+        requestSmartApproval: vi.fn(),
+      })
+      const input = { command: 'custom project script' }
+      await expect(tool.execute!(input, { toolCallId: 'first', messages: [] } as never)).rejects.toMatchObject({
+        approvalPolicy: 'rememberable',
+        commandIdentity: identity,
+        assessment,
+      })
+      await expect(
+        tool.execute!(input, {
+          toolCallId: 'second',
+          messages: [],
+          approved: true,
+          approvalWorkdir: '/workspace/project',
+          approvalSource: 'persistent',
+          approvalCommandIdentity: identity,
+        } as never)
+      ).resolves.toMatchObject({ success: true })
+      expect(assessCommand).toHaveBeenCalledTimes(2)
+      if (backend === 'host') expect(userExecMock).toHaveBeenCalledOnce()
+      else {
+        expect(runCommand).toHaveBeenCalledOnce()
+        expect(userExecMock).not.toHaveBeenCalled()
+      }
+    }
+  )
+  test('a remembered command cannot bypass a current critical risk assessment', async () => {
+    const identity = 'a'.repeat(64)
+    const assessCommand = vi.fn().mockResolvedValue({
+      assessment: {
+        summary: 'Deletes a file.',
+        reason: 'Irreversible deletion.',
+        riskLevel: 'high',
+        critical: true,
+        decision: 'review',
+        provider: 'openai',
+        model: 'fast',
+        executionMode: 'legacy',
+      },
+      safe: false,
+      commandIdentity: identity,
+    })
+    const runCommand = vi.fn()
+    sandboxPlanCommandMock.mockResolvedValue({ backend: 'legacy', unknown: true, operations: [] })
+    const { tool } = buildRunCommandTool({
+      sessionId: 'chat',
+      platform: 'win32',
+      backend: 'legacy',
+      provider: Object.assign(createProvider(runCommand), { type: 'local' as const }),
+      ensureSandbox: vi.fn().mockResolvedValue({ success: true }),
+      assessCommand,
+      workingDirectories: ['/workspace/project'],
+      approvalMode: 'smart',
+      requestSmartApproval: vi.fn(),
+    })
+    await expect(
+      tool.execute!({ command: 'delete script' }, {
+        toolCallId: 'critical',
+        messages: [],
+        approved: true,
+        approvalWorkdir: '/workspace/project',
+        approvalSource: 'persistent',
+        approvalCommandIdentity: identity,
+      } as never)
+    ).rejects.toMatchObject({ approvalPolicy: 'once', assessment: { critical: true } })
+    expect(runCommand).not.toHaveBeenCalled()
+  })
+  test('Smart Approval consults the Fast Model even for a known workspace command', async () => {
+    sandboxPlanCommandMock.mockResolvedValue({
+      backend: 'legacy',
+      unknown: false,
+      operations: [],
+      assessment: { automatic: true, risk: 'low' },
+    })
+    const assessCommand = vi.fn().mockResolvedValue({
+      assessment: {
+        summary: 'Reads project data.',
+        reason: 'Read only.',
+        riskLevel: 'low',
+        critical: false,
+        decision: 'approve',
+        provider: 'openai',
+        model: 'fast',
+      },
+      safe: true,
+      commandIdentity: 'a'.repeat(64),
+    })
+    const runCommand = vi.fn().mockResolvedValue({ exitCode: 0, stdout: 'data', stderr: '', sandboxed: false })
+    const { tool } = buildRunCommandTool({
+      sessionId: 'chat',
+      platform: 'win32',
+      backend: 'legacy',
+      provider: Object.assign(createProvider(runCommand), { type: 'local' as const }),
+      ensureSandbox: vi.fn().mockResolvedValue({ success: true }),
+      assessCommand,
+      workingDirectories: ['/workspace/project'],
+      approvalMode: 'smart',
+      requestSmartApproval: vi.fn(),
+    })
+    expect(
+      await tool.execute!({ command: 'Get-Content data.txt' }, { toolCallId: 'read', messages: [] } as never)
+    ).toMatchObject({ success: true })
+    expect(assessCommand).toHaveBeenCalledOnce()
+  })
   test('explains the unavailable backend reason without claiming sandbox execution', async () => {
     const reason = 'Windows build 26100.8246 requires a supported Windows update'
     const { tool, description } = buildRunCommandTool({
@@ -123,7 +256,7 @@ describe('run_command', () => {
     }
   )
   test.each(['smart', 'always_ask', 'full_access'] as const)(
-    'scripts keep once-only approval in %s, including legacy and persistent grants',
+    'unassessed scripts keep once-only approval in %s, including legacy and persistent grants',
     async (approvalMode) => {
       sandboxPlanCommandMock.mockResolvedValue({
         unknown: true,
@@ -638,7 +771,7 @@ describe('run_command capability contract', () => {
         enum: platform === 'win32' ? ['powershell', 'bash'] : [shell],
       })
       if (platform === 'win32') {
-        expect(description).toContain('Windows Bash/WSL requires a separate manual Allow Once')
+        expect(description).toContain('Windows Bash/WSL requires a separate host authorization')
         expect(description).toContain('Windows paths with forward slashes are valid in PowerShell')
         expect(description).toContain('do not prepend cd or Set-Location')
       } else {
@@ -655,7 +788,7 @@ describe('run_command capability contract', () => {
         expect(description).not.toContain('Request full host access only after a confirmed sandbox launch failure')
         expect(jsonSchema.properties).not.toHaveProperty('sandbox_permissions')
         expect(jsonSchema.properties).not.toHaveProperty('justification')
-        expect(tool.description).toContain('manual Allow Once')
+        expect(tool.description).toContain('command authorization')
       }
       expect(
         (

@@ -8,6 +8,7 @@ import {
   requiresManualApproval,
 } from '@chatbox/core/message-approval'
 import { Box, Button, Checkbox, Group, Loader, Menu, Spoiler, Text, UnstyledButton } from '@mantine/core'
+import { approvalRiskLabel } from '@shared/approval-assessment'
 import { AutomationStateAttr, TestId } from '@shared/automation/testids'
 import type { FileDeletionApprovalDetails } from '@shared/file-deletion'
 import type { ImageGenerationApprovalDetails, Message } from '@shared/types'
@@ -361,7 +362,9 @@ const ApprovalBody: FC<{
       return (
         <>
           <PayloadBlock>{pauseReason.command}</PayloadBlock>
-          {pauseReason.explanation && <ExplanationText {...explanation}>{pauseReason.explanation}</ExplanationText>}
+          {!pauseReason.assessment && pauseReason.explanation && (
+            <ExplanationText {...explanation}>{pauseReason.explanation}</ExplanationText>
+          )}
           {pauseReason.explanationError && (
             <Text size="xs" c="chatbox-tertiary">
               {t('Explanation failed')}
@@ -374,7 +377,7 @@ const ApprovalBody: FC<{
         <>
           <Text size="xs" c="chatbox-error">
             {t(
-              'Host execution runs with your account permissions outside sandbox protections. This approval applies once to this exact command and working directory.'
+              'Host execution runs with your account permissions outside sandbox protections. Approval is bound to this exact command and working directory.'
             )}
           </Text>
           <PayloadBlock>{pauseReason.command}</PayloadBlock>
@@ -847,6 +850,19 @@ const PendingActionBarContent: FC<PendingActionContentProps> = ({ sessionId, mes
 
       {/* Keyed by the full interaction so a new pause reason animates on the same tool call. */}
       <Box key={currentKey} className="chatbox-action-item-enter flex flex-col px-2" style={{ gap: 7 }}>
+        {current.kind === 'approval' && current.pauseReason.assessment && (
+          <Box data-testid="approval-assessment" style={{ order: -1 }}>
+            <Text size="sm" fw={600}>
+              {t(approvalRiskLabel(current.pauseReason.assessment.riskLevel))}
+            </Text>
+            <Text size="sm">{current.pauseReason.assessment.summary}</Text>
+            {current.pauseReason.assessment.failed && (
+              <Text size="xs" c="chatbox-error">
+                {t('Fast Model assessment unavailable')}
+              </Text>
+            )}
+          </Box>
+        )}
         <PendingHeading
           interaction={current}
           progress={
@@ -879,6 +895,11 @@ const PendingActionBarContent: FC<PendingActionContentProps> = ({ sessionId, mes
               count: current.maxToolCalls,
             })}
           </MutedText>
+        )}
+        {current.kind === 'approval' && current.pauseReason.assessment?.reason && (
+          <Text size="xs" c="chatbox-secondary">
+            {current.pauseReason.assessment.reason}
+          </Text>
         )}
         {needsImageQuota && imageQuotaUnavailable && (
           <Group gap="xs">

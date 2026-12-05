@@ -3,6 +3,12 @@ import type { CommandApprovalMode, RunCommandShell } from '@shared/types/command
 import type { UserExecApprovalSource } from '@shared/types/user-exec'
 import { validatedToolSchema } from '@shared/validated-tool-schema'
 import type { ToolSet } from 'ai'
+import {
+  attachCommandAssessment,
+  type CommandApprovalAssessment,
+  type CommandAssessor,
+  commandApprovalPolicy,
+} from '@/packages/command-approval-assessment'
 import { skillsController } from '@/packages/skills/controller'
 import {
   CommandEscalationApprovalPausedError,
@@ -19,6 +25,7 @@ const MAX_INLINE_OUTPUT_LENGTH = 12_000
 const MAX_JUSTIFICATION_LENGTH = 1_000
 
 interface RunCommandContext {
+  assessCommand?: CommandAssessor
   backend?: 'mxc' | 'legacy' | 'srt'
   sessionId: string
   platform: string
@@ -147,14 +154,15 @@ export function buildRunCommandTool(context: RunCommandContext): { tool: ToolSet
   const executionCache = new Map<string, { signature: string; promise: Promise<RunCommandResult> }>()
 
   const executionGuidance = !sandboxAvailable
-    ? `- An OS sandbox is unavailable.${context.sandboxUnavailableReason ? ` Reason: ${JSON.stringify(context.sandboxUnavailableReason)}` : ''} Host execution requires a separate Allow Once decision and administrator policy permission (both allowHostExecution and allowUnrestrictedHostExecution). Do not describe host commands as sandbox tests.`
+    ? `- An OS sandbox is unavailable.${context.sandboxUnavailableReason ? ` Reason: ${JSON.stringify(context.sandboxUnavailableReason)}` : ''} Host execution requires command-specific authorization and administrator policy permission (both allowHostExecution and allowUnrestrictedHostExecution). Normal exact commands support scoped remembered approvals; critical operations require Allow Once. Do not describe host commands as sandbox tests.`
     : `- ${legacy ? 'Legacy Windows commands use application path checks without OS filesystem or network containment' : 'Commands run in the OS sandbox'}; authorized workspace operations do not require repeated Smart Approval.
 - Request full host access only after a confirmed sandbox launch failure, by repeating the exact command/workdir/shell with \`sandbox_permissions\` and \`justification\`. Ordinary failures and uncertain partial execution do not authorize retries.
 - Sandboxed scripts can modify or delete writable workspace files. Prefer structured file tools and use delete_files for explicitly requested deletions.`
 
   const description = `
 ## Command Execution
-Use \`run_command\` for project commands, shell commands, commands required by loaded skills, and Node.js scripts. The default shell is ${shell}${isWindows ? `; prefer PowerShell. ${legacy ? 'Bash/WSL is available in the administrator-enabled legacy backend; scripts still require Allow Once.' : 'Choose shell="bash" only when requested or needed; Windows Bash/WSL requires a separate manual Allow Once host approval and administrator permission.'} Windows paths with forward slashes are valid in PowerShell` : ''}.
+Use \`run_command\` for project commands, shell commands, commands required by loaded skills, and Node.js scripts. The default shell is ${shell}${isWindows ? `; prefer PowerShell. ${legacy ? 'Available Bash/WSL runs through Legacy Windows with assessed command authorization.' : 'Choose shell="bash" only when requested or needed; Windows Bash/WSL requires a separate host authorization and administrator permission.'} Windows paths with forward slashes are valid in PowerShell` : ''}.
+Every command is assessed using the configured Fast Model. Normal exact commands support Allow Once and global/chat/project Allow Always. Critical operations require a fresh decision. Folder trust does not authorize arbitrary script effects.
 ${sandboxAvailable ? '- TEMP/TMP refer to isolated session storage, not the host temporary folder. For files from an older chat or the host temp folder, use their explicit absolute path with structured file tools so scoped access can be reviewed. Do not assume changing workdir changes TEMP.' : '- Host commands use host TEMP/TMP. There is no isolated session TEMP available for these commands.'}
 - Commands start in the selected workdir; do not prepend ${isWindows ? 'cd or Set-Location' : 'cd'}.
 ${executionGuidance}
@@ -167,7 +175,7 @@ ${executionGuidance}
       `Run a ${shell} command in the current project. ` +
       (sandboxAvailable
         ? 'Commands run in the sandbox first; an exact failed call can request a one-time host retry.'
-        : 'Host execution requires separate manual Allow Once approval and administrator permission.'),
+        : 'Host execution requires separate command authorization and administrator permission.'),
     inputSchema: validatedToolSchema({
       type: 'object',
       properties: {
@@ -245,8 +253,18 @@ ${executionGuidance}
           approved?: boolean
           approvalWorkdir?: string
           approvalRetryOf?: string
+          approvalCommandIdentity?: string
         }
         const alreadyApproved = approvalContext.approved === true
+        let assessment: CommandApprovalAssessment | undefined
+        const assessedApprovalMatches = (cwd: string | undefined) =>
+          alreadyApproved &&
+          approvalContext.approvalWorkdir === cwd &&
+          (!approvalContext.approvalCommandIdentity ||
+            approvalContext.approvalCommandIdentity === assessment?.commandIdentity) &&
+          ((toolOptions as { approvalSource?: string }).approvalSource !== 'persistent' ||
+            (commandApprovalPolicy(assessment) === 'rememberable' &&
+              approvalContext.approvalCommandIdentity === assessment?.commandIdentity))
 
         let sandboxReady = false
         let sandboxError = context.sandboxUnavailableReason ?? 'No enforceable command sandbox is available'
@@ -303,39 +321,51 @@ ${executionGuidance}
                   shell,
                 })) ?? { unknown: true, operations: [], backend: context.backend })
               : undefined
+          assessment = await context.assessCommand?.(
+            {
+              command: input.command,
+              cwd,
+              shell,
+              executionMode: (plan?.backend ?? context.backend) === 'legacy' ? 'legacy' : 'sandbox',
+            },
+            toolOptions.abortSignal
+          )
           if (plan?.destructive)
             throw new Error(
               'Use delete_files for explicitly requested deletions; deletion commands cannot inherit sandbox command approval.'
             )
           const mxcBash = isWindows && shell === 'bash' && plan?.backend !== 'legacy'
-          if (
-            plan?.unknown &&
-            !mxcBash &&
-            !(
-              alreadyApproved &&
-              approvalContext.approvalWorkdir === cwd &&
-              (toolOptions as { approvalSource?: string }).approvalSource !== 'persistent'
-            )
-          )
-            throw new UserExecApprovalPausedError(
-              toolOptions.toolCallId,
-              input.command,
-              plan.backend === 'legacy'
-                ? 'Script or unknown command execution requires Allow Once. Legacy Windows execution uses application path checks and does not provide OS filesystem or network containment.'
-                : 'Script or unknown command execution requires Allow Once. Folder trust does not approve unknown effects or script execution.',
-              false,
-              cwd,
-              'once'
-            )
-          if (context.approvalMode === 'always_ask' && !plan?.unknown && !(isWindows && shell === 'bash')) {
-            if (!(alreadyApproved && approvalContext.approvalWorkdir === cwd))
-              throw new UserExecApprovalPausedError(
+          if (plan?.unknown && !mxcBash && !(alreadyApproved && assessedApprovalMatches(cwd)))
+            throw attachCommandAssessment(
+              new UserExecApprovalPausedError(
                 toolOptions.toolCallId,
                 input.command,
-                'Execution remains inside the OS sandbox.',
+                plan.backend === 'legacy'
+                  ? 'Command-specific authorization is required. Legacy Windows uses application path checks without OS filesystem or network containment.'
+                  : 'Command-specific authorization is required. Folder trust does not approve unknown effects or script execution.',
                 false,
                 cwd,
-                'rememberable'
+                commandApprovalPolicy(assessment)
+              ),
+              assessment
+            )
+          if (assessment?.assessment.critical && !assessedApprovalMatches(cwd))
+            throw attachCommandAssessment(
+              new UserExecApprovalPausedError(toolOptions.toolCallId, input.command, undefined, false, cwd, 'once'),
+              assessment
+            )
+          if (context.approvalMode === 'always_ask' && !plan?.unknown && !(isWindows && shell === 'bash')) {
+            if (!assessedApprovalMatches(cwd))
+              throw attachCommandAssessment(
+                new UserExecApprovalPausedError(
+                  toolOptions.toolCallId,
+                  input.command,
+                  'Execution remains inside the OS sandbox.',
+                  false,
+                  cwd,
+                  assessment ? commandApprovalPolicy(assessment) : 'rememberable'
+                ),
+                assessment
               )
           }
           let fileAccessTokens: string[] = []
@@ -347,11 +377,22 @@ ${executionGuidance}
                 { ...toolOptions, forceApproval: plan.assessment?.risk === 'medium' } as never
               )
             } catch (error) {
-              if (context.approvalMode === 'always_ask' && error instanceof FileMutationApprovalPausedError)
-                error.commandWorkdir = cwd
-              throw error
+              if (error instanceof FileMutationApprovalPausedError) error.commandWorkdir = cwd
+              throw error && typeof error === 'object' ? attachCommandAssessment(error, assessment) : error
             }
           }
+          if (assessment && !assessment.safe && !assessedApprovalMatches(cwd))
+            throw attachCommandAssessment(
+              new UserExecApprovalPausedError(
+                toolOptions.toolCallId,
+                input.command,
+                undefined,
+                false,
+                cwd,
+                commandApprovalPolicy(assessment)
+              ),
+              assessment
+            )
           const cancel = () => {
             void platform.sandboxKill?.({ sessionId: context.sessionId, toolCallId: toolOptions.toolCallId })
           }
@@ -359,6 +400,7 @@ ${executionGuidance}
           try {
             const result = await sandboxRunCommand({
               command: input.command,
+              ...(assessment?.commandIdentity ? { commandIdentity: assessment.commandIdentity } : {}),
               shell,
               workdir: cwd,
               timeout,
@@ -371,14 +413,23 @@ ${executionGuidance}
                     ? 'user'
                     : 'workspace',
             })
-            if (isWindows && shell === 'bash' && result.retryOf)
-              throw new CommandEscalationApprovalPausedError(
-                toolOptions.toolCallId,
-                input.command,
-                result.retryOf,
-                'Windows Bash/WSL cannot be confined by the current sandbox. This command will run with your account permissions outside sandbox filesystem and network protections. Allow Once is required.',
-                cwd
+            if (isWindows && shell === 'bash' && result.retryOf) {
+              assessment = await context.assessCommand?.(
+                { command: input.command, cwd, shell, executionMode: 'host' },
+                toolOptions.abortSignal
               )
+              throw attachCommandAssessment(
+                new CommandEscalationApprovalPausedError(
+                  toolOptions.toolCallId,
+                  input.command,
+                  result.retryOf,
+                  'Windows Bash/WSL cannot be confined by the current sandbox. This command requires host authorization and runs outside sandbox filesystem and network protections.',
+                  cwd,
+                  commandApprovalPolicy(assessment)
+                ),
+                assessment
+              )
+            }
             const executedCwd = result.cwd ?? cwd
             const output = compactCommandOutput(result.stdout, result.stderr, result.outputFile)
             context.onUsed?.()
@@ -399,7 +450,11 @@ ${executionGuidance}
           }
         }
 
-        const approvalMatchesCwd = alreadyApproved && approvalContext.approvalWorkdir === cwd
+        assessment = await context.assessCommand?.(
+          { command: input.command, cwd, shell, executionMode: 'host' },
+          toolOptions.abortSignal
+        )
+        const approvalMatchesCwd = assessedApprovalMatches(cwd)
         if (alreadyApproved && approvalContext.approvalRetryOf && !groundedEscalation) {
           throw new Error(retryResolutionError ?? 'The approved sandbox failure is no longer available.')
         }
@@ -414,29 +469,37 @@ ${executionGuidance}
           }
           if (!cwd) throw new Error('A workdir is required to retry a sandboxed command with host access')
           if (!approvalMatchesCwd) {
-            throw new CommandEscalationApprovalPausedError(
-              toolOptions.toolCallId,
-              input.command,
-              retryOf,
-              justification,
-              cwd
+            throw attachCommandAssessment(
+              new CommandEscalationApprovalPausedError(
+                toolOptions.toolCallId,
+                input.command,
+                retryOf,
+                justification,
+                cwd,
+                commandApprovalPolicy(assessment)
+              ),
+              assessment
             )
           }
         }
 
         if (!approvalMatchesCwd)
-          throw new UserExecApprovalPausedError(
-            toolOptions.toolCallId,
-            input.command,
-            `${sandboxError}. Host execution runs with your employee account permissions outside all sandbox filesystem and network protections.`,
-            false,
-            cwd,
-            'once'
+          throw attachCommandAssessment(
+            new UserExecApprovalPausedError(
+              toolOptions.toolCallId,
+              input.command,
+              `${sandboxError}. Host execution runs with your employee account permissions outside all sandbox filesystem and network protections.`,
+              false,
+              cwd,
+              commandApprovalPolicy(assessment)
+            ),
+            assessment
           )
         const approvalSource: UserExecApprovalSource = 'user'
 
         throwIfAborted(toolOptions.abortSignal)
         const hostApprovalToken = await skillsController.approveHostExecution(input.command, {
+          ...(assessment?.commandIdentity ? { commandIdentity: assessment.commandIdentity } : {}),
           cwd,
           sessionId: context.sessionId,
           toolCallId: toolOptions.toolCallId,
@@ -452,6 +515,7 @@ ${executionGuidance}
         toolOptions.abortSignal?.addEventListener('abort', cancel, { once: true })
         try {
           const result = await skillsController.userExec(input.command, {
+            ...(assessment?.commandIdentity ? { commandIdentity: assessment.commandIdentity } : {}),
             ...(cwd ? { cwd } : {}),
             timeout,
             sessionId: context.sessionId,

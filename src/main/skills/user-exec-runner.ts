@@ -21,6 +21,7 @@ import { resolveWindowsPowerShell } from '../windows-powershell'
 const log = getLogger('skills:user-exec')
 
 export interface UserExecParams {
+  commandIdentity?: string
   command: string
   cwd?: string
   timeout?: number
@@ -48,6 +49,7 @@ interface ActiveUserExecCommand {
 }
 
 interface UserExecEntry {
+  commandIdentity?: string
   command: string
   cwd?: string
   retryOf?: string
@@ -470,7 +472,8 @@ export function createUserExecRunner(
           existing.retryOf !== params.retryOf ||
           existing.shell !== params.shell ||
           existing.baseCwd !== params.baseCwd ||
-          existing.injectBundledNode !== params.injectBundledNode
+          existing.injectBundledNode !== params.injectBundledNode ||
+          existing.commandIdentity !== params.commandIdentity
         ) {
           return Promise.resolve({
             success: false,
@@ -489,6 +492,7 @@ export function createUserExecRunner(
         shell: params.shell,
         baseCwd: params.baseCwd,
         injectBundledNode: params.injectBundledNode,
+        commandIdentity: params.commandIdentity,
         promise: Promise.resolve().then(() => execute(params)),
       }
       entries.set(key, entry)

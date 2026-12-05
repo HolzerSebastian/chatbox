@@ -414,6 +414,7 @@ export default class DesktopPlatform implements Platform {
   }
 
   public async sandboxExecCode(params: {
+    commandIdentity?: string
     code: string
     language: SandboxExecLanguage
     timeout?: number
@@ -451,6 +452,7 @@ export default class DesktopPlatform implements Platform {
   }
 
   public async sandboxRunCommand(params: {
+    commandIdentity?: string
     command: string
     shell: 'bash' | 'powershell'
     workdir?: string
@@ -461,6 +463,14 @@ export default class DesktopPlatform implements Platform {
     approvalSource?: import('@shared/types/user-exec').UserExecApprovalSource
   }): Promise<import('@shared/sandbox-provider').SandboxRunCommandResult> {
     return this.ipc.invoke('sandbox:run-command', params)
+  }
+  public sandboxCommandIdentity(params: {
+    command: string
+    cwd: string
+    shell: string
+    executionMode: 'host' | 'work-mode'
+  }): Promise<string> {
+    return this.ipc.invoke('sandbox:command-identity', params)
   }
   public sandboxManagedPolicy(): Promise<{
     policy: import('@shared/work-mode-policy').ManagedWorkPolicy

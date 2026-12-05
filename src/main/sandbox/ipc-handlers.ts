@@ -6,6 +6,7 @@ import type { SandboxExecLanguage } from '../../shared/sandbox-provider'
 import { getSettings } from '../store-node'
 import { getLogger } from '../util'
 import { fetchApprovedWorkUrl } from '../work-network'
+import { describeCommandIdentity } from './command-identity'
 import { describeFileAccess, fileAccessApprovals } from './file-access'
 import {
   checkAvailability,
@@ -47,6 +48,9 @@ const log = getLogger('sandbox:ipc-handlers')
 const approvedUrls = new Map<string, { owner: number; url: string; expires: number }>()
 
 export function registerSandboxIPCHandlers() {
+  ipcMain.handle('sandbox:command-identity', (_event, params: Parameters<typeof describeCommandIdentity>[0]) =>
+    describeCommandIdentity(params)
+  )
   configureSandboxPreferences(() => getSettings().sandbox)
   ipcMain.handle('sandbox:managed-policy', () => {
     const policy = getManagedWorkPolicy()
@@ -137,6 +141,7 @@ export function registerSandboxIPCHandlers() {
       event,
       params: {
         code: string
+        commandIdentity?: string
         language: SandboxExecLanguage
         timeout?: number
         sessionId?: string
@@ -159,6 +164,7 @@ export function registerSandboxIPCHandlers() {
         // Never spread renderer input into privileged internal launch fields.
         return await execCode({
           code: params.code,
+          commandIdentity: params.commandIdentity,
           language: params.language,
           timeout: params.timeout,
           sessionId: params.sessionId,
@@ -181,6 +187,7 @@ export function registerSandboxIPCHandlers() {
       event,
       params: {
         command: string
+        commandIdentity?: string
         shell: 'bash' | 'powershell'
         workdir?: string
         timeout?: number
@@ -197,6 +204,7 @@ export function registerSandboxIPCHandlers() {
         )
         return await runSandboxCommand({
           command: params.command,
+          commandIdentity: params.commandIdentity,
           shell: params.shell,
           workdir: params.workdir,
           timeout: params.timeout,

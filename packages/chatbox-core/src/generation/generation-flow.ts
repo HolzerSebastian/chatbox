@@ -1,3 +1,4 @@
+import { type ApprovalAssessment, ApprovalAssessmentSchema } from '@shared/approval-assessment'
 import type { ModelStreamPart } from '@shared/models/types'
 import type {
   AppActionApprovalDetails,
@@ -44,12 +45,18 @@ export function createPausedToolCallExecutionContext(
   approvalCapability?: FileAccessCapability
   approvalCapabilities?: FileAccessCapability[]
   approvalDetails?: AppActionApprovalDetails
+  approvalCommandIdentity?: string
   abortSignal?: AbortSignal
 } {
   // Approval is scoped to the exact call the user reviewed. Never infer authorization
   // from batch membership: a sibling call must pass through its own approval gate.
   const approved = part.toolCallId === approvedToolCallId
   return {
+    ...(approved &&
+    (part.pauseReason?.type === 'user_exec_approval' || part.pauseReason?.type === 'command_escalation_approval') &&
+    part.pauseReason.commandIdentity
+      ? { approvalCommandIdentity: part.pauseReason.commandIdentity }
+      : {}),
     toolCallId: part.toolCallId,
     approved,
     ...(approved && part.pauseReason?.type === 'file_mutation_approval' && part.pauseReason.capabilities
@@ -200,16 +207,23 @@ function isAppActionApprovalPausedError(error: unknown): error is AppActionPause
   )
 }
 
-function approvalPolicyFields(error: unknown): { approvalPolicy?: 'once' | 'rememberable' } {
-  if (
-    error &&
-    typeof error === 'object' &&
-    'approvalPolicy' in error &&
-    (error.approvalPolicy === 'once' || error.approvalPolicy === 'rememberable')
-  ) {
-    return { approvalPolicy: error.approvalPolicy }
+function approvalPolicyFields(error: unknown): {
+  approvalPolicy?: 'once' | 'rememberable'
+  assessment?: ApprovalAssessment
+  commandIdentity?: string
+} {
+  if (!error || typeof error !== 'object') return {}
+  const value = error as Record<string, unknown>
+  const assessment = ApprovalAssessmentSchema.safeParse(value.assessment)
+  return {
+    ...(value.approvalPolicy === 'once' || value.approvalPolicy === 'rememberable'
+      ? { approvalPolicy: value.approvalPolicy }
+      : {}),
+    ...(assessment.success ? { assessment: assessment.data } : {}),
+    ...(typeof value.commandIdentity === 'string' && /^[a-f0-9]{64}$/.test(value.commandIdentity)
+      ? { commandIdentity: value.commandIdentity }
+      : {}),
   }
-  return {}
 }
 
 export function getToolCallPause(error: unknown): {

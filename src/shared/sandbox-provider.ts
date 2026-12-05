@@ -156,6 +156,7 @@ export interface SandboxProvider {
 
   /** Execute code in the sandbox */
   exec(params: {
+    commandIdentity?: string
     code: string
     language: SandboxExecLanguage
     timeout?: number
@@ -167,6 +168,7 @@ export interface SandboxProvider {
 
   /** Execute one platform shell command under the configured local sandbox. */
   runCommand?(params: {
+    commandIdentity?: string
     command: string
     shell: 'bash' | 'powershell'
     workdir?: string

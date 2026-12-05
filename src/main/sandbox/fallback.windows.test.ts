@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, test, vi } from 'vitest'
@@ -21,6 +21,7 @@ vi.mock('./mxc', async (importOriginal) => ({
 
 import { DEFAULT_MANAGED_WORK_POLICY } from '../../shared/work-mode-policy'
 import { assertHostExecutionPermitted } from '../host-execution-approval'
+import { describeCommandIdentity } from './command-identity'
 import { describeFileAccess } from './file-access'
 import {
   checkAvailability,
@@ -32,6 +33,7 @@ import {
   runSandboxCommand,
   writeFile,
 } from './manager'
+import { mxcSystemPaths } from './mxc'
 import { configureSandboxPreferences, getSandboxBackendStatus } from './preferences'
 
 let sessionId: string | undefined
@@ -75,6 +77,20 @@ describe.skipIf(process.platform !== 'win32')('automatic Legacy fallback with na
     })
     expect(result, result.stderr).toMatchObject({ exitCode: 0, sandboxed: false, cwd: root })
     expect(readFileSync(path.join(root, 'project.txt'), 'utf8').trim()).toBe('legacy fixture')
+    const profile = await runSandboxCommand({
+      sessionId,
+      toolCallId: 'profile',
+      shell: 'powershell',
+      command:
+        "[pscustomobject]@{LocalAppData=$env:LOCALAPPDATA;KnownFolder=[Environment]::GetFolderPath('LocalApplicationData')} | ConvertTo-Json -Compress",
+    })
+    expect(profile, profile.stderr).toMatchObject({ exitCode: 0, sandboxed: false })
+    const directories = JSON.parse(profile.stdout.trim())
+    expect(path.relative(mxcSystemPaths().localAppData, directories.LocalAppData)).toBe('')
+    expect(path.relative(mxcSystemPaths().localAppData, directories.KnownFolder)).toBe('')
+    expect(
+      existsSync(path.join(root, 'AppData', 'Local', 'Microsoft', 'PowerShell', 'StartupProfileData-NonInteractive'))
+    ).toBe(false)
     const tempResult = await execCode({
       sessionId,
       language: 'node',
@@ -92,7 +108,18 @@ describe.skipIf(process.platform !== 'win32')('automatic Legacy fallback with na
     expect(await writeFile(path.join(root, '..', 'outside.txt'), 'denied', sessionId)).toMatchObject({ success: false })
     expect(describeFileAccess(path.join(root, 'project.txt'), 'read').executionMode).toBe('legacy')
     expect(preferences.backend).toBe('mxc')
+    const guardedCode = "require('fs').writeFileSync('should-not-run.txt','wrong mode')"
+    const commandIdentity = describeCommandIdentity({
+      command: guardedCode,
+      cwd: root,
+      shell: 'node',
+      executionMode: 'work-mode',
+    })
     state.supported = true
     expect(getSandboxBackendStatus()).toEqual({ backend: 'mxc' })
+    await expect(execCode({ sessionId, language: 'node', code: guardedCode, commandIdentity })).rejects.toThrow(
+      'authorization context changed'
+    )
+    expect(existsSync(path.join(root, 'should-not-run.txt'))).toBe(false)
   }, 30_000)
 })

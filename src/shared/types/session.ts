@@ -1,5 +1,6 @@
 import type { JSONValue, ProviderMetadata } from 'ai'
 import { z } from 'zod'
+import { ApprovalAssessmentSchema } from '../approval-assessment'
 import { FileDeletionApprovalDetailsSchema } from '../file-deletion'
 import { SessionSettingsSchema } from '../types/settings'
 import { FileAccessCapabilitySchema } from '../work-mode-policy'
@@ -255,6 +256,11 @@ export const MessageToolCallPartSchema = z.object({
       }),
       z.object({
         type: z.literal('user_exec_approval'),
+        assessment: ApprovalAssessmentSchema.optional(),
+        commandIdentity: z
+          .string()
+          .regex(/^[a-f0-9]{64}$/)
+          .optional(),
         approvalPolicy: z.enum(['once', 'rememberable']).optional(),
         command: z.string(),
         explanation: z.string().optional(),
@@ -263,6 +269,11 @@ export const MessageToolCallPartSchema = z.object({
       }),
       z.object({
         type: z.literal('command_escalation_approval'),
+        assessment: ApprovalAssessmentSchema.optional(),
+        commandIdentity: z
+          .string()
+          .regex(/^[a-f0-9]{64}$/)
+          .optional(),
         approvalPolicy: z.enum(['once', 'rememberable']).optional(),
         command: z.string(),
         retryOf: z.string(),
@@ -271,6 +282,7 @@ export const MessageToolCallPartSchema = z.object({
       }),
       z.object({
         type: z.literal('file_mutation_approval'),
+        assessment: ApprovalAssessmentSchema.optional(),
         capability: FileAccessCapabilitySchema.optional(),
         capabilities: z.array(FileAccessCapabilitySchema).min(1).max(32).optional(),
         /** Previously reviewed command cwd while this exact invocation awaits file access. */
@@ -291,6 +303,7 @@ export const MessageToolCallPartSchema = z.object({
       }),
       z.object({
         type: z.literal('app_action_approval'),
+        assessment: ApprovalAssessmentSchema.optional(),
         approvalPolicy: z.enum(['once', 'rememberable']).optional(),
         action: z.string(),
         title: z.string(),

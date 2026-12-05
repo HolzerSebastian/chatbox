@@ -276,6 +276,35 @@ function withImageCount(count: number): MessageToolCallPart {
 const chargedImageApproval = withImageCount(3)
 
 describe('PendingActionBar', () => {
+  it('shows assessed summary and emoji risk before the exact command and keeps reason below', () => {
+    const part = pausedPart({
+      toolName: 'run_command',
+      pauseReason: {
+        type: 'user_exec_approval',
+        command: 'custom-command',
+        workdir: '/repo',
+        approvalPolicy: 'rememberable',
+        commandIdentity: 'a'.repeat(64),
+        assessment: {
+          summary: 'Creates the requested fixture.',
+          reason: 'A reversible project write.',
+          riskLevel: 'medium',
+          critical: false,
+          decision: 'review',
+          provider: 'openai',
+          model: 'fast',
+        },
+      },
+    })
+    renderBar(makeSession([part]))
+    const summary = screen.getByText('Creates the requested fixture.')
+    const command = screen.getByText('custom-command')
+    const reason = screen.getByText('A reversible project write.')
+    expect(summary.compareDocumentPosition(command) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(command.compareDocumentPosition(reason) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(screen.getByText('🟡 Medium risk')).toBeTruthy()
+    expect(screen.getAllByRole('button', { name: /Allow/ }).length).toBeGreaterThan(0)
+  })
   beforeAll(() => {
     Object.defineProperty(window, 'matchMedia', {
       writable: true,

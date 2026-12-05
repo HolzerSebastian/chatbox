@@ -14,6 +14,13 @@ import type { ModelMessage, ToolSet } from 'ai'
 import { trackAgentModeFullAccessBypass } from '@/analytics/agent-mode'
 import { languageNameMap } from '@/i18n/locales'
 import { resolveApprovalProjectId } from '@/packages/approval-project'
+import {
+  attachCommandAssessment,
+  type CommandAssessor,
+  commandApprovalPolicy,
+  createCommandAssessor,
+  withApprovalAssessments,
+} from '@/packages/command-approval-assessment'
 import { mcpController } from '@/packages/mcp/controller'
 import { generateCommandExplanation } from '@/packages/model-calls/command-explanation'
 import { buildAgentMemoryTools, buildPausedAgentMemoryTools } from '@/packages/model-calls/toolsets/agent-memory'
@@ -418,6 +425,17 @@ When you create a Git commit that includes code changes, append this exact trail
   }
 
   let codeExecToolSet: ReturnType<typeof buildCodeExecutionTools> | null = null
+  const assessmentSessionId = options.sessionId ?? commandExecution?.sessionId ?? codeExecution?.sessionId ?? 'approval'
+  const assessCommand = createCommandAssessor(
+    options.sessionSettings ?? ({} as SessionSettings),
+    assessmentSessionId,
+    options.userRequest ??
+      options.messages
+        .filter((message) => message.role === 'user')
+        .map((message) => getMessageText(message, false, false))
+        .slice(-3)
+        .join('\n')
+  )
   const localProvider = codeExecution?.provider ?? commandExecution?.provider
   const sandboxConfiguration =
     includeAgentTools && localProvider?.type === 'local' ? await platform.sandboxManagedPolicy?.() : undefined
@@ -442,6 +460,8 @@ When you create a Git commit that includes code changes, append this exact trail
       ...codeExecution,
       backend: sandboxConfiguration?.backend,
       scriptTool: exposesCodeExecution ? 'code_execution' : 'run_command',
+      approvalMode: commandApprovalMode,
+      assessCommand,
     })
     sandboxWorkingDirectory = await codeExecution.provider
       .resolveWorkingDirectory(codeExecution.sessionId)
@@ -482,29 +502,6 @@ When you create a Git commit that includes code changes, append this exact trail
   if (codeExecToolSet) {
     if (exposesCodeExecution) {
       tools = { ...tools, ...codeExecToolSet.tools }
-      const legacyCodeExecution = tools.code_execution
-      if (commandApprovalMode === 'always_ask' && legacyCodeExecution?.execute) {
-        const executeLegacyCode = legacyCodeExecution.execute
-        tools.code_execution = {
-          ...legacyCodeExecution,
-          execute: async (input, toolOptions) => {
-            const alreadyApproved = (toolOptions as typeof toolOptions & { approved?: boolean }).approved === true
-            if (!alreadyApproved) {
-              const codeInput = input as { code: string; language?: string }
-              const language = codeInput.language ?? 'node'
-              throw new UserExecApprovalPausedError(
-                toolOptions.toolCallId,
-                `${language} (legacy code_execution):\n${codeInput.code}`,
-                undefined,
-                undefined,
-                undefined,
-                'rememberable'
-              )
-            }
-            return await executeLegacyCode(input, toolOptions)
-          },
-        }
-      }
     } else {
       const nonCommandTools = { ...codeExecToolSet.tools }
       delete nonCommandTools.code_execution
@@ -527,6 +524,7 @@ When you create a Git commit that includes code changes, append this exact trail
       .map((message) => getMessageText(message, true, false).slice(0, 500))
     const userContext = recentUserMsgs.join('\n---\n')
     const runCommand = buildRunCommandTool({
+      assessCommand,
       sessionId: commandExecution.sessionId,
       backend: sandboxConfiguration?.backend,
       platform: commandPlatform,
@@ -676,7 +674,7 @@ When you create a Git commit that includes code changes, append this exact trail
       instructions += chatboxCliToolSet.description
       tools = { ...tools, ...chatboxCliToolSet.tools }
     }
-    if (legacyCommandTools) tools.user_exec = buildUserExecTool(options)
+    if (legacyCommandTools) tools.user_exec = buildUserExecTool(options, assessCommand)
     if (codeExecution) {
       tools.install_skill = buildInstallSkillTool(options)
     }
@@ -709,6 +707,13 @@ When you create a Git commit that includes code changes, append this exact trail
     instructions = buildToolUseCommunicationInstruction() + instructions
   }
 
+  if (includeAgentTools) {
+    tools = withApprovalAssessments(
+      tools,
+      assessCommand,
+      sandboxConfiguration?.backend === 'legacy' ? 'legacy' : localProvider ? 'sandbox' : 'host'
+    )
+  }
   if (includeAgentTools && commandApprovalMode === 'smart') {
     const approvalSessionId = options.sessionId ?? commandExecution?.sessionId ?? codeExecution?.sessionId
     tools = withRememberedApprovals(tools, {
@@ -844,7 +849,7 @@ function buildInstallSkillTool(options: BuildToolsOptions): ToolSet[string] {
   }
 }
 
-function buildUserExecTool(options: BuildToolsOptions): ToolSet[string] {
+function buildUserExecTool(options: BuildToolsOptions, assessCommand: CommandAssessor): ToolSet[string] {
   const commandApprovalMode = resolveCommandApprovalMode(options.sessionSettings ?? {})
   const agentFullAccess = commandApprovalMode === 'full_access'
   const sessionId = options.sessionId ?? options.codeExecution?.sessionId
@@ -866,11 +871,7 @@ function buildUserExecTool(options: BuildToolsOptions): ToolSet[string] {
         ? 'Prefer code_execution (sandbox) for work that does not need the host environment. '
         : '') +
       'Runs PowerShell on Windows and Bash on macOS/Linux with full system access. ' +
-      (agentFullAccess
-        ? 'Full Access is enabled, so commands run without per-command approval.'
-        : commandApprovalMode === 'always_ask'
-          ? 'Every command requires user approval.'
-          : 'Clearly safe commands may be approved automatically; other commands require user approval.'),
+      'Normal commands support exact remembered approvals; critical operations require fresh approval. Managed policy still applies.',
     inputSchema: validatedToolSchema({
       type: 'object',
       properties: {
@@ -892,7 +893,12 @@ function buildUserExecTool(options: BuildToolsOptions): ToolSet[string] {
         return existingExecution.promise
       }
 
-      const approvalContext = toolOptions as typeof toolOptions & { approved?: boolean; approvalWorkdir?: string }
+      const approvalContext = toolOptions as typeof toolOptions & {
+        approved?: boolean
+        approvalWorkdir?: string
+        approvalCommandIdentity?: string
+        approvalSource?: string
+      }
       const alreadyApproved = approvalContext.approved
       let hostExecutionStarted = false
       const execution = Promise.resolve().then(async (): Promise<UserExecResult> => {
@@ -918,17 +924,33 @@ function buildUserExecTool(options: BuildToolsOptions): ToolSet[string] {
               }
             : undefined
 
+        const shell = (await platform.getPlatform()) === 'win32' ? 'powershell' : 'bash'
+        const assessment = await assessCommand(
+          { command: execInput.command, cwd: userExecWorkingDirectory, shell, executionMode: 'host' },
+          toolOptions.abortSignal
+        )
         let approvalSource: UserExecApprovalSource
-        if (alreadyApproved && approvalContext.approvalWorkdir === userExecWorkingDirectory) {
+        if (
+          alreadyApproved &&
+          approvalContext.approvalWorkdir === userExecWorkingDirectory &&
+          (!approvalContext.approvalCommandIdentity ||
+            approvalContext.approvalCommandIdentity === assessment.commandIdentity) &&
+          (approvalContext.approvalSource !== 'persistent' ||
+            (commandApprovalPolicy(assessment) === 'rememberable' &&
+              approvalContext.approvalCommandIdentity === assessment.commandIdentity))
+        ) {
           approvalSource = 'user'
         } else {
-          throw new UserExecApprovalPausedError(
-            toolOptions.toolCallId,
-            execInput.command,
-            'Host execution runs with your employee account permissions outside all sandbox filesystem and network protections.',
-            undefined,
-            userExecWorkingDirectory,
-            'once'
+          throw attachCommandAssessment(
+            new UserExecApprovalPausedError(
+              toolOptions.toolCallId,
+              execInput.command,
+              'Host execution runs with your employee account permissions outside all sandbox filesystem and network protections.',
+              undefined,
+              userExecWorkingDirectory,
+              commandApprovalPolicy(assessment)
+            ),
+            assessment
           )
         }
 
@@ -941,6 +963,7 @@ function buildUserExecTool(options: BuildToolsOptions): ToolSet[string] {
         if (!sessionId || !userExecWorkingDirectory)
           throw new Error('Host execution requires a chat and explicit working directory')
         const hostApprovalToken = await skillsController.approveHostExecution(execInput.command, {
+          ...(assessment.commandIdentity ? { commandIdentity: assessment.commandIdentity } : {}),
           cwd: userExecWorkingDirectory,
           sessionId,
           toolCallId: toolOptions.toolCallId,
@@ -953,6 +976,7 @@ function buildUserExecTool(options: BuildToolsOptions): ToolSet[string] {
         let result: Awaited<ReturnType<typeof skillsController.userExec>>
         try {
           result = await skillsController.userExec(execInput.command, {
+            ...(assessment.commandIdentity ? { commandIdentity: assessment.commandIdentity } : {}),
             ...(userExecWorkingDirectory ? { cwd: userExecWorkingDirectory } : {}),
             sessionId,
             toolCallId: toolOptions.toolCallId,

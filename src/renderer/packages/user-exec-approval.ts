@@ -1,5 +1,6 @@
 /** User exec approval assessment and persistent-pause errors. */
 
+import type { ApprovalAssessment } from '@shared/approval-assessment'
 import type { FileMutationApprovalStats } from '@shared/types'
 import type { UserExecApprovalSource } from '@shared/types/user-exec'
 import type { FileAccessCapability } from '@shared/work-mode-policy'
@@ -42,7 +43,7 @@ export class CommandEscalationApprovalPausedError extends Error {
     readonly retryOf: string,
     readonly justification: string,
     readonly workdir: string,
-    readonly approvalPolicy: 'once' = 'once'
+    readonly approvalPolicy: 'once' | 'rememberable' = 'once'
   ) {
     super(`User approval required before retrying command with full access: ${command}`)
     this.name = 'CommandEscalationApprovalPausedError'
@@ -75,7 +76,7 @@ async function generateApprovalAssessment(
   command: string,
   explanationCtx: ExplanationContext | undefined,
   signal?: AbortSignal
-): Promise<{ explanation?: string; explanationError?: boolean; safe?: boolean }> {
+): Promise<{ explanation?: string; explanationError?: boolean; safe?: boolean; assessment?: ApprovalAssessment }> {
   if (!explanationCtx) return {}
 
   try {
@@ -85,6 +86,7 @@ async function generateApprovalAssessment(
     return {
       explanation: result.explanation ? result.explanation.slice(0, MAX_PERSISTED_EXPLANATION_LENGTH) : undefined,
       safe: Boolean(result.explanation) && result.safe,
+      assessment: result.assessment,
     }
   } catch (error) {
     if (isAbortError(error)) throw error
@@ -101,27 +103,37 @@ export async function requestUserExecApproval(
   approvalPolicy?: 'once' | 'rememberable',
   executionContext?: CommandSecurityContext
 ): Promise<UserExecApprovalSource> {
-  if (approvalPolicy === 'once') {
+  const { explanation, explanationError, safe, assessment } = await generateApprovalAssessment(
+    command,
+    explanationCtx,
+    signal
+  )
+  if (approvalPolicy === 'once' || assessment?.critical) {
     throwIfAborted(signal)
-    throw new UserExecApprovalPausedError(toolCallId, command, undefined, undefined, workdir, 'once')
+    throw Object.assign(
+      new UserExecApprovalPausedError(toolCallId, command, explanation, explanationError, workdir, 'once'),
+      { assessment }
+    )
   }
   throwIfAborted(signal)
   // Automatic classification is advisory only. Native host callers use the once-only boundary.
-  if (isCommandAutoApprovable(command, executionContext)) {
+  if (safe && isCommandAutoApprovable(command, executionContext)) {
     return 'whitelist'
   }
 
   const aiEligibility = getAiAutoApprovalEligibility(command, executionContext)
-  const { explanation, explanationError, safe } = await generateApprovalAssessment(command, explanationCtx, signal)
   if (aiEligibility.eligible && safe) return 'ai'
 
-  throw new UserExecApprovalPausedError(
-    toolCallId,
-    command,
-    explanation,
-    explanationError,
-    workdir,
-    executionContext?.executionMode === 'sandbox' ? approvalPolicy : 'once'
+  throw Object.assign(
+    new UserExecApprovalPausedError(
+      toolCallId,
+      command,
+      explanation,
+      explanationError,
+      workdir,
+      executionContext?.executionMode === 'sandbox' ? approvalPolicy : 'once'
+    ),
+    { assessment }
   )
 }
 

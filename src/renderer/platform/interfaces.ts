@@ -206,6 +206,7 @@ export interface Platform extends Storage {
   // Single code-execution entry point for all platforms: code is fed to the sandboxed process
   // via stdin (macOS/Linux under SRT confinement, Windows natively with no OS sandbox).
   sandboxExecCode?(params: {
+    commandIdentity?: string
     code: string
     language: SandboxExecLanguage
     timeout?: number
@@ -220,6 +221,12 @@ export interface Platform extends Storage {
     path: string
     access: 'read' | 'write'
   }): Promise<import('@shared/work-mode-policy').FileAccessPlan>
+  sandboxCommandIdentity?(params: {
+    command: string
+    cwd: string
+    shell: string
+    executionMode: 'host' | 'work-mode'
+  }): Promise<string>
   sandboxManagedPolicy?(): Promise<{
     policy: import('@shared/work-mode-policy').ManagedWorkPolicy
     backend: 'mxc' | 'legacy' | 'srt'
@@ -237,6 +244,7 @@ export interface Platform extends Storage {
     automatic?: boolean
   }): Promise<string>
   sandboxRunCommand?(params: {
+    commandIdentity?: string
     command: string
     shell: 'bash' | 'powershell'
     workdir?: string

@@ -64,6 +64,7 @@ import {
   readAttachmentSeedManifest,
   recordAttachmentSeed,
 } from './attachment-seed-store'
+import { assertCommandIdentity } from './command-identity'
 import { buildSandboxStdinScript, stripCodesignNoise } from './exec-script'
 import { prepareMxcFileAccess } from './file-access'
 import { buildSandboxReadScript } from './file-read'
@@ -1035,6 +1036,7 @@ async function execHarmonyNodeCode(params: {
  * HarmonyOS initialization is disabled until an enforceable backend is available.
  */
 export async function execCode(params: {
+  commandIdentity?: string
   code: string
   language: SandboxExecLanguage
   timeout?: number
@@ -1080,6 +1082,13 @@ export async function execCode(params: {
       launchFailed: true,
     }
   const cwd = params.cwd ?? session.workingDirectory ?? undefined
+  if (params.commandIdentity !== undefined) {
+    if (!cwd) throw new Error('Command authorization requires a working directory')
+    assertCommandIdentity(
+      { command: params.code, cwd, shell: params.language, executionMode: 'work-mode' },
+      params.commandIdentity
+    )
+  }
   if (isWindows && params.language === 'powershell' && cwd) {
     const plan = classifyPowerShell(params.code, cwd)
     if (plan.failed) throw new Error('PowerShell planning failed; the command was not attempted')
@@ -1164,9 +1173,10 @@ export async function execCode(params: {
     envOverrides.GIT_CONFIG_NOSYSTEM = '1'
     envOverrides.GIT_CONFIG_GLOBAL = path.join(session.workingDirectory, '.kid-chat', 'gitconfig')
     if (isWindows) {
-      if (process.env.LOCALAPPDATA) envOverrides.LOCALAPPDATA = process.env.LOCALAPPDATA
+      envOverrides.LOCALAPPDATA = mxcSystemPaths().localAppData
+      if (legacyWindows) envOverrides.APPDATA = path.join(userInfo().homedir, 'AppData', 'Roaming')
       // Keep tool defaults inside the workspace; MXC enforces the actual boundary.
-      envOverrides.USERPROFILE = session.workingDirectory
+      envOverrides.USERPROFILE = legacyWindows ? userInfo().homedir : session.workingDirectory
     }
   }
 
@@ -1481,6 +1491,7 @@ const SANDBOX_DENIAL_PATTERNS = [
 
 /** Execute one model-facing shell command under confinement and retain failed-call identity for an optional retry. */
 export async function runSandboxCommand(params: {
+  commandIdentity?: string
   command: string
   shell: 'bash' | 'powershell'
   workdir?: string
@@ -1514,6 +1525,7 @@ export async function runSandboxCommand(params: {
 
   const result = await execCode({
     code: params.command,
+    commandIdentity: params.commandIdentity,
     language: params.shell,
     timeout: params.timeout,
     cwd,

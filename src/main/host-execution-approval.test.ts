@@ -4,11 +4,12 @@ import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 
 const { readPolicy } = vi.hoisted(() => ({ readPolicy: vi.fn() }))
-vi.mock('./sandbox/mxc', () => ({ readWindowsManagedWorkPolicy: readPolicy }))
+vi.mock('./sandbox/mxc', () => ({ readWindowsManagedWorkPolicy: readPolicy, isLocalWindowsPath: () => true }))
 vi.mock('./work-mode-policy', () => ({ readUnixManagedWorkPolicy: readPolicy }))
 
 import { DEFAULT_MANAGED_WORK_POLICY } from '../shared/work-mode-policy'
 import { HostExecutionApprovals } from './host-execution-approval'
+import { describeCommandIdentity } from './sandbox/command-identity'
 
 let cwd: string
 beforeEach(() => {
@@ -24,6 +25,18 @@ afterEach(() => {
   rmSync(cwd, { recursive: true, force: true })
 })
 describe('main-process host authorization', () => {
+  test('revalidates a remembered command boundary before issuing and consuming host tokens', () => {
+    const shell = process.platform === 'win32' ? ('powershell' as const) : ('bash' as const)
+    const params = { command: 'echo allowed', cwd, sessionId: 'chat', toolCallId: 'call', shell }
+    const commandIdentity = describeCommandIdentity({ ...params, executionMode: 'host' })
+    const approvals = new HostExecutionApprovals()
+    const token = approvals.issue(1, { ...params, commandIdentity })
+    readPolicy.mockReturnValue({ ...readPolicy(), networkMode: 'internet_only' })
+    expect(() => approvals.consume(1, { ...params, commandIdentity, hostApprovalToken: token })).toThrow(
+      'authorization context changed'
+    )
+    expect(() => approvals.issue(1, { ...params, commandIdentity })).toThrow('authorization context changed')
+  })
   test.each(['internet_only', 'internet_and_localhost', 'whitelisted_internal'] as const)(
     'permits a manual host token without broadening %s broker policy',
     (networkMode) => {

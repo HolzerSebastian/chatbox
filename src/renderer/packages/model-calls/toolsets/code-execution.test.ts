@@ -54,6 +54,49 @@ async function toModelOutput(tool: unknown, output: unknown) {
 }
 
 describe('buildCodeExecutionTools', () => {
+  test('normal Legacy scripts support a remembered exact grant and still get a current assessment', async () => {
+    const provider = createMockProvider()
+    provider.getStatus.mockResolvedValue({ initialized: true, workingDirectory: 'C:/project' })
+    const assessCommand = vi.fn().mockResolvedValue({
+      assessment: {
+        summary: 'Creates a test file.',
+        reason: 'Reversible.',
+        riskLevel: 'low',
+        critical: false,
+        decision: 'approve',
+        provider: 'openai',
+        model: 'fast',
+        executionMode: 'legacy',
+      },
+      safe: true,
+      commandIdentity: 'a'.repeat(64),
+    })
+    const { tools } = buildCodeExecutionTools({
+      sessionId: 'chat',
+      files: [],
+      provider,
+      backend: 'legacy',
+      assessCommand,
+    })
+    await expect(
+      tools.code_execution.execute!({ code: 'custom code', language: 'node' }, {
+        toolCallId: 'first',
+        messages: [],
+      } as never)
+    ).rejects.toMatchObject({ approvalPolicy: 'rememberable' })
+    await expect(
+      tools.code_execution.execute!({ code: 'custom code', language: 'node' }, {
+        toolCallId: 'second',
+        messages: [],
+        approved: true,
+        approvalWorkdir: 'C:/project',
+        approvalCommandIdentity: 'a'.repeat(64),
+        approvalSource: 'persistent',
+      } as never)
+    ).resolves.toMatchObject({ exitCode: 0 })
+    expect(assessCommand).toHaveBeenCalledTimes(2)
+    expect(provider.exec).toHaveBeenCalledOnce()
+  })
   let mockProvider: ReturnType<typeof createMockProvider>
 
   beforeEach(() => {
