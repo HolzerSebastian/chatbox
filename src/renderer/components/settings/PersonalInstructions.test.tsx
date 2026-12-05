@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { MantineProvider } from '@mantine/core'
+import { DEFAULT_PERSONAL_AGENT_INSTRUCTIONS } from '@shared/kid-defaults'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { PersonalInstructionsEditor, UserConfigurationFolder, usePersonalInstructions } from './PersonalInstructions'
@@ -40,6 +41,37 @@ describe('personal instruction settings', () => {
     )
   })
   afterEach(cleanup)
+  it('resets only the draft and writes the default only after Save', async () => {
+    render(<Settings />)
+    const editor = await screen.findByLabelText('Agents.md')
+    await waitFor(() => expect((editor as HTMLTextAreaElement).value).toBe(initial.content))
+    fireEvent.click(screen.getByText('Reset to Default'))
+    expect((editor as HTMLTextAreaElement).value).toBe(DEFAULT_PERSONAL_AGENT_INSTRUCTIONS)
+    expect((screen.getByText('Save').closest('button') as HTMLButtonElement).disabled).toBe(false)
+    expect(invoke.mock.calls.every(([channel]) => channel !== 'kid-instructions:save-personal')).toBe(true)
+    invoke.mockResolvedValue({
+      success: true,
+      file: { ...initial, content: DEFAULT_PERSONAL_AGENT_INSTRUCTIONS, revision: 'default' },
+    })
+    fireEvent.click(screen.getByText('Save'))
+    await waitFor(() =>
+      expect(invoke).toHaveBeenCalledWith(
+        'kid-instructions:save-personal',
+        DEFAULT_PERSONAL_AGENT_INSTRUCTIONS,
+        initial.revision
+      )
+    )
+  })
+  it('leaves Save disabled when resetting a draft back to its already-saved default', async () => {
+    invoke.mockResolvedValue({ ...initial, content: DEFAULT_PERSONAL_AGENT_INSTRUCTIONS })
+    render(<Settings />)
+    const editor = await screen.findByLabelText('Agents.md')
+    await waitFor(() => expect((editor as HTMLTextAreaElement).value).toBe(DEFAULT_PERSONAL_AGENT_INSTRUCTIONS))
+    fireEvent.change(editor, { target: { value: 'Unsaved change' } })
+    fireEvent.click(screen.getByText('Reset to Default'))
+    expect((screen.getByText('Save').closest('button') as HTMLButtonElement).disabled).toBe(true)
+    expect(invoke.mock.calls.every(([channel]) => channel !== 'kid-instructions:save-personal')).toBe(true)
+  })
   it('loads actual file, opens the fixed directory through IPC, and saves Markdown', async () => {
     render(<Settings />)
     const editor = await screen.findByLabelText('Agents.md')

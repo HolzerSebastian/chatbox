@@ -1,4 +1,5 @@
 import { Alert, Anchor, Button, Group, Text, Textarea } from '@mantine/core'
+import { DEFAULT_PERSONAL_AGENT_INSTRUCTIONS } from '@shared/kid-defaults'
 import type { PersonalInstructionsFile, PersonalInstructionsSaveResult } from '@shared/types/kid-instructions'
 import { useCallback, useEffect, useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -126,6 +127,13 @@ export function PersonalInstructionsEditor({ state }: { state: PersonalInstructi
             </Button>
             <Button variant="subtle" disabled={state.busy} onClick={() => void state.reload()}>
               {t('Reload from file')}
+            </Button>
+            <Button
+              variant="subtle"
+              disabled={state.busy || !state.file || state.content === DEFAULT_PERSONAL_AGENT_INSTRUCTIONS}
+              onClick={() => state.setContent(DEFAULT_PERSONAL_AGENT_INSTRUCTIONS)}
+            >
+              {t('Reset to Default')}
             </Button>
           </Group>
         </div>
