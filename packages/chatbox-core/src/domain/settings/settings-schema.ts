@@ -13,9 +13,9 @@ export { ModelProviderType } from '../../types/provider'
 
 /**
  * Document parser service type
- * - none: No parsing service, only supports basic text files (legacy mobile/web setting)
+ * - none: No parsing service, only supports basic text files (mobile/web default)
  * - local: Local parsing using built-in libraries (desktop default)
- * - chatbox-ai: Local-first parsing with Chatbox cloud fallback (mobile/web default)
+ * - chatbox-ai: Explicitly selected local-first parsing with Chatbox cloud fallback
  * - mineru: Third-party MinerU parsing service (desktop only)
  * - deepseek: DeepSeek OCR, authenticated with the DeepSeek model provider API key
  */

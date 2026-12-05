@@ -8,6 +8,9 @@ import '../shared/utils/disable-console'
 import { CHATBOX_QA_PREFLIGHT } from './qa-preflight'
 
 import './app-paths'
+import { trustApplicationRenderer, trustedRendererUrl } from './ipc-security-init'
+import { isAllowedExternalLink, secureApplicationNavigation } from './renderer-security'
+import { isSandboxPreviewNavigationAllowed } from './sandbox/preview-server'
 
 // solve electron breaking changes, see https://www.electronjs.org/docs/latest/breaking-changes#behavior-changed-directory-databases-in-userdata-will-be-deleted
 // since 1.21.0. Run after app paths are configured, before any database consumer.
@@ -501,8 +504,12 @@ async function createWindow() {
     minHeight: windowState.minHeight,
     icon: getAssetPath('icon.png'),
     webPreferences: {
-      spellcheck: true,
-      webSecurity: false, // 其中一个作用是解决跨域问题
+      spellcheck: false,
+      webSecurity: true,
+      sandbox: true,
+      contextIsolation: true,
+      nodeIntegration: false,
+      nodeIntegrationInSubFrames: false,
       allowRunningInsecureContent: false,
       preload:
         app.isPackaged || IS_HARMONY_BUILD
@@ -512,6 +519,13 @@ async function createWindow() {
   })
 
   // Keep the desktop title when the renderer loads or navigates. Calling setTitle
+  trustApplicationRenderer(mainWindow.webContents)
+  secureApplicationNavigation(mainWindow.webContents, trustedRendererUrl)
+  mainWindow.webContents.on('will-frame-navigate', (event) => {
+    if (!event.isMainFrame && event.frame && !isSandboxPreviewNavigationAllowed(event.frame.url, event.url)) {
+      event.preventDefault()
+    }
+  })
   // inside this handler would re-emit page-title-updated.
   mainWindow.on('page-title-updated', (event) => {
     event.preventDefault()
@@ -623,7 +637,7 @@ async function createWindow() {
 
   // Open urls in the user's browser
   mainWindow.webContents.setWindowOpenHandler((edata) => {
-    shell.openExternal(edata.url)
+    if (isAllowedExternalLink(edata.url)) void shell.openExternal(edata.url)
     return { action: 'deny' }
   })
 
@@ -911,6 +925,7 @@ ipcMain.handle('getLocale', () => {
   }
 })
 ipcMain.handle('openLink', (event, link) => {
+  if (!isAllowedExternalLink(link)) throw new Error('Unsupported external link protocol')
   return shell.openExternal(link)
 })
 ipcMain.handle('window:is-focused', () => {

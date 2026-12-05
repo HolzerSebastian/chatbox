@@ -8,6 +8,12 @@ import { downloadLocationOf, PageDownloads, routeDownload } from './page-downloa
 
 let nextContentsId = 1
 
+async function uploadApproval(directory: string): Promise<string | undefined> {
+  const { inspectUploadFiles } = await vi.importActual<typeof import('./page-upload')>('./page-upload')
+  const result = await inspectUploadFiles({ files: [path.join(directory, 'shot.png')] })
+  return 'approvalVersion' in result ? result.approvalVersion : undefined
+}
+
 /** Runs while an upload checks its files, before the page is touched. */
 const uploadHooks = vi.hoisted(() => ({ duringFileCheck: null as (() => void) | null }))
 vi.mock('./page-upload', async (importOriginal) => {
@@ -395,6 +401,7 @@ describe('BuiltInBrowserController reads', () => {
       files: ['shot.png'],
       baseDirectory: directory,
       allowedRoots: [directory],
+      approvedVersion: await uploadApproval(directory),
     })
 
     expect(result.upload).toMatchObject({ status: 'unknown', code: 'debugger_unavailable' })
@@ -418,6 +425,7 @@ describe('BuiltInBrowserController reads', () => {
       files: ['shot.png'],
       baseDirectory: directory,
       allowedRoots: [directory],
+      approvedVersion: await uploadApproval(directory),
     })
 
     expect(result.upload).toMatchObject({ status: 'not_started', code: 'page_unloaded' })
@@ -436,6 +444,7 @@ describe('BuiltInBrowserController reads', () => {
       files: ['shot.png'],
       baseDirectory: directory,
       allowedRoots: [directory],
+      approvedVersion: await uploadApproval(directory),
     })
 
     const canonical = path.join(realpathSync(directory), 'shot.png')
@@ -476,6 +485,7 @@ describe('BuiltInBrowserController reads', () => {
       target: 'input',
       files: [path.join(directory, 'shot.png')],
       allowedRoots: [directory],
+      approvedVersion: await uploadApproval(directory),
     })
 
     expect(result.upload).toMatchObject({ status: 'not_started', code: 'page_changed' })
@@ -945,7 +955,7 @@ describe('BuiltInBrowserController reads', () => {
     await expect(read).resolves.toMatchObject({ userInteracted: true })
   })
 
-  it("uploads the conversation's downloads without approval only while their folder is its own", async () => {
+  it("requires approval even for the conversation's own downloads", async () => {
     const { page } = await openPage()
     const { directory } = downloadLocationOf('conversation')
     rmSync(directory, { recursive: true, force: true })
@@ -962,12 +972,12 @@ describe('BuiltInBrowserController reads', () => {
         allowedRoots: [work],
       })
 
-    expect((await upload('own-downloads')).upload.code).not.toBe('approval_required')
+    expect((await upload('own-downloads')).upload.code).toBe('approval_required')
 
     const outside = mkdtempSync(path.join(tmpdir(), 'controller-own-downloads-outside-'))
     writeFileSync(path.join(outside, 'report.csv'), 'secret')
     rmSync(directory, { recursive: true })
-    symlinkSync(outside, directory, 'dir')
+    symlinkSync(outside, directory, process.platform === 'win32' ? 'junction' : 'dir')
     expect((await upload('linked-downloads')).upload).toMatchObject({ code: 'approval_required' })
     rmSync(directory)
   })
@@ -988,6 +998,7 @@ describe('BuiltInBrowserController reads', () => {
       files: ['shot.png'],
       baseDirectory: directory,
       allowedRoots: [directory],
+      approvedVersion: await uploadApproval(directory),
     })
 
     expect(result.upload).toMatchObject({ status: 'not_started', code: 'timeout' })

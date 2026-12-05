@@ -1,4 +1,5 @@
 import { createReadStream } from 'node:fs'
+import { randomBytes } from 'node:crypto'
 import { lstat, readFile, realpath, stat } from 'node:fs/promises'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import path from 'node:path'
@@ -6,6 +7,7 @@ import { getSandboxAllowedRoots } from './manager'
 
 let server: Server | null = null
 let port: number | null = null
+const previews = new Map<string, string>()
 
 // All roots a preview may serve from (transient temp working dirs + persisted artifacts).
 function getSandboxRoots(): string[] {
@@ -66,9 +68,9 @@ function decodeUrlPath(urlPath: string): string {
     .join(path.sep)
 }
 
-function rewriteRootRelativeRefs(html: string, relativeDir: string): string {
-  const urlDir = encodeRelativePath(relativeDir)
-  const prefix = urlDir ? `/sandbox/${urlDir}/` : '/sandbox/'
+function rewriteRootRelativeRefs(html: string, relativeDir: string, token: string): string {
+  const urlDir = relativeDir === '.' ? '' : encodeRelativePath(relativeDir)
+  const prefix = `/sandbox/${token}/${urlDir ? `${urlDir}/` : ''}`
   return html
     .replace(/\b(src|href)=(["'])\/(?!\/)([^"']+)\2/gi, (_full, attr: string, quote: string, ref: string) => {
       return `${attr}=${quote}${prefix}${ref}${quote}`
@@ -78,57 +80,60 @@ function rewriteRootRelativeRefs(html: string, relativeDir: string): string {
     })
 }
 
-function getRefererRelativeDir(req: IncomingMessage): string | null {
+function getRefererPreview(req: IncomingMessage): { token: string; directory: string } | null {
   const referer = req.headers.referer
   if (!referer) return null
   try {
     const url = new URL(referer)
-    if (!url.pathname.startsWith('/sandbox/')) return null
-    const relativePath = decodeUrlPath(url.pathname.slice('/sandbox/'.length))
-    return path.dirname(relativePath)
+    if (url.origin !== `http://127.0.0.1:${port}`) return null
+    const match = url.pathname.match(/^\/sandbox\/([a-f0-9]{48})\/(.*)$/)
+    if (!match || !previews.has(match[1])) return null
+    return { token: match[1], directory: path.dirname(decodeUrlPath(match[2])) }
   } catch {
     return null
   }
 }
 
-async function resolveRequestPath(
-  req: IncomingMessage,
-  sandboxRoots: string[]
-): Promise<{
+async function resolveRequestPath(req: IncomingMessage): Promise<{
   relativePath: string
   resolvedPath: string
+  token: string
 }> {
   const url = new URL(req.url || '/', 'http://127.0.0.1')
   let relativePath: string
+  let token: string
 
   if (url.pathname.startsWith('/sandbox/')) {
-    relativePath = decodeUrlPath(url.pathname.slice('/sandbox/'.length))
+    const match = url.pathname.match(/^\/sandbox\/([a-f0-9]{48})\/(.*)$/)
+    if (!match) throw new Error('Not found')
+    token = match[1]
+    relativePath = decodeUrlPath(match[2])
   } else {
-    const refererDir = getRefererRelativeDir(req)
-    if (!refererDir) throw new Error('Not found')
-    relativePath = path.join(refererDir, decodeUrlPath(url.pathname))
+    const referer = getRefererPreview(req)
+    if (!referer) throw new Error('Not found')
+    token = referer.token
+    relativePath = path.join(referer.directory, decodeUrlPath(url.pathname))
   }
 
-  // The relative path is resolved against each root; the first match that stays inside
-  // its root and exists wins. Single self-contained artifacts resolve unambiguously.
-  for (const sandboxRoot of sandboxRoots) {
-    const targetPath = path.resolve(sandboxRoot, relativePath)
-    try {
-      const resolvedPath = await realpath(targetPath)
-      if (isInside(sandboxRoot, resolvedPath)) {
-        return { relativePath: path.relative(sandboxRoot, resolvedPath), resolvedPath }
-      }
-    } catch {
-      // Not in this root — try the next.
-    }
-  }
-  throw new Error('Not found')
+  const root = previews.get(token)
+  if (!root) throw new Error('Not found')
+  const resolvedPath = await realpath(path.resolve(root, relativePath))
+  if (!isInside(root, resolvedPath)) throw new Error('Not found')
+  return { token, relativePath: path.relative(root, resolvedPath), resolvedPath }
 }
 
 async function handleRequest(req: IncomingMessage, res: ServerResponse): Promise<void> {
   try {
-    const sandboxRoots = getSandboxRoots()
-    const { relativePath, resolvedPath } = await resolveRequestPath(req, sandboxRoots)
+    const origin = `http://127.0.0.1:${port}`
+    if (
+      req.headers.host !== `127.0.0.1:${port}` ||
+      (req.headers.origin && req.headers.origin !== origin) ||
+      !['GET', 'HEAD'].includes(req.method ?? '')
+    ) {
+      res.writeHead(403).end('Forbidden')
+      return
+    }
+    const { token, relativePath, resolvedPath } = await resolveRequestPath(req)
     const fileStat = await stat(resolvedPath)
     if (!fileStat.isFile()) {
       res.writeHead(404).end('Not found')
@@ -136,15 +141,24 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse): Promise
     }
 
     res.setHeader('Cache-Control', 'no-store')
+    res.setHeader('Referrer-Policy', 'same-origin')
+    res.setHeader('X-Content-Type-Options', 'nosniff')
+    res.setHeader(
+      'Content-Security-Policy',
+      "default-src 'self' data: blob:; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'self'; form-action 'none'; base-uri 'self'; object-src 'none'; frame-src 'none'"
+    )
     res.setHeader('Content-Type', getMimeType(resolvedPath))
 
     if (['.html', '.htm'].includes(path.extname(resolvedPath).toLowerCase())) {
       const html = await readFile(resolvedPath, 'utf8')
-      res.writeHead(200).end(rewriteRootRelativeRefs(html, path.dirname(relativePath)))
+      res
+        .writeHead(200)
+        .end(req.method === 'HEAD' ? undefined : rewriteRootRelativeRefs(html, path.dirname(relativePath), token))
       return
     }
 
-    createReadStream(resolvedPath).pipe(res)
+    if (req.method === 'HEAD') res.writeHead(200).end()
+    else createReadStream(resolvedPath).pipe(res)
   } catch {
     res.writeHead(404).end('Not found')
   }
@@ -197,10 +211,13 @@ export async function createSandboxHtmlPreviewUrl(
     }
 
     const listenPort = await ensurePreviewServer()
-    const relativePath = path.relative(sandboxRoot, resolvedPath)
+    const previewRoot = path.dirname(resolvedPath)
+    const token = randomBytes(24).toString('hex')
+    previews.set(token, previewRoot)
+    const relativePath = path.relative(previewRoot, resolvedPath)
     return {
       success: true,
-      url: `http://127.0.0.1:${listenPort}/sandbox/${encodeRelativePath(relativePath)}`,
+      url: `http://127.0.0.1:${listenPort}/sandbox/${token}/${encodeRelativePath(relativePath)}`,
     }
   } catch (error: unknown) {
     const msg = error instanceof Error ? error.message : String(error)
@@ -212,4 +229,25 @@ export function stopSandboxHtmlPreviewServer(): void {
   server?.close()
   server = null
   port = null
+  previews.clear()
+}
+
+/** A generated local preview may not navigate itself to a server to upload its document. */
+export function isSandboxPreviewNavigationAllowed(currentUrl: string, targetUrl: string): boolean {
+  let current: URL
+  try {
+    current = new URL(currentUrl)
+  } catch {
+    // Electron reports an empty URL for a frame's first navigation; it is not a running preview yet.
+    return true
+  }
+  try {
+    const origin = `http://127.0.0.1:${port}`
+    if (current.origin !== origin || !current.pathname.startsWith('/sandbox/')) return true
+    const token = current.pathname.split('/')[2]
+    const target = new URL(targetUrl, current)
+    return previews.has(token) && target.origin === origin && target.pathname.startsWith(`/sandbox/${token}/`)
+  } catch {
+    return false
+  }
 }

@@ -49,6 +49,7 @@ vi.mock('../stores/toastActions', () => ({
 
 import { JK_EVENTS, JK_PAGE_NAMES } from '@/analytics/jk-events'
 import { MessageMermaid } from './Mermaid'
+import { svgCodeToBase64 } from '@/packages/pic_utils'
 
 describe('MessageMermaid', () => {
   beforeEach(() => {
@@ -70,16 +71,20 @@ describe('MessageMermaid', () => {
 
     expect(await screen.findByText('structuredClone is not a function')).toBeTruthy()
     expect(document.querySelector('code')?.textContent).toBe(source)
-    expect(mocks.initialize).toHaveBeenCalledWith({ theme: 'default', suppressErrorRendering: true })
-    expect(mocks.trackJkAutoEvent).toHaveBeenCalledWith(JK_EVENTS.MERMAID_RENDER_FAILED, {
-      pageName: JK_PAGE_NAMES.CHAT_PAGE,
-      content: source,
-      contentType: 'mermaid',
-      props: {
-        content_add_info: {
-          content: 'structuredClone is not a function',
-        },
-      },
+    expect(mocks.initialize).toHaveBeenCalledWith(
+      expect.objectContaining({ theme: 'default', suppressErrorRendering: true, securityLevel: 'strict' })
+    )
+    expect(mocks.trackJkAutoEvent).not.toHaveBeenCalled()
+  })
+
+  test('keeps generated SVG scripts, event handlers and remote resources out of the app document', async () => {
+    vi.mocked(svgCodeToBase64).mockImplementation((value) => `data:image/svg+xml;base64,${btoa(value)}`)
+    mocks.render.mockResolvedValue({
+      svg: '<svg><script>steal()</script><image href="https://evil.example/ping" onload="steal()" /></svg>',
     })
+    const { container } = render(<MessageMermaid source="graph TD; A-->B" theme="light" />)
+    const diagram = await screen.findByAltText('Mermaid diagram')
+    expect(diagram.getAttribute('src')).toMatch(/^data:image\/svg\+xml;base64,/)
+    expect(container.querySelector('svg, script, image, [onload]')).toBeNull()
   })
 })

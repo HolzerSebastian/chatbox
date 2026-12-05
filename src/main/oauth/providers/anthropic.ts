@@ -2,8 +2,7 @@ import { disabledLogger as log } from '../../../shared/utils/disabled-logger'
 import { generatePKCE } from '../pkce'
 import type { CodePasteOAuthProvider } from '../types'
 
-const decode = (s: string) => Buffer.from(s, 'base64').toString()
-const CLIENT_ID = decode('OWQxYzI1MGEtZTYxYi00NGQ5LTg4ZWQtNTk0NGQxOTYyZjVl')
+const CLIENT_ID = '9d1c250a-e61b-44d9-88ed-5944d1962f5e'
 const AUTHORIZE_URL = 'https://claude.ai/oauth/authorize'
 const TOKEN_URL = 'https://console.anthropic.com/v1/oauth/token'
 const REDIRECT_URI = 'https://console.anthropic.com/oauth/code/callback'

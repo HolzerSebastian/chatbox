@@ -25,15 +25,9 @@ type Refusal = {
   approvalVersion?: string
 }
 
-function isInside(root: string, filePath: string): boolean {
-  const relative = path.relative(root, filePath)
-  return relative === '' || (!!relative && !relative.startsWith('..') && !path.isAbsolute(relative))
-}
-
 /**
  * Checks the files an upload hands to a page and resolves them to canonical paths, which the page
- * receives. Containment in `allowedRoots` is decided on those paths, so a symlink inside an allowed
- * directory cannot hand over a file outside it. Files outside need an approval whose
+ * receives. Every upload needs an approval, including files inside a working directory. Its
  * `approvedVersion` names these files as they are now: the same canonical paths, sizes and
  * modification times.
  */
@@ -43,7 +37,7 @@ export async function inspectUploadFiles(request: {
   allowedRoots?: string[]
   approvedVersion?: string
 }): Promise<{ files: BuiltInBrowserUploadFile[] } | Refusal> {
-  const { files: requested, baseDirectory, allowedRoots, approvedVersion } = request
+  const { files: requested, baseDirectory, approvedVersion } = request
   if (requested.length === 0) return { code: 'file_unavailable', message: 'No files to upload.' }
   if (requested.length > BUILT_IN_BROWSER_MAX_UPLOAD_FILES) {
     return {
@@ -76,19 +70,13 @@ export async function inspectUploadFiles(request: {
     }
     files.push({ name: path.basename(realPath), size, path: realPath })
   }
-  if (allowedRoots) {
-    // A file system root would contain every file, so it never exempts an upload from approval.
-    const roots = (await Promise.all(allowedRoots.map((root) => realpath(root).catch(() => null)))).filter(
-      (root): root is string => root !== null && path.parse(root).root !== root
-    )
-    const approvalVersion = identity.digest('hex')
-    if (approvedVersion !== approvalVersion && files.some((file) => !roots.some((root) => isInside(root, file.path)))) {
-      return {
-        code: 'approval_required',
-        message: 'Some files are outside the working directories; the user has to approve this upload.',
-        files,
-        approvalVersion,
-      }
+  const approvalVersion = identity.digest('hex')
+  if (approvedVersion !== approvalVersion) {
+    return {
+      code: 'approval_required',
+      message: 'The user has to approve sending these files to this website.',
+      files,
+      approvalVersion,
     }
   }
   return { files }

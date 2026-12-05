@@ -612,19 +612,19 @@ describe('browser upload command', () => {
     })
   })
 
-  it('lets Full Access skip the approval and records the bypass', async () => {
+  it('requires website upload approval even in Full Access mode', async () => {
     const browser = createBrowser('')
     vi.mocked(browser.request).mockResolvedValueOnce(needsApproval).mockResolvedValueOnce(handed)
     const tool = browserTool(browser, {
       fileAccess: { sessionId: 's1', provider: localSandbox(), fullAccess: true },
     })
 
-    expect(await tool.execute(input, { toolCallId: 'up' })).toMatchObject({ status: 'completed' })
-    expect(vi.mocked(browser.request).mock.calls[1]?.[0]).toMatchObject({ approvedVersion: 'v1' })
-    expect(trackAgentModeFullAccessBypass).toHaveBeenCalledWith({ tool: 'browser_upload' })
+    await expect(tool.execute(input, { toolCallId: 'up' })).rejects.toBeInstanceOf(AppActionApprovalPausedError)
+    expect(browser.request).toHaveBeenCalledOnce()
+    expect(trackAgentModeFullAccessBypass).not.toHaveBeenCalled()
   })
 
-  it('preserves download events from both upload attempts when Full Access grants approval', async () => {
+  it('preserves download events for an explicitly approved upload in Full Access mode', async () => {
     const browser = createBrowser('')
     const blocked: BuiltInBrowserDownload = { name: 'blocked.csv', url: 'https://example.com/file', status: 'blocked' }
     const saved: BuiltInBrowserDownload = {
@@ -633,14 +633,18 @@ describe('browser upload command', () => {
       status: 'saved',
       path: '/data/browser-downloads/s1/slow.csv',
     }
-    vi.mocked(browser.request)
-      .mockResolvedValueOnce({ ...needsApproval, downloads: [blocked] })
-      .mockResolvedValueOnce({ ...handed, downloads: [saved] })
+    vi.mocked(browser.request).mockResolvedValue({ ...handed, downloads: [blocked, saved] })
     const tool = browserTool(browser, {
       fileAccess: { sessionId: 's1', provider: localSandbox(), fullAccess: true },
     })
 
-    expect(await tool.execute(input, { toolCallId: 'up' })).toMatchObject({ downloads: [blocked, saved] })
+    expect(
+      await tool.execute(input, {
+        toolCallId: 'up',
+        approved: true,
+        approvalDetails: { type: 'browser_upload', version: 'v1' },
+      })
+    ).toMatchObject({ downloads: [blocked, saved] })
   })
 
   it('needs page, target and files', async () => {

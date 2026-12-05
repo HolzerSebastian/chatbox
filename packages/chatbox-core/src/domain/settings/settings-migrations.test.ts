@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest'
 import { mergeSettingsWithDefaults } from './merge-settings'
-import { createDefaultSettings } from './settings-defaults'
+import { createDefaultSettings, getDefaultDocumentParser } from './settings-defaults'
 import {
   decodePersistedSettings,
   encodePersistedSettings,
@@ -9,6 +9,16 @@ import {
 } from './settings-migrations'
 
 describe('settings migrations', () => {
+  test('cloud parsing requires a configured choice, including legacy mobile settings', () => {
+    expect(getDefaultDocumentParser({ isDesktopLike: true })).toEqual({ type: 'local' })
+    expect(getDefaultDocumentParser({ isDesktopLike: false })).toEqual({ type: 'none' })
+    const defaults = createDefaultSettings()
+    expect(migrateSettings(defaults, 9, { isDesktopLike: false }).extension.documentParser).toEqual({ type: 'none' })
+    const chosen = { ...defaults, extension: { ...defaults.extension, documentParser: { type: 'chatbox-ai' } } }
+    expect(migrateSettings(chosen, 9, { isDesktopLike: false }).extension.documentParser).toEqual({
+      type: 'chatbox-ai',
+    })
+  })
   test('preserves the historical envelope and current version', () => {
     const settings = createDefaultSettings()
     const encoded = encodePersistedSettings(settings)
@@ -64,7 +74,7 @@ describe('settings migrations', () => {
       },
     })
     expect(migrated.skills.translationEnabled).toBe(true)
-    expect(migrated.extension.documentParser).toEqual({ type: 'chatbox-ai' })
+    expect(migrated.extension.documentParser).toEqual({ type: 'none' })
   })
 
   test('moves the version 7 default compaction threshold to the current default and keeps chosen values', () => {
@@ -254,7 +264,7 @@ describe('settings migrations', () => {
       },
       extension: {
         ...defaults.extension,
-        documentParser: version <= 4 ? { type: 'chatbox-ai' } : { type: 'none' },
+        documentParser: { type: 'none' },
       },
     }
 

@@ -9,7 +9,7 @@ export interface SettingsHostDefaults {
 }
 
 export function getDefaultDocumentParser(host: SettingsHostDefaults): DocumentParserConfig {
-  return host.isDesktopLike ? { type: 'local' } : { type: 'chatbox-ai' }
+  return host.isDesktopLike ? { type: 'local' } : { type: 'none' }
 }
 
 /**
