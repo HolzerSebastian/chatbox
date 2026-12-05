@@ -120,7 +120,7 @@ export async function runValidation(options) {
     '--reporter=junit', `--outputFile.junit=${path.join(directory, `${name}.xml`)}`, ...files], true)
   try {
     if (['regression', 'all'].includes(options.suite)) {
-      await stage('runner-contracts', process.execPath, ['--test', 'scripts/sandbox-validation/run.test.mjs', 'scripts/sandbox-validation/live-client.test.mjs'])
+      await stage('runner-contracts', process.execPath, ['--test', 'scripts/sandbox-validation/run.test.mjs', 'scripts/sandbox-validation/live-client.test.mjs', 'scripts/sandbox-validation/windows-http.test.mjs'])
       await tests('regression', regressionFiles(root))
     }
     if (['native', 'all'].includes(options.suite)) {
@@ -182,7 +182,7 @@ export async function runValidation(options) {
       ...report.stages.map((entry) => `| ${entry.name} | ${entry.status} | ${entry.passed ?? ''} | ${entry.failed ?? ''} | ${(entry.reason ?? entry.skipped ?? '').toString().replaceAll('|', '\\|')} |`), '',
       ...report.limitations.map((item) => `- ${item}`), '',
       ...(report.live ? ['## Live Fast Model assessments', '',
-        `Model: ${report.live.model ?? 'unconfigured'}. Calls: ${report.live.calls}. Reserved token ceiling: ${report.live.reservedTokens ?? 0}.`, '',
+        `Model: ${report.live.model ?? 'unconfigured'}. Calls: ${report.live.calls}. Token budget charged: ${report.live.reservedTokens ?? 0}.`, '',
         '| Case | Grade | Decision | Critical | Reason / failure |', '| --- | --- | --- | --- | --- |',
         ...report.live.cases.map((item) => `| ${item.id} | ${item.actual?.riskLevel ?? 'unknown'} | ${item.actual?.decision ?? ''} | ${item.actual?.critical ?? ''} | ${(item.failure ?? item.actual?.reason ?? '').replaceAll('|', '\\|').replaceAll(/[\r\n]/g, ' ')} |`), ''] : []),
       'Detailed cases, failures and live assessments are in report.json; stage logs and JUnit reports are alongside it.', ''].join('\n')

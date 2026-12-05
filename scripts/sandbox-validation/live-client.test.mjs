@@ -32,3 +32,15 @@ test('failed API calls and missing accounting cannot masquerade as zero token us
     assert.equal(client.state.usage.totalTokens, null)
   }
 })
+test('known usage releases unused reservations while unknown usage retains its full charge', async () => {
+  const client = createLiveClient({ ...config, maxTokens: 1800, maxCalls: 2 }, async () => response())
+  await client.chat(messages, options)
+  assert.equal(client.state.reservedTokens, 30)
+  await client.chat(messages, options)
+  assert.equal(client.state.calls, 2)
+  assert.equal(client.state.reservedTokens, 60)
+  const failed = createLiveClient({ ...config, maxTokens: 1800 }, async () => ({ ok: false, status: 503 }))
+  await assert.rejects(failed.chat(messages, options), /HTTP 503/)
+  assert.ok(failed.state.reservedTokens > 1000)
+  await assert.rejects(failed.chat(messages, options), /budget exhausted/)
+})

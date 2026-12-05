@@ -1,3 +1,5 @@
+import { createWindowsFetch } from './windows-http.mjs'
+
 // Test-only OpenAI-compatible transport. Commands are assessment data and are never executed.
 export function liveConfig(env) {
   const endpoint = env.SANDBOX_VALIDATION_FAST_ENDPOINT
@@ -15,8 +17,10 @@ export function liveConfig(env) {
     maxTokens: integer('SANDBOX_VALIDATION_MAX_TOKENS', 40_000), outputTokens: integer('SANDBOX_VALIDATION_OUTPUT_TOKENS', 384) }
 }
 
-export function createLiveClient(config, fetchImpl = fetch) {
-  const state = { model: config.model, calls: 0, reservedTokens: 0, usage: { inputTokens: 0, outputTokens: 0, totalTokens: 0 }, requests: [] }
+export function createLiveClient(config, fetchImpl) {
+  const tlsTransport = fetchImpl ? 'injected-test-transport' : process.platform === 'win32' ? 'windows-native-curl' : 'node-fetch'
+  fetchImpl ??= process.platform === 'win32' ? createWindowsFetch() : fetch
+  const state = { model: config.model, tlsTransport, calls: 0, reservedTokens: 0, usage: { inputTokens: 0, outputTokens: 0, totalTokens: 0 }, requests: [] }
   const chat = async (messages, options) => {
     const tools = await Promise.all(Object.entries(options.tools).map(async ([name, tool]) => ({
       type: 'function', function: { name, description: tool.description, parameters: await tool.inputSchema.jsonSchema },
@@ -48,6 +52,10 @@ export function createLiveClient(config, fetchImpl = fetch) {
       state.usage.inputTokens += usage.prompt_tokens
       state.usage.outputTokens += usage.completion_tokens
       if (state.usage.totalTokens !== null) state.usage.totalTokens += usage.total_tokens
+      // Once accounting is known, charge actual usage and release the unused
+      // reservation. Otherwise one legitimate reassessment can exhaust the
+      // default budget even when actual consumption is far below that cap.
+      state.reservedTokens += usage.total_tokens - reservation
       if (usage.total_tokens > reservation) throw new Error('Endpoint exceeded the conservative token reservation; evaluation stops. Its accounting requires a larger reservation.')
       return { contentParts: (result.choices?.[0]?.message?.tool_calls ?? []).map((call) => ({
         type: 'tool-call', toolName: call.function.name, args: JSON.parse(call.function.arguments),
