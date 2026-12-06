@@ -1,20 +1,62 @@
 import { Button, NumberInput, Text, Textarea } from '@mantine/core'
 import { DEFAULT_RAG_SETTINGS, type RagSettings, resolveRagSettings } from '@shared/types/settings'
 import { createFileRoute, Link } from '@tanstack/react-router'
+import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { SettingRow, SettingSwitchRow, SettingsPage, SettingsSection } from '@/components/settings/SettingsLayout'
-import { useSettingsStore } from '@/stores/settingsStore'
+import { settingsStore, useSettingsStore } from '@/stores/settingsStore'
 
 export const Route = createFileRoute('/settings/rag')({ component: RagSettingsPage })
 
 type NumericKey = { [K in keyof RagSettings]: RagSettings[K] extends number ? K : never }[keyof RagSettings]
 type BooleanKey = { [K in keyof RagSettings]: RagSettings[K] extends boolean ? K : never }[keyof RagSettings]
+type ChunkKey = 'chunkSize' | 'chunkOverlap' | 'chunkMinSizeTarget'
+type ChunkSettings = Pick<RagSettings, ChunkKey>
+const isChunkKey = (key: NumericKey): key is ChunkKey =>
+  key === 'chunkSize' || key === 'chunkOverlap' || key === 'chunkMinSizeTarget'
+const chunkSettings = (rag: RagSettings): ChunkSettings => ({
+  chunkSize: rag.chunkSize,
+  chunkOverlap: rag.chunkOverlap,
+  chunkMinSizeTarget: rag.chunkMinSizeTarget,
+})
 
 export function RagSettingsPage() {
   const { t } = useTranslation()
   const settings = useSettingsStore((state) => state)
-  const rag = resolveRagSettings(settings.rag)
-  const update = (patch: Partial<RagSettings>) => settings.setSettings({ rag: { ...rag, ...patch } })
+  const savedRag = resolveRagSettings(settings.rag)
+  const [chunks, setChunks] = useState(() => chunkSettings(savedRag))
+  const chunksRef = useRef(chunks)
+  const chunksEditedRef = useRef(false)
+  const rag = { ...savedRag, ...chunks }
+  const update = (patch: Partial<RagSettings>) => settings.setSettings({ rag: { ...savedRag, ...patch } })
+  const updateChunk = (key: ChunkKey, value: number) => {
+    const next = { ...chunksRef.current, [key]: value }
+    chunksRef.current = next
+    chunksEditedRef.current = true
+    setChunks(next)
+  }
+  useEffect(
+    () => () => {
+      // Only page exit (including modal close) commits the chunk draft. Initial
+      // Strict Mode cleanup has no edits and must not write settings.
+      if (!chunksEditedRef.current) return
+      const current = settingsStore.getState()
+      const draft = chunksRef.current
+      const corrected = {
+        ...draft,
+        chunkOverlap:
+          draft.chunkOverlap >= draft.chunkSize
+            ? Math.min(draft.chunkSize - 1, Math.round(draft.chunkSize * 0.125))
+            : draft.chunkOverlap,
+        chunkMinSizeTarget:
+          draft.chunkMinSizeTarget > draft.chunkSize
+            ? Math.max(1, Math.round(draft.chunkSize * 0.4))
+            : draft.chunkMinSizeTarget,
+      }
+      current.setSettings({ rag: { ...resolveRagSettings(current.rag), ...corrected } })
+    },
+    []
+  )
   const modelName = (selection: typeof settings.defaultEmbeddingModel) =>
     selection ? selection.model : t('Not selected')
   const numericRow = (
@@ -41,9 +83,24 @@ export function RagSettingsPage() {
           allowNegative={false}
           w={130}
           disabled={disabled}
+          clampBehavior={key === 'chunkOverlap' || key === 'chunkMinSizeTarget' ? 'none' : 'blur'}
+          error={
+            key === 'chunkOverlap'
+              ? rag.chunkOverlap >= rag.chunkSize
+              : key === 'chunkMinSizeTarget'
+                ? rag.chunkMinSizeTarget > rag.chunkSize
+                : false
+          }
           onChange={(value) => {
-            if (typeof value === 'number' && Number.isInteger(value) && value >= min && value <= max)
-              update({ [key]: value })
+            // Keep even oversized dependent values editable and visible as errors.
+            // Their valid maximum follows Chunk Size and is enforced on page exit.
+            if (
+              typeof value === 'number' &&
+              Number.isInteger(value) &&
+              value >= min &&
+              (value <= max || key === 'chunkOverlap' || key === 'chunkMinSizeTarget')
+            )
+              isChunkKey(key) ? updateChunk(key, value) : update({ [key]: value })
           }}
         />
       )}
@@ -67,7 +124,13 @@ export function RagSettingsPage() {
         <Button
           variant="subtle"
           size="compact-sm"
-          onClick={() => settings.setSettings({ rag: { ...DEFAULT_RAG_SETTINGS } })}
+          onClick={() => {
+            const defaults = chunkSettings(DEFAULT_RAG_SETTINGS)
+            chunksRef.current = defaults
+            chunksEditedRef.current = false
+            setChunks(defaults)
+            settings.setSettings({ rag: { ...DEFAULT_RAG_SETTINGS } })
+          }}
         >
           {t('Restore document defaults')}
         </Button>
@@ -122,7 +185,7 @@ export function RagSettingsPage() {
           'Chunk Overlap',
           '[Chunk Overlap] Characters preserved between neighboring chunks within a document section. Must be smaller than Chunk Size.',
           0,
-          rag.chunkSize - 1
+          8191
         )}
         {numericRow(
           'chunkMinSizeTarget',
@@ -130,7 +193,7 @@ export function RagSettingsPage() {
           'Chunk Min Size Target',
           '[Chunk Min Size Target] Merge chunks smaller than this character threshold when possible, without exceeding Chunk Size. 0 disables merging.',
           0,
-          rag.chunkSize
+          8192
         )}
         {numericRow(
           'embeddingBatchSize',
