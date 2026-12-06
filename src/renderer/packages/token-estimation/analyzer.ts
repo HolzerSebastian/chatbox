@@ -16,6 +16,8 @@ export function analyzeCurrentInputTokens(options: {
   tokenizerType: TokenizerType
   modelSupportToolUseForFile: boolean
   sandboxMode?: boolean
+  sessionRetrievalEnabled?: boolean
+  alwaysUseFullText?: boolean
   currentInputTextTokens?: number
 }): PartialAnalysisResult {
   const { constructedMessage: message, tokenizerType, currentInputTextTokens, ...policy } = options

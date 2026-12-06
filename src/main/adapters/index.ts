@@ -8,6 +8,7 @@ import { createAfetch } from '../../shared/request/request'
 import type { SessionSettings } from '../../shared/types'
 import type { ApiRequestOptions, ModelDependencies } from '../../shared/types/adapters'
 import { instructionFiles } from '../kid-instructions'
+import { desktopSessionFetch } from '../main-fetch'
 import { getConfig, getSettings } from '../store-node'
 import { sentry } from './sentry'
 
@@ -20,7 +21,7 @@ export async function createModelDependencies(): Promise<ModelDependencies> {
     version: app.getVersion(),
   }
 
-  const afetch = createAfetch(platformInfo)
+  const afetch = createAfetch(platformInfo, desktopSessionFetch)
 
   return {
     readPersistentInstructions: () => instructionFiles().persistent(),
@@ -54,7 +55,7 @@ export async function createModelDependencies(): Promise<ModelDependencies> {
         return afetch(url, init, options)
       },
       async apiRequest(options: ApiRequestOptions) {
-        const response = await fetch(options.url, {
+        const response = await desktopSessionFetch(options.url, {
           method: options.method || 'GET',
           headers: options.headers,
           body: options.body,

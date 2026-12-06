@@ -1,27 +1,29 @@
 import { isBuiltinProviderId } from '@shared/providers'
 import type { ProviderInfo, ProviderSettings } from '@shared/types'
-import { ModelProviderEnum, ModelProviderType } from '@shared/types'
+import { type ModelProviderEnum, ModelProviderType, ProviderSettingsSchema } from '@shared/types'
 import { z } from 'zod'
 
 export const CUSTOM_PROVIDER_ID_CONFLICT = 'builtin-provider-id-conflict'
 
 const modelInfoSchema = z.object({
   modelId: z.string(),
+  providerId: z.string().optional(),
   nickname: z.string().optional(),
   type: z.enum(['chat', 'embedding', 'rerank', 'image']).optional().default('chat'),
   imageGeneration: z.boolean().optional(),
   imageEditing: z.boolean().optional(),
-  capabilities: z.array(z.enum(['vision', 'reasoning', 'tool_use'])).optional(),
+  capabilities: z.array(z.enum(['vision', 'reasoning', 'tool_use', 'web_search'])).optional(),
+  apiStyle: z.enum(['google', 'openai', 'openai-responses', 'anthropic']).optional(),
+  labels: z.array(z.string()).optional(),
   contextWindow: z.number().optional(),
   maxOutput: z.number().optional(),
 })
 
+const importSettingsSchema = ProviderSettingsSchema.extend({ models: z.array(modelInfoSchema).optional() })
+
 const BuiltinProviderConfigSchema = z.object({
-  id: z.nativeEnum(ModelProviderEnum),
-  settings: z.object({
-    apiHost: z.string().optional(),
-    apiKey: z.string(),
-  }),
+  id: z.string().refine(isBuiltinProviderId),
+  settings: importSettingsSchema,
 })
 
 const CustomProviderConfigSchema = z.object({
@@ -32,17 +34,15 @@ const CustomProviderConfigSchema = z.object({
   iconUrl: z.string().optional(),
   urls: z
     .object({
-      website: z.string(),
+      website: z.string().nullish(),
       getApiKey: z.string().optional(),
-      docs: z.string().optional(),
-      models: z.string().optional(),
+      apiKey: z.string().nullish(),
+      docs: z.string().nullish(),
+      models: z.string().nullish(),
     })
     .optional(),
-  settings: z.object({
+  settings: importSettingsSchema.extend({
     apiHost: z.string(),
-    apiPath: z.string().optional(),
-    apiKey: z.string().optional(),
-    models: z.array(modelInfoSchema).optional(),
   }),
 })
 
@@ -75,22 +75,18 @@ function parseProviderConfig(json: unknown): ProviderInfo | (ProviderSettings & 
       iconUrl: parsedCustom.iconUrl,
       isCustom: true,
 
-      apiHost: parsedCustom.settings.apiHost,
-      apiPath: parsedCustom.settings.apiPath,
-      apiKey: parsedCustom.settings.apiKey,
-      models: parsedCustom.settings.models,
+      ...parsedCustom.settings,
     }
 
     return providerInfo
   }
 
   const parsed = ProviderConfigSchema.parse(json)
-  if (Object.values(ModelProviderEnum).includes(parsed.id as ModelProviderEnum)) {
+  if (isBuiltinProviderId(parsed.id)) {
     // builtin provider
     const providerSettings: ProviderSettings & { id: ModelProviderEnum } = {
       id: parsed.id as ModelProviderEnum,
-      apiHost: parsed.settings.apiHost,
-      apiKey: parsed.settings.apiKey,
+      ...parsed.settings,
     }
     return providerSettings
   }
@@ -111,10 +107,7 @@ function parseProviderConfig(json: unknown): ProviderInfo | (ProviderSettings & 
     urls: parsedCustom.urls,
     iconUrl: parsedCustom.iconUrl,
     isCustom: true,
-    apiHost: parsedCustom.settings.apiHost,
-    apiPath: parsedCustom.settings.apiPath,
-    apiKey: parsedCustom.settings.apiKey,
-    models: parsedCustom.settings.models,
+    ...parsedCustom.settings,
   }
 }
 export function parseProviderFromJson(
@@ -139,7 +132,7 @@ export function validateProviderConfig(config: unknown): ProviderConfig | undefi
       return parsed
     }
     const parsed = ProviderConfigSchema.parse(config)
-    if (!Object.values(ModelProviderEnum).includes(parsed.id as ModelProviderEnum)) {
+    if (!isBuiltinProviderId(parsed.id)) {
       assertCustomProviderIdIsAvailable(parsed.id)
     }
     return parsed

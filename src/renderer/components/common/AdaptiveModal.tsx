@@ -9,9 +9,18 @@ import { Modal, useOverlayManager } from '../layout/Overlay'
 export interface AdaptiveModalProps extends Omit<MantineModalProps, 'opened' | 'onClose'> {
   opened: boolean
   onClose: () => void
+  fixedBody?: boolean
 }
 
-export function AdaptiveModal({ opened, onClose, onExitTransitionEnd, children, title, ...props }: AdaptiveModalProps) {
+export function AdaptiveModal({
+  opened,
+  onClose,
+  onExitTransitionEnd,
+  children,
+  title,
+  fixedBody,
+  ...props
+}: AdaptiveModalProps) {
   const isSmallScreen = useIsSmallScreen()
   useOverlayManager(isSmallScreen && opened)
 
@@ -21,6 +30,7 @@ export function AdaptiveModal({ opened, onClose, onExitTransitionEnd, children, 
         <Drawer.Portal>
           <Drawer.Overlay className="fixed inset-0 bg-chatbox-background-mask-overlay" />
           <Drawer.Content
+            style={fixedBody ? { height: 'calc(100dvh - 24px)', maxHeight: '900px', overflow: 'hidden' } : undefined}
             aria-describedby={undefined}
             className="flex flex-col h-fit fixed bottom-0 left-0 right-0 outline-none bg-chatbox-background-primary rounded-t-lg"
             onAnimationEnd={(event) => {
@@ -28,7 +38,12 @@ export function AdaptiveModal({ opened, onClose, onExitTransitionEnd, children, 
             }}
           >
             <Drawer.Handle />
-            <Stack gap="md" p="sm" className="max-h-[85vh] overflow-y-auto">
+            <Stack
+              gap="md"
+              p="sm"
+              style={fixedBody ? { flex: 1, minHeight: 0, overflow: 'hidden' } : undefined}
+              className={fixedBody ? 'min-h-0 overflow-hidden' : 'max-h-[85vh] overflow-y-auto'}
+            >
               {title && typeof title === 'string' && (
                 <Drawer.Title asChild>
                   <Text size="md" fw={600} className="text-center">

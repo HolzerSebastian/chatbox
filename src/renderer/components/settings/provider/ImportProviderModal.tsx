@@ -128,7 +128,7 @@ export function ImportProviderModal({ opened, onClose, importedConfig, existingP
                 {t('Provider already exists')}
               </Text>
               <Text size="sm" c="chatbox-error">
-                {t('A provider with this ID already exists. Continuing will overwrite the existing configuration.')}
+                {t('A provider with this ID already exists. Included settings will be updated; omitted settings and credentials will be kept.')}
               </Text>
             </Box>
           </Flex>
@@ -148,7 +148,11 @@ export function ImportProviderModal({ opened, onClose, importedConfig, existingP
             </Flex>
           )}
 
-          <ReadOnlyInput label="API Key" value={apiKey} mb="md" />
+          {importedConfig?.apiKey !== undefined ? (
+            <ReadOnlyInput label="API Key" value={apiKey} mb="md" />
+          ) : (
+            <Text size="sm" c="chatbox-secondary" mb="md">{t('No API key included. An existing API key will be kept; new providers require their own credentials.')}</Text>
+          )}
 
           {/* Model list */}
           {importedConfig?.models && importedConfig.models.length > 0 && (

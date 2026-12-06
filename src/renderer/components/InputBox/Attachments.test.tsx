@@ -28,6 +28,37 @@ vi.mock('react-i18next', () => ({
 }))
 
 describe('FileMiniCard session attachment failure', () => {
+  test('offers full text in the right-click menu without opening the preview', async () => {
+    const choose = vi.fn()
+    const preview = vi.fn()
+    render(
+      <MantineProvider>
+        <FileMiniCard
+          name="document.pdf"
+          fileType="application/pdf"
+          onDelete={vi.fn()}
+          onUseFullText={choose}
+          onPreviewClick={preview}
+        />
+      </MantineProvider>
+    )
+    expect(screen.queryByRole('button', { name: 'Use full text' })).toBeNull()
+    expect(screen.queryByLabelText('Use Full Text')).toBeNull()
+    fireEvent.contextMenu(screen.getByText('document.pdf'), { clientX: 40, clientY: 60 })
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Use Full Text' }))
+    expect(choose).toHaveBeenCalledOnce()
+    expect(preview).not.toHaveBeenCalled()
+  })
+
+  test('shows the full-text icon beside the completion indicator only when explicitly enabled', () => {
+    render(
+      <MantineProvider>
+        <FileMiniCard name="document.pdf" fileType="application/pdf" status="completed" fullText onDelete={vi.fn()} />
+      </MantineProvider>
+    )
+    const indicator = screen.getByLabelText('Use Full Text')
+    expect(indicator.parentElement?.querySelector('.text-green-500')).toBeTruthy()
+  })
   test('shows the available action for a missing Chatbox AI account license', async () => {
     const onErrorClick = vi.fn()
     render(

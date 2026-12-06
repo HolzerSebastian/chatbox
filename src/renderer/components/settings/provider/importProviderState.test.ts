@@ -33,7 +33,6 @@ describe('buildImportedProviderSettingsUpdate', () => {
       providers: {
         [ModelProviderEnum.OpenAI]: {
           apiHost: 'https://mirror.example.com',
-          apiPath: '',
           apiKey: 'sk-mirror',
           models: [{ modelId: 'gpt-5' }],
         },
@@ -71,7 +70,6 @@ describe('buildImportedProviderSettingsUpdate', () => {
       providers: {
         'custom-openai': {
           apiHost: 'https://api.example.com',
-          apiPath: '',
           apiKey: 'sk-test',
           models: [{ modelId: 'gpt-5' }],
         },
@@ -135,8 +133,7 @@ describe('buildImportedProviderSettingsUpdate', () => {
       providers: {
         'custom-openai': {
           apiHost: 'https://api-v2.example.com',
-          apiPath: '',
-          apiKey: '',
+          apiKey: 'sk-old',
           models: [{ modelId: 'gpt-5-pro' }],
         },
         sibling: { apiKey: 'sk-sibling' },

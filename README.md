@@ -61,6 +61,16 @@ Please refer to the upstream Chatbox project for a list of the features: [Chatbo
   - If you do not login to chatbox, this project will not communicate with Chatbox servers at all
 - This project is "Local-first, Online only if you want to". If you want to support this project, please consider creating a Chatbox account. They do a tremendous amount of work and we want to support that, while keeping users protected by default.
 
+**📋 Usability Improvements**
+- Added Model Provider configuration Export options
+  - Right-click a configured model provider to copy or export the settings (without API keys)
+  - Import the model providers again via the Add button
+  - This allows you to quickly copy the configuration between your devices!
+- Added an "Admin Settings Export" option in the Advanced settings page
+  - With this option you can choose which settings you want to export, then import only the selected settings on your other devices without changing the other settings!
+  - There is a `import-admin-settings.ps1` script to import the exported settings on other devices
+  - This allows you to quickly carry over changed/new settings to your other devices, without having to fully replace the entire configuration on the other device.
+
 ## Download / Installation
 
 This fork does not provide regular up-to-date installers. You need to download/clone the repository and run `pnpm run package` or `pnpm run package:all` to build the installers.

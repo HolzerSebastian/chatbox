@@ -23,6 +23,48 @@ const message = (id: string, text = 'batch content'): Message => ({
   role: 'user',
   contentParts: [{ type: 'text', text }],
 })
+
+it('counts the fallback file content and invalidates history caches when full-text policy changes', async () => {
+  const upload = message('upload')
+  upload.files = [
+    {
+      id: 'f',
+      name: 'manual.txt',
+      fileType: 'text/plain',
+      storageKey: 'manual-key',
+      ragMode: 'session-retrieval',
+      lineCount: 3000,
+    },
+  ]
+  const f = fixture(
+    [upload],
+    vi.fn(async () => 'Document facts and detailed instructions.\n'.repeat(3000))
+  )
+  const retrieval = await f.service.estimate({
+    sessionId: 's',
+    modelSupportToolUseForFile: true,
+    sessionRetrievalEnabled: true,
+  })
+  expect(f.get).not.toHaveBeenCalled()
+  const fallback = await f.service.estimate({
+    sessionId: 's',
+    modelSupportToolUseForFile: true,
+    sessionRetrievalEnabled: false,
+  })
+  expect(f.get).toHaveBeenCalled()
+  const full = await f.service.estimate({
+    sessionId: 's',
+    modelSupportToolUseForFile: true,
+    sessionRetrievalEnabled: false,
+    alwaysUseFullText: true,
+  })
+  expect(full.contextTokens).toBeGreaterThan(fallback.contextTokens)
+  expect(full.contextTokens).toBeGreaterThan(retrieval.contextTokens)
+  expect(
+    (await f.service.estimate({ sessionId: 's', modelSupportToolUseForFile: true, sessionRetrievalEnabled: true }))
+      .contextTokens
+  ).toBe(retrieval.contextTokens)
+})
 function fixture(
   messages: Message[],
   get = vi.fn(async (_key: string): Promise<string | null> => null),

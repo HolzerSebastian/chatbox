@@ -24,6 +24,7 @@ type ProviderPickerProps = {
   onSelectProvider: (providerId: string) => void
   onAddCustomProvider: () => void
   onImportProvider: () => void
+  onImportFile: () => void
   isImporting: boolean
 }
 
@@ -40,11 +41,12 @@ type PickerGroup = {
   actions: PickerAction[]
 }
 
-function useProviderPickerGroups({
+export function useProviderPickerGroups({
   allSystemProviders,
   onSelectProvider,
   onAddCustomProvider,
   onImportProvider,
+  onImportFile,
   isImporting,
 }: ProviderPickerProps): PickerGroup[] {
   const { t } = useTranslation()
@@ -82,6 +84,17 @@ function useProviderPickerGroups({
         },
         leftSection: <ScalableIcon icon={IconFileImport} size={24} className="text-chatbox-tint-brand" />,
       })
+      quickActions.push({
+        id: 'import-file',
+        label: isImporting ? String(t('Importing...')) : String(t('Import from File')),
+        description: String(t('Import provider config from a JSON file')),
+        onSelect: () => {
+          if (isImporting) return
+          providerSpotlight.close()
+          onImportFile()
+        },
+        leftSection: <ScalableIcon icon={IconFileImport} size={24} className="text-chatbox-tint-brand" />,
+      })
     }
 
     return [
@@ -114,7 +127,7 @@ function useProviderPickerGroups({
         actions: quickActions,
       },
     ]
-  }, [allSystemProviders, onSelectProvider, onAddCustomProvider, onImportProvider, isImporting, t])
+  }, [allSystemProviders, onSelectProvider, onAddCustomProvider, onImportProvider, onImportFile, isImporting, t])
 }
 
 function toSpotlightActions(groups: PickerGroup[]): SpotlightActionGroupData[] {

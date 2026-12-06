@@ -1,0 +1,7 @@
+{
+  "format": "kidchat-admin-settings",
+  "version": 1,
+  "operations": [
+    { "path": ["settings", "extension", "webSearch", "provider"], "value": "tavily" }
+  ]
+}

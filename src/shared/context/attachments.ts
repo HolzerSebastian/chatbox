@@ -5,6 +5,8 @@ import {
   sandboxAttachmentRelPath,
 } from '../sandbox/attachment-path'
 import type { Message, MessageFile, MessageLink } from '../types'
+import { resolveRagSettings } from '../types/settings'
+import type { Settings } from '../types/settings'
 import {
   MAX_UPLOADED_FILE_LINES,
   READ_FILE_DEFAULT_LINES,
@@ -23,10 +25,37 @@ export const PREVIEW_LINES = 100
 
 export type AttachmentContentMode = 'full' | 'preview'
 export interface AttachmentPolicy {
+  sessionRetrievalEnabled?: boolean
+  alwaysUseFullText?: boolean
   modelSupportToolUseForFile?: boolean
   sandboxMode?: boolean
   /** Where the host's workspace tools find an uploaded file; references to compacted files point there. */
   workspacePath?: (file: MessageFile) => string | undefined
+}
+
+export function attachmentRagPolicy(settings: Pick<Settings, 'rag' | 'defaultEmbeddingModel'>): AttachmentPolicy {
+  const rag = resolveRagSettings(settings.rag)
+  return {
+    sessionRetrievalEnabled:
+      !rag.alwaysUseFullText && !!settings.defaultEmbeddingModel?.provider && !!settings.defaultEmbeddingModel.model,
+    alwaysUseFullText: rag.alwaysUseFullText,
+  }
+}
+
+/** Request-local fallback: persisted index metadata remains available if retrieval is enabled again. */
+export function withAttachmentRagPolicy(messages: Message[], policy: AttachmentPolicy): Message[] {
+  if (policy.sessionRetrievalEnabled !== false && !policy.alwaysUseFullText) return messages
+  const mapFiles = (files?: MessageFile[]) =>
+    files?.map((file) => ({
+      ...file,
+      ragMode: 'inline' as const,
+      fullText: policy.alwaysUseFullText || file.fullText,
+    }))
+  return messages.map((message) => ({
+    ...message,
+    files: mapFiles(message.files),
+    compactedFiles: mapFiles(message.compactedFiles),
+  }))
 }
 export type AttachmentPlanEntry =
   | { kind: 'text'; text: string }
@@ -115,7 +144,12 @@ export function planMessageAttachments(message: Message, policy: AttachmentPolic
   let index = 1
   for (const file of files ?? []) {
     // Retrieval tools are registered with the file tools; without them a compacted retrieval file is a plain reference.
-    const retrieval = file.ragMode === 'session-retrieval' && (!reference || policy.modelSupportToolUseForFile === true)
+    const retrieval =
+      policy.sessionRetrievalEnabled !== false &&
+      !policy.alwaysUseFullText &&
+      !file.fullText &&
+      file.ragMode === 'session-retrieval' &&
+      (!reference || policy.modelSupportToolUseForFile === true)
     if (policy.sandboxMode) {
       const isText = isTextFilePath(file.name)
       const sandboxPath = sandboxAttachmentRelPath(file.name, sandboxAttachmentIdentity(file))
@@ -143,6 +177,9 @@ export function planMessageAttachments(message: Message, policy: AttachmentPolic
             : undefined,
         }),
       })
+      if ((policy.alwaysUseFullText || file.fullText) && file.storageKey && !reference) {
+        plan.push({ kind: 'content', attachment: file, attachmentType: 'file', index: index - 1, contentMode: 'full' })
+      }
     } else if (retrieval) {
       plan.push({
         kind: 'text',
@@ -175,7 +212,10 @@ export function planMessageAttachments(message: Message, policy: AttachmentPolic
               attachment: file,
               attachmentType: 'file',
               index: index++,
-              contentMode: getAttachmentContentMode(file.lineCount, policy.modelSupportToolUseForFile),
+              contentMode:
+                policy.alwaysUseFullText || file.fullText
+                  ? 'full'
+                  : getAttachmentContentMode(file.lineCount, policy.modelSupportToolUseForFile),
             }
       )
     } else if (file.localPath && policy.modelSupportToolUseForFile) {
@@ -256,6 +296,13 @@ export async function injectAttachments(
             key: entry.attachment.storageKey ?? '',
             content,
             modelSupportToolUseForFile: policy.modelSupportToolUseForFile === true,
+            contentMode:
+              entry.attachmentType === 'file' &&
+              (policy.alwaysUseFullText || (entry.attachment as MessageFile).fullText)
+                ? 'full'
+                : entry.attachment.lineCount === undefined
+                  ? undefined
+                  : entry.contentMode,
           })
         )
       },

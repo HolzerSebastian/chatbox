@@ -269,7 +269,7 @@ export default abstract class AbstractAISDKModel implements ModelInterface {
     return defaultMediaType
   }
 
-  protected getTextEmbeddingModel(options: CallChatCompletionOptions): EmbeddingModel | null {
+  public getTextEmbeddingModel(options: CallChatCompletionOptions): EmbeddingModel | null {
     const provider = this.getProvider(options)
     if (provider.embeddingModel) {
       return provider.embeddingModel(this.options.model.modelId)

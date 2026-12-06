@@ -83,6 +83,8 @@ export class AttachmentService {
         content: existingContent,
         parserType,
         existingTokenCountMap,
+        fullText: options.fullText,
+        retrievalEnabled: !options.agentMode,
       })
       await this.dependencies.metadata.set(`${storageKey}_tokenMap`, analysis.tokenCountMap)
 
@@ -126,6 +128,8 @@ export class AttachmentService {
       content: parsed.content,
       parserType: parsed.parserType,
       existingTokenCountMap: parsed.tokenCountMap ?? {},
+      fullText: options.fullText,
+      retrievalEnabled: !options.agentMode,
     })
     await this.dependencies.metadata.set(`${storageKey}_tokenMap`, analysis.tokenCountMap)
     await this.dependencies.metadata.set(`${storageKey}_parserType`, parsed.parserType)

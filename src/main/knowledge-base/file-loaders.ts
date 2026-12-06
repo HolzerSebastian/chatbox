@@ -1,3 +1,5 @@
+import { inferenceErrorMessage } from '../../shared/models/inference-diagnostics'
+import { validateEmbeddingBatch } from '../../shared/models/rag-inference'
 import { setTimeout } from 'node:timers/promises'
 import { MDocument } from '@mastra/rag'
 import { embedMany } from 'ai'
@@ -7,8 +9,12 @@ import {
 } from '../../shared/knowledge-base'
 import { rerank } from '../../shared/models/rerank'
 import type { DocumentParserConfig } from '../../shared/types/settings'
+import { resolveRagSettings } from '../../shared/types/settings'
+import { getSettings } from '../store-node'
+import { chunkRagDocument } from '../rag-chunking'
 
 import { getLogger } from '../util'
+import { embedIndexingValues, indexEmbeddingBatches, IndexingMetrics } from '../rag-indexing'
 import { checkProcessingTimeouts, getDatabase, getVectorStore } from './db'
 import { isExpectedKnowledgeBaseRerankError } from './error-reporting'
 import { normalizeKnowledgeBaseFileError } from './file-error'
@@ -16,6 +22,7 @@ import { getEmbeddingProvider, getRerankProvider } from './model-providers'
 import { getEffectiveParserConfig, type ParserFileMeta, parseFileWithRouter } from './parsers'
 
 const log = getLogger('knowledge-base:file-loaders')
+class IndexingPausedError extends Error {}
 
 // Parse file to MDocument using the parser router
 async function parseFileToDocumentWithRouter(
@@ -51,6 +58,9 @@ export async function processFileWithMastra(
   parserConfig: DocumentParserConfig
 ) {
   const startTime = Date.now()
+  const metrics = new IndexingMetrics()
+  let outcome = 'failed'
+  let inferenceStarted = false
   log.debug(
     `[FILE] Starting file processing: ${fileMeta.filename} (id=${fileMeta.fileId}, parser=${parserConfig.type})`
   )
@@ -59,14 +69,37 @@ export async function processFileWithMastra(
     const db = getDatabase()
 
     // Check current processing status and get processed chunk count
-    const fileRecord = await db.execute('SELECT chunk_count, total_chunks, status FROM kb_file WHERE id = ?', [
-      fileMeta.fileId,
-    ])
+    const fileRecord = await db.execute(
+      'SELECT chunk_count, total_chunks, status, chunking_config FROM kb_file WHERE id = ?',
+      [fileMeta.fileId]
+    )
     const currentChunkCount = (fileRecord.rows[0]?.chunk_count as number) || 0
     const currentTotalChunks = (fileRecord.rows[0]?.total_chunks as number) || 0
+    // Checkpoints must keep the chunk layout they started with. Legacy KB chunks used 1200/150.
+    const savedChunking = fileRecord.rows[0]?.chunking_config
+    const chunking = resolveRagSettings(
+      currentChunkCount > 0
+        ? savedChunking
+          ? JSON.parse(String(savedChunking))
+          : { chunkSize: 1200, chunkOverlap: 150, chunkMinSizeTarget: 0 }
+        : getSettings().rag
+    )
+    await db.execute({
+      sql: 'UPDATE kb_file SET chunking_config = ? WHERE id = ?',
+      args: [
+        JSON.stringify({
+          chunkSize: chunking.chunkSize,
+          chunkOverlap: chunking.chunkOverlap,
+          chunkMinSizeTarget: chunking.chunkMinSizeTarget,
+        }),
+        fileMeta.fileId,
+      ],
+    })
 
     // 1. Parse file using the parser router
-    const parseResult = await parseFileToDocumentWithRouter(filePath, fileMeta, kbId, parserConfig)
+    const parseResult = await metrics.measure('parsing', () =>
+      parseFileToDocumentWithRouter(filePath, fileMeta, kbId, parserConfig)
+    )
     const doc = parseResult.document
     const parserUsed = parseResult.parserUsed
 
@@ -77,11 +110,10 @@ export async function processFileWithMastra(
     })
 
     // 2. Chunking
-    const allChunks = await doc.chunk({
-      strategy: 'recursive',
-      maxSize: 1200,
-      overlap: 150,
-    })
+    const allChunks = await metrics.measure('chunking', () =>
+      chunkRagDocument(doc, chunking).then((texts) => texts.map((text) => ({ text })))
+    )
+    metrics.totalChunks = allChunks.length
 
     if (!allChunks || allChunks.length === 0) {
       // Cloud parsing (chatbox-ai, mineru) resulted in 0 chunks - mark as done (truly empty file)
@@ -94,6 +126,7 @@ export async function processFileWithMastra(
       } else {
         throw new Error('No content extracted from file')
       }
+      outcome = 'empty'
       return
     }
 
@@ -111,6 +144,11 @@ export async function processFileWithMastra(
     // 3. Check if processing is already complete
     if (currentChunkCount >= allChunks.length) {
       log.info(`[FILE] File already fully processed: ${fileMeta.filename} (id=${fileMeta.fileId})`)
+      outcome = 'cached'
+      await db.execute({
+        sql: 'UPDATE kb_file SET status = ?, processing_started_at = NULL WHERE id = ?',
+        args: ['done', fileMeta.fileId],
+      })
       return
     }
 
@@ -125,78 +163,52 @@ export async function processFileWithMastra(
     }
 
     // 6. Process remaining chunks in batches
-    const embeddingInstance = await getEmbeddingProvider(kbId)
+    inferenceStarted = true
+    const embeddingInstance = await metrics.measure('providerResolution', () => getEmbeddingProvider(kbId))
     const vectorStore = getVectorStore()
     const indexName = `kb_${kbId}`
-    const BATCH_SIZE = 50 // Process chunks in batches of 50
-
-    // Ensure vector index exists by getting dimension from first remaining chunk
-    const firstEmbedding = await embedMany({
+    await indexEmbeddingBatches({
       model: embeddingInstance,
-      values: [`filename: ${fileMeta.filename}\nchunk:\n${remainingChunks[0].text}`],
-      // Embeddings are billable; network-error retries could double-charge.
-      maxRetries: 0,
-    })
-    await vectorStore.createIndex({ indexName, dimension: firstEmbedding.embeddings[0].length })
-
-    for (let i = 0; i < remainingChunks.length; i += BATCH_SIZE) {
-      // Check if file has been paused before processing each batch
-      const statusCheck = await db.execute('SELECT status FROM kb_file WHERE id = ?', [fileMeta.fileId])
-      const currentStatus = statusCheck.rows[0]?.status as string
-      if (currentStatus === 'paused') {
-        log.info(`[FILE] File processing paused by user: ${fileMeta.filename} (id=${fileMeta.fileId})`)
-        return
-      }
-
-      const batchChunks = remainingChunks.slice(i, i + BATCH_SIZE)
-      const batchTexts = batchChunks.map((chunk: any) => `filename: ${fileMeta.filename}\nchunk:\n${chunk.text}`)
-
-      const batchNumber = Math.floor(i / BATCH_SIZE) + 1
-      const totalBatches = Math.ceil(remainingChunks.length / BATCH_SIZE)
-      log.debug(`[FILE] Processing batch ${batchNumber}/${totalBatches}, chunks: ${batchTexts.length}`)
-
-      // Generate embeddings for this batch
-      const embeddingResult = await embedMany({
-        model: embeddingInstance,
-        values: batchTexts,
-        // Embeddings are billable; network-error retries could double-charge.
-        maxRetries: 0,
-      })
-
-      if (!embeddingResult.embeddings || embeddingResult.embeddings.length !== batchTexts.length) {
-        throw new Error(
-          `Embedding batch failed: expected ${batchTexts.length}, got ${embeddingResult.embeddings?.length || 0}`
+      values: remainingChunks.map((chunk) => `filename: ${fileMeta.filename}\nchunk:\n${chunk.text}`),
+      db,
+      metrics,
+      embed: (values, abortSignal) => embedIndexingValues(embeddingInstance, values, abortSignal, metrics),
+      checkActive: async () => {
+        const status = await db.execute('SELECT status FROM kb_file WHERE id = ?', [fileMeta.fileId])
+        if (!status.rows[0] || status.rows[0].status === 'paused') throw new IndexingPausedError()
+      },
+      initialize: async (dimension) => {
+        await vectorStore.createIndex({ indexName, dimension })
+        // Remove uncheckpointed legacy rows (the previous writer used random IDs).
+        await db.execute({
+          sql: `DELETE FROM ${indexName} WHERE json_extract(metadata, '$.fileId') = ? AND json_extract(metadata, '$.chunkIndex') >= ?`,
+          args: [fileMeta.fileId, currentChunkCount],
+        })
+      },
+      store: async (relativeStart, vectors) => {
+        const batchChunks = remainingChunks.slice(relativeStart, relativeStart + vectors.length)
+        await vectorStore.upsert({
+          indexName,
+          vectors,
+          ids: batchChunks.map(
+            (_, index) => `${indexName}_${fileMeta.fileId}_${currentChunkCount + relativeStart + index}`
+          ),
+          metadata: batchChunks.map((chunk, index) => ({
+            text: chunk.text,
+            fileId: fileMeta.fileId,
+            filename: fileMeta.filename,
+            mimeType: fileMeta.mimeType,
+            chunkIndex: currentChunkCount + relativeStart + index,
+          })),
+        })
+        await metrics.measure('checkpoint', () =>
+          db.execute({
+            sql: 'UPDATE kb_file SET chunk_count = ? WHERE id = ?',
+            args: [currentChunkCount + relativeStart + vectors.length, fileMeta.fileId],
+          })
         )
-      }
-
-      // Store vectors for this batch
-      log.debug(`[FILE] Storing batch ${batchNumber}/${totalBatches} to vector store`)
-      await vectorStore.upsert({
-        indexName,
-        vectors: embeddingResult.embeddings,
-        metadata: batchChunks.map((chunk: any, chunkIndex: number) => ({
-          text: chunk.text,
-          fileId: fileMeta.fileId,
-          filename: fileMeta.filename,
-          mimeType: fileMeta.mimeType,
-          chunkIndex: currentChunkCount + i + chunkIndex, // Use absolute chunk index
-        })),
-      })
-
-      // Update processed chunk count in database
-      const newChunkCount = currentChunkCount + i + batchChunks.length
-      await db.execute({
-        sql: 'UPDATE kb_file SET chunk_count = ? WHERE id = ?',
-        args: [newChunkCount, fileMeta.fileId],
-      })
-
-      log.debug(`[FILE] Updated chunk count to ${newChunkCount} for file ${fileMeta.fileId}`)
-
-      // Small delay between batches to avoid overwhelming the API
-      if (i + BATCH_SIZE < remainingChunks.length) {
-        await setTimeout(100) // 100ms delay between batches
-      }
-    }
+      },
+    })
 
     const duration = Date.now() - startTime
     log.info(
@@ -207,7 +219,12 @@ export async function processFileWithMastra(
       sql: 'UPDATE kb_file SET status = ?, processing_started_at = NULL WHERE id = ?',
       args: ['done', fileMeta.fileId],
     })
+    outcome = 'done'
   } catch (error: unknown) {
+    if (error instanceof IndexingPausedError) {
+      outcome = 'paused'
+      return
+    }
     const errMsg =
       error instanceof Error
         ? error.message
@@ -236,7 +253,14 @@ export async function processFileWithMastra(
 
     // Report processing failures to Sentry with unified context
 
+    if (inferenceStarted) {
+      const message = inferenceErrorMessage(error)
+      console.error('[RAG] Knowledge base indexing failed', { kbId, fileId: fileMeta.fileId, error: message })
+      throw new Error(message)
+    }
     throw error
+  } finally {
+    metrics.report({ kbId, fileId: fileMeta.fileId }, outcome)
   }
 }
 
@@ -339,6 +363,7 @@ export async function startWorkerLoop() {
 
 // Search interface, embeddingProvider parameter is required
 export async function searchKnowledgeBase(kbId: number, query: string) {
+  const rag = resolveRagSettings(getSettings().rag)
   try {
     log.debug(`[FILE] Searching knowledge base: kbId=${kbId}, query=${query}`)
     const embeddingInstance = await getEmbeddingProvider(kbId)
@@ -348,31 +373,40 @@ export async function searchKnowledgeBase(kbId: number, query: string) {
       // Embeddings are billable; network-error retries could double-charge.
       maxRetries: 0,
     })
+    validateEmbeddingBatch(embedding.embeddings, 1)
     const vectorStore = getVectorStore()
     const indexName = `kb_${kbId}`
-    const results = await vectorStore.query({
+    const searchParams = {
       indexName,
       queryVector: embedding.embeddings[0],
-      topK: 20,
-    })
+      topK: Math.max(rag.recallTopK, rag.knowledgeBaseTopK),
+    }
+    const results = rag.hybridSearch
+      ? await vectorStore.hybridQuery({ ...searchParams, queryText: query }, rag.enrichHybridSearch)
+      : await vectorStore.query(searchParams)
     try {
-      const rerankInstance = await getRerankProvider(kbId)
+      const rerankInstance = rag.rerankEnabled ? await getRerankProvider(kbId) : undefined
       if (rerankInstance) {
         const rerankedResults = await rerank(results, query, rerankInstance, {
-          topK: 5,
+          topK: rag.knowledgeBaseTopK,
+          batchSize: rag.rerankBatchSize,
         })
         return rerankedResults.map((r) => ({
           id: r.result.id,
-          score: r.result.score,
+          score: r.score,
           ...r.result.metadata,
         }))
       }
-      return results.map((r) => ({
+      return results.slice(0, rag.knowledgeBaseTopK).map((r) => ({
         id: r.id,
         score: r.score,
         ...r.metadata,
       }))
     } catch (e) {
+      console.warn('[RAG] Knowledge base reranking failed; using vector results', {
+        kbId,
+        error: inferenceErrorMessage(e),
+      })
       const expectedRerankError = isExpectedKnowledgeBaseRerankError(e)
       const logMessage = `[FILE] Failed to rerank: kbId=${kbId}, queryLength=${query.length}`
 
@@ -381,7 +415,7 @@ export async function searchKnowledgeBase(kbId: number, query: string) {
       } else {
         log.error(logMessage, e)
       }
-      return results.map((r) => ({
+      return results.slice(0, rag.knowledgeBaseTopK).map((r) => ({
         id: r.id,
         score: r.score,
         ...r.metadata,

@@ -32,6 +32,7 @@ import { asRecord, numberField, stringField, toTextModelOutput } from '@/package
 import { buildRunCommandTool } from '@/packages/model-calls/toolsets/run-command'
 import { remapPhantomHomePath } from '@/packages/model-calls/toolsets/sandbox-paths'
 import { getToolSet as getSessionAttachmentRagToolSet } from '@/packages/model-calls/toolsets/session-attachment-rag'
+import { attachmentRagPolicy, withAttachmentRagPolicy } from '@shared/context/attachments'
 import {
   buildViewImageToolSet,
   type ImageToolResults,
@@ -318,6 +319,7 @@ function getSessionAttachmentRagIds(messages: Message[]): number[] {
           .filter(
             (file) =>
               file.ragMode === 'session-retrieval' &&
+              !file.fullText &&
               file.sessionAttachmentAvailability !== 'blocked' &&
               typeof file.sessionAttachmentId === 'number'
           )
@@ -350,11 +352,12 @@ export async function buildToolsForSession(
   const modelSupportsAgentTools = model.isSupportToolUse('agent')
   const includeAgentTools = agentMode === 'on' && modelSupportsAgentTools
 
-  const fileMessages = options.fileMessages ?? messages
+  const ragPolicy = attachmentRagPolicy(settingsStore.getState())
+  const fileMessages = withAttachmentRagPolicy(options.fileMessages ?? messages, ragPolicy)
   const hasInlineFileOrLink = fileMessages.some(
     (m) => m.links?.length || m.files?.some((file) => file.ragMode !== 'session-retrieval')
   )
-  const sessionAttachmentIds = getSessionAttachmentRagIds(messages)
+  const sessionAttachmentIds = ragPolicy.sessionRetrievalEnabled ? getSessionAttachmentRagIds(messages) : []
   const hasStoredToolResults = fileMessages.some((message) =>
     message.contentParts.some((part) => part.type === 'tool-call' && part.resultStorageKey)
   )
@@ -388,6 +391,7 @@ In long conversations, earlier tool results may be compressed or summarized. Put
 `
     : ''
   if (includeAgentTools) {
+    instructions += `\n## Working with files\nUse relevant Skills and direct filesystem tools as the primary way to inspect, process, edit, or create files. Read source files for complete-document tasks. Retrieval is an optional aid for focused questions about previously indexed attachments; it does not replace reading the files. Files in working directories are not automatically indexed.\n`
     instructions += options.workspaceInstructionsOverride ?? (await buildWorkspaceInstructions(userWorkingDirectories))
     instructions += `
 ## Git

@@ -68,6 +68,7 @@ export const MessageFileSchema = z.object({
   rawStorageKey: z.string().optional(),
   chatboxAIFileUUID: z.string().optional(),
   ragMode: z.enum(['inline', 'session-retrieval']).optional(),
+  fullText: z.boolean().optional(),
   sessionAttachmentId: z.number().optional(),
   sessionAttachmentAvailability: z.enum(['allowed', 'blocked']).optional(),
   sessionAttachmentIndexStatus: z.enum(['pending', 'indexing', 'ready', 'failed']).optional(),

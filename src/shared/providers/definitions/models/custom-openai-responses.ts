@@ -68,7 +68,7 @@ export default class CustomOpenAIResponses extends AbstractAISDKModel {
     return createOpenAI({
       apiKey: this.options.apiKey,
       baseURL: this.options.apiHost,
-      fetch: fetchFunction,
+      fetch: fetchFunction ?? createFetchWithProxy(this.options.useProxy, this.dependencies),
       headers: this.options.apiHost.includes('openrouter.ai')
         ? {}
         : this.options.apiHost.includes('aihubmix.com')

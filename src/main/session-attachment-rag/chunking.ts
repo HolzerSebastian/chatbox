@@ -1,16 +1,12 @@
 import { MDocument } from '@mastra/rag'
+import { resolveRagSettings } from '../../shared/types/settings'
+import { chunkRagDocument } from '../rag-chunking'
 
-// Sizes are CHARACTER counts. Mastra's `recursive` chunker uses `text.length` as its
-// default length function, so `maxSize` is in chars, not tokens. Earlier `_TOKENS`
-// names were a misnomer — actual chunks were ~1/4 of the implied tokens. Values kept
-// because retrieval evals showed they recall well at this size.
-// `tokenEstimate` (length / 4) is preserved for DB metadata only.
-// 最初设计时是想要以 token count 为基础切分，这也是 anthropic/openai 口径。但 mastra 的 chunker 实际上是以 character count(str.length) 为基础的
-// 该问题在 code review 阶段发现，但实际测试使用效果，112 的 chunk size 依然效果良好。考虑到整个 session rag 功能设计目的就是节约成本，保持现状
+// Mastra recursive sizes are character counts. Searchable children use the RAG
+// settings; larger parent blocks support contextual reading and section metadata.
+// `tokenEstimate` (length / 4) is only a metadata estimate.
 const PARENT_TARGET_CHARS = 1600 // ≈ 400 tokens
 const PARENT_HARD_CAP_CHARS = 2400 // ≈ 600 tokens
-const CHILD_SIZE_CHARS = 448 // ≈ 112 tokens
-const CHILD_OVERLAP_CHARS = 64 // ≈ 16 tokens
 const PLAIN_PARENT_OVERLAP_CHARS = 0
 
 export interface ParentBlock {
@@ -159,14 +155,14 @@ function splitIntoStructuralSegments(content: string): StructuralSegment[] {
   return blocks
 }
 
-async function splitOversizedSegment(segment: StructuralSegment): Promise<StructuralSegment[]> {
-  if (segment.text.length <= PARENT_HARD_CAP_CHARS) {
+async function splitOversizedSegment(segment: StructuralSegment, hardCap: number): Promise<StructuralSegment[]> {
+  if (segment.text.length <= hardCap) {
     return [segment]
   }
 
   const parts = await MDocument.fromText(segment.text).chunk({
     strategy: 'recursive',
-    maxSize: PARENT_HARD_CAP_CHARS,
+    maxSize: hardCap,
     overlap: 0,
   })
 
@@ -176,18 +172,21 @@ async function splitOversizedSegment(segment: StructuralSegment): Promise<Struct
     .map((text) => ({ text, sectionPath: segment.sectionPath }))
 }
 
-async function buildStructuredSegments(content: string): Promise<StructuralSegment[]> {
+async function buildStructuredSegments(content: string, hardCap: number): Promise<StructuralSegment[]> {
   const rawSegments = splitIntoStructuralSegments(content)
   const expandedSegments: StructuralSegment[] = []
   for (const segment of rawSegments) {
-    const parts = await splitOversizedSegment(segment)
+    const parts = await splitOversizedSegment(segment, hardCap)
     expandedSegments.push(...parts)
   }
   return expandedSegments
 }
 
-async function buildStructuredParentBlocks(content: string): Promise<ParentBlock[]> {
-  const expandedSegments = await buildStructuredSegments(content)
+async function buildStructuredParentBlocks(content: string, settings: unknown): Promise<ParentBlock[]> {
+  const rag = resolveRagSettings(settings)
+  const hardCap = Math.max(PARENT_HARD_CAP_CHARS, rag.chunkSize)
+  const target = Math.max(PARENT_TARGET_CHARS, rag.chunkSize)
+  const expandedSegments = await buildStructuredSegments(content, hardCap)
   const parents: ParentBlock[] = []
   let currentTextParts: string[] = []
   let currentSectionPath: string | undefined
@@ -212,7 +211,7 @@ async function buildStructuredParentBlocks(content: string): Promise<ParentBlock
 
   for (const segment of expandedSegments) {
     const segmentChars = segment.text.length
-    const shouldFlush = currentTextParts.length > 0 && currentChars + segmentChars > PARENT_HARD_CAP_CHARS
+    const shouldFlush = currentTextParts.length > 0 && currentChars + segmentChars > hardCap
     if (shouldFlush) {
       flushParent()
     }
@@ -224,7 +223,7 @@ async function buildStructuredParentBlocks(content: string): Promise<ParentBlock
     currentTextParts.push(segment.text)
     currentChars += segmentChars
 
-    if (currentChars >= PARENT_TARGET_CHARS) {
+    if (currentChars >= target) {
       flushParent()
     }
   }
@@ -233,10 +232,10 @@ async function buildStructuredParentBlocks(content: string): Promise<ParentBlock
   return parents
 }
 
-async function buildPlainParentBlocks(content: string): Promise<ParentBlock[]> {
+async function buildPlainParentBlocks(content: string, settings: unknown): Promise<ParentBlock[]> {
   const parts = await MDocument.fromText(content).chunk({
     strategy: 'recursive',
-    maxSize: PARENT_TARGET_CHARS,
+    maxSize: Math.max(PARENT_TARGET_CHARS, resolveRagSettings(settings).chunkSize),
     overlap: PLAIN_PARENT_OVERLAP_CHARS,
   })
 
@@ -252,18 +251,14 @@ async function buildPlainParentBlocks(content: string): Promise<ParentBlock[]> {
     }))
 }
 
-async function buildChildChunks(parents: ParentBlock[]): Promise<ChildChunk[]> {
+async function buildChildChunks(parents: ParentBlock[], settings: unknown): Promise<ChildChunk[]> {
   const children: ChildChunk[] = []
 
   for (const parent of parents) {
-    const chunks = await MDocument.fromText(parent.text).chunk({
-      strategy: 'recursive',
-      maxSize: CHILD_SIZE_CHARS,
-      overlap: CHILD_OVERLAP_CHARS,
-    })
+    const chunks = await chunkRagDocument(MDocument.fromText(parent.text), settings)
 
     for (const chunk of chunks) {
-      const text = chunk.text.trim()
+      const text = chunk
       if (!text) {
         continue
       }
@@ -280,28 +275,32 @@ async function buildChildChunks(parents: ParentBlock[]): Promise<ChildChunk[]> {
   return children
 }
 
-async function buildChunkingResult(parents: ParentBlock[]): Promise<AttachmentChunkingResult> {
-  const children = await buildChildChunks(parents)
+async function buildChunkingResult(parents: ParentBlock[], settings: unknown): Promise<AttachmentChunkingResult> {
+  const children = await buildChildChunks(parents, settings)
   return { parents, children }
 }
 
-export async function chunkStructuredDocument(content: string): Promise<AttachmentChunkingResult> {
-  const parents = await buildStructuredParentBlocks(content)
-  return buildChunkingResult(parents)
+export async function chunkStructuredDocument(content: string, settings?: unknown): Promise<AttachmentChunkingResult> {
+  const parents = await buildStructuredParentBlocks(content, settings)
+  return buildChunkingResult(parents, settings)
 }
 
-export async function chunkPlainDocument(content: string): Promise<AttachmentChunkingResult> {
-  const parents = await buildPlainParentBlocks(content)
-  return buildChunkingResult(parents)
+export async function chunkPlainDocument(content: string, settings?: unknown): Promise<AttachmentChunkingResult> {
+  const parents = await buildPlainParentBlocks(content, settings)
+  return buildChunkingResult(parents, settings)
 }
 
 export function selectAttachmentChunkingPipeline(filename?: string): AttachmentChunkingPipeline {
   return isStructuredChunkingType(filename) ? 'structured' : 'plain'
 }
 
-export async function buildAttachmentChunks(content: string, filename?: string): Promise<AttachmentChunkingResult> {
+export async function buildAttachmentChunks(
+  content: string,
+  filename?: string,
+  settings?: unknown
+): Promise<AttachmentChunkingResult> {
   const pipeline = selectAttachmentChunkingPipeline(filename)
-  return pipeline === 'structured' ? chunkStructuredDocument(content) : chunkPlainDocument(content)
+  return pipeline === 'structured' ? chunkStructuredDocument(content, settings) : chunkPlainDocument(content, settings)
 }
 
 export function buildEmbeddedText(params: {

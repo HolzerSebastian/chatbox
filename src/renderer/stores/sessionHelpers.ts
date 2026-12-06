@@ -28,6 +28,7 @@ import {
   type Settings,
 } from '@shared/types'
 import type { DocumentParserConfig } from '@shared/types/settings'
+import { resolveRagSettings } from '@shared/types/settings'
 import { BrowserAttachmentAdapter } from '@/adapters/BrowserAttachmentAdapter'
 import { CapacitorAttachmentAdapter } from '@/adapters/CapacitorAttachmentAdapter'
 import { DesktopAttachmentAdapter } from '@/adapters/DesktopAttachmentAdapter'
@@ -75,7 +76,6 @@ export async function getMetaStorage() {
 const log = getLogger('session-helpers')
 const FILE_STORAGE_QUOTA_EXCEEDED_ERROR = 'file_storage_quota_exceeded'
 const FILE_PREPROCESS_FAILED_ERROR = 'file_preprocess_failed'
-const SESSION_ATTACHMENT_RAG_INLINE_BYTE_THRESHOLD = 256 * 1024
 export const SESSION_ATTACHMENT_RAG_MAX_PARSED_BYTE_LENGTH = 6 * 1024 * 1024
 let sessionRagCapabilityCache:
   | {
@@ -619,6 +619,8 @@ async function analyzePickedAsset(input: {
   content: string
   parserType?: string
   existingTokenCountMap: Record<string, number>
+  fullText?: boolean
+  retrievalEnabled?: boolean
 }): Promise<AttachmentAnalysis> {
   const { asset, content, parserType, existingTokenCountMap } = input
   const stats = getContentStats(content)
@@ -632,10 +634,15 @@ async function analyzePickedAsset(input: {
   }
 
   const isSessionAttachmentRagFileType = isSessionAttachmentRagSupportedFilePath(asset.name)
+  const rag = resolveRagSettings(settingsStore.getState().rag)
+  const retrievalEnabled = input.retrievalEnabled !== false && hasDefaultSessionAttachmentEmbeddingModel()
+  const fullText = input.fullText || rag.alwaysUseFullText
   const exceedsSessionAttachmentRagThreshold =
     platform.isDesktopLike &&
     isSessionAttachmentRagFileType &&
-    stats.byteLength > SESSION_ATTACHMENT_RAG_INLINE_BYTE_THRESHOLD
+    retrievalEnabled &&
+    !fullText &&
+    content.length > rag.attachmentThresholdChars
   const sessionAttachmentRagAllowed = exceedsSessionAttachmentRagThreshold ? await canUseSessionAttachmentRag() : false
   const shouldUseSessionAttachmentRag =
     exceedsSessionAttachmentRagThreshold && sessionAttachmentRagAllowed && !sessionAttachmentWarningReason
@@ -650,6 +657,7 @@ async function analyzePickedAsset(input: {
 
   return {
     ragMode: shouldUseSessionAttachmentRag ? 'session-retrieval' : 'inline',
+    fullText: fullText || (retrievalEnabled && content.length <= rag.attachmentThresholdChars),
     tokenCountMap,
     lineCount,
     byteLength,
@@ -700,7 +708,10 @@ async function prepareFileAttachmentOnce(
             () => pickedAssetAdapter.readDataUrl(asset),
             (key, value) => storage.setBlob(key, value)
           )
-        : await attachmentService.prepareOrThrow(asset, options)
+        : await attachmentService.prepareOrThrow(asset, {
+            ...options,
+            fullText: options?.fullText || resolveRagSettings(settingsStore.getState().rag).alwaysUseFullText,
+          })
     const { asset: _preparedAsset, ...prepared } = result
     return { file, ...prepared }
   } catch (error) {
@@ -930,6 +941,7 @@ export function constructUserMessage(
         rawStorageKey: f.rawStorageKey,
         localPath,
         ragMode: f.ragMode ?? 'inline',
+        fullText: f.fullText,
         sessionAttachmentId: f.sessionAttachmentId,
         sessionAttachmentAvailability: f.sessionAttachmentAvailability ?? 'allowed',
         sessionAttachmentIndexStatus:

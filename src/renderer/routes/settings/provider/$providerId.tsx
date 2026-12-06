@@ -456,6 +456,7 @@ function ProviderSettings({ providerId }: { providerId: string }) {
     const finalState = await testModelCapabilities({
       providerId,
       modelId: model.modelId,
+      modelType: model.type,
       settings: settingsStore.getState(),
       configs,
       dependencies,

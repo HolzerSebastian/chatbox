@@ -77,6 +77,8 @@ export interface TokenEstimationRequest {
   sessionId?: string | null
   modelSupportToolUseForFile?: boolean
   sandboxMode?: boolean
+  sessionRetrievalEnabled?: boolean
+  alwaysUseFullText?: boolean
   /** Resolved from lightweight history facts after the independent job starts. */
   resolveInstructions?: (plan: SessionTokenPlan | null) => Promise<string>
   constructedMessage?: Message
@@ -342,7 +344,7 @@ export class TokenEstimationService {
         approximation: { currentInput: input.approximate, context: pending || approximate || instructions.approximate },
       }
     }
-    const cacheKey = `${SESSION_TOKEN_CACHE_VERSION}:${type}:${Number(request.modelSupportToolUseForFile === true)}:${Number(request.sandboxMode === true)}`
+    const cacheKey = `${SESSION_TOKEN_CACHE_VERSION}:${type}:${Number(request.modelSupportToolUseForFile === true)}:${Number(request.sandboxMode === true)}:${Number(request.sessionRetrievalEnabled !== false)}:${Number(request.alwaysUseFullText === true)}`
     // A revision covers path, compaction and payload changes; host events also fence replacement/import.
     const aggregateKey =
       plan && this.events
@@ -474,7 +476,10 @@ export class TokenEstimationService {
   private async estimateDraftMessages(
     messages: Message[],
     type: TokenizerType,
-    request: Pick<TokenEstimationRequest, 'modelSupportToolUseForFile' | 'sandboxMode'>,
+    request: Pick<
+      TokenEstimationRequest,
+      'modelSupportToolUseForFile' | 'sandboxMode' | 'sessionRetrievalEnabled' | 'alwaysUseFullText'
+    >,
     text?: { tokens: number; approximate?: boolean }
   ): Promise<HydratedBreakdown> {
     if (!messages.length) return { breakdown: emptyBreakdown(), approximate: false }
@@ -485,6 +490,8 @@ export class TokenEstimationService {
       {
         modelSupportToolUseForFile: request.modelSupportToolUseForFile === true,
         sandboxMode: request.sandboxMode === true,
+        sessionRetrievalEnabled: request.sessionRetrievalEnabled,
+        alwaysUseFullText: request.alwaysUseFullText,
       },
       () => {
         missing = true
