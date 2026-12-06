@@ -5,6 +5,7 @@ import {
 } from '@shared/context/attachment-guidance'
 import type { SessionAttachmentQueryPlan } from '@shared/types'
 import { resolveRagSettings } from '@shared/types/settings'
+import { escapeContextText, renderRagContext } from '@shared/session-attachment-rag/context-prompt'
 import { validatedToolSchema } from '@shared/validated-tool-schema'
 import type { ToolSet } from 'ai'
 import platform from '@/platform'
@@ -49,7 +50,8 @@ function formatSearchResults(output: unknown): string {
     if (parentId !== undefined) lines.push(`Parent ID: ${parentId}`)
     if (score !== undefined) lines.push(`Score: ${score.toFixed(3)}`)
     lines.push('Text:', text)
-    return lines.join('\n')
+    const sourceId = `attachment:${numberField(item, 'attachmentId') ?? filename}:chunk:${numberField(item, 'chunkOrder') ?? index}`
+    return `<source id="${escapeContextText(sourceId)}">\n${escapeContextText(lines.join('\n'))}\n</source>`
   })
 }
 
@@ -64,7 +66,8 @@ function formatParents(output: unknown): string {
     if (sectionPath) lines.push(`Section: ${sectionPath}`)
     if (pageStart !== undefined && pageEnd !== undefined) lines.push(`Pages: ${pageStart}-${pageEnd}`)
     lines.push('Text:', text)
-    return lines.join('\n')
+    const sourceId = `attachment:parent:${numberField(item, 'id') ?? numberField(item, 'parentId') ?? index}`
+    return `<source id="${sourceId}">\n${escapeContextText(lines.join('\n'))}\n</source>`
   })
 }
 
@@ -142,7 +145,13 @@ export async function getToolSet(attachmentIds: number[]) {
           plan: buildQueryPlan(queryInput.limit),
         })
       },
-      toModelOutput: toTextModelOutput(formatSearchResults),
+      toModelOutput: (options: { toolCallId: string; input: unknown; output: unknown }) => {
+        const input = options.input as { query?: string }
+        return toTextModelOutput((output) => {
+          if (!Array.isArray(output) || output.length === 0) return formatSearchResults(output)
+          return renderRagContext(rag, formatSearchResults(output), input.query ?? '')
+        })(options)
+      },
     },
     read_session_attachment_parents: {
       description: 'Read parent blocks for search hits from large uploaded attachments.',
@@ -162,7 +171,11 @@ export async function getToolSet(attachmentIds: number[]) {
         const readInput = input as { parentIds: number[] }
         return controller.readParents({ parentIds: readInput.parentIds, attachmentIds })
       },
-      toModelOutput: toTextModelOutput(formatParents),
+      toModelOutput: toTextModelOutput((output) =>
+        Array.isArray(output) && output.length > 0
+          ? renderRagContext(rag, formatParents(output), '')
+          : formatParents(output)
+      ),
     },
   }
 

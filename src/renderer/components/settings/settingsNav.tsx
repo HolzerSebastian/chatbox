@@ -71,10 +71,7 @@ export function getSettingsNavGroups(): SettingsNavGroup[] {
       ? [{ key: 'mcp' as const, label: 'MCP', noTranslate: true, icon: IconCircleDottedLetterM }]
       : []),
     ...(featureFlags.knowledgeBase
-      ? [
-          { key: 'knowledge-base' as const, label: 'Knowledge Base', icon: IconBook },
-          { key: 'rag' as const, label: 'RAG', noTranslate: true, icon: IconDatabase },
-        ]
+      ? [{ key: 'knowledge-base' as const, label: 'Knowledge Base', icon: IconBook }]
       : []),
     ...(featureFlags.skills || platform.type === 'mobile'
       ? [{ key: 'skills' as const, label: 'Skills', noTranslate: true, icon: IconWand }]
@@ -85,6 +82,7 @@ export function getSettingsNavGroups(): SettingsNavGroup[] {
       ? { key: 'agent', label: 'Agent & Memory', icon: IconRobotFace }
       : { key: 'agent', label: 'Memory', icon: IconBrain },
     { key: 'document-parser', label: 'Document Parser', icon: IconFileText },
+    ...(featureFlags.knowledgeBase ? [{ key: 'rag' as const, label: 'Documents / RAG', icon: IconDatabase }] : []),
   ]
 
   return [
@@ -184,13 +182,20 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [
     : []),
   { page: 'agent', id: 'memory', label: 'Memory' },
   { page: 'document-parser', id: 'parser-type', label: 'Parser Type' },
-  { page: 'rag', id: 'embedding-model', label: 'Embedding Model' },
-  { page: 'rag', id: 'rerank-model', label: 'Rerank Model' },
-  { page: 'rag', id: 'rerank-enabled', label: 'Enable reranking' },
-  { page: 'rag', id: 'recall-top-k', label: 'Search candidates' },
-  { page: 'rag', id: 'attachment-top-k', label: 'Attachment result limit' },
-  { page: 'rag', id: 'knowledge-base-top-k', label: 'Knowledge base result limit' },
-  { page: 'rag', id: 'attachment-threshold', label: 'Attachment retrieval threshold' },
+  { page: 'rag', label: 'Embedding Model' },
+  { page: 'rag', label: 'Rerank Model' },
+  { page: 'rag', id: 'rerank-enabled', label: 'Choose the best matches with a model' },
+  { page: 'rag', id: 'recall-top-k', label: 'Passages to consider' },
+  { page: 'rag', id: 'attachment-top-k', label: 'Passages to include from attachments' },
+  { page: 'rag', id: 'knowledge-base-top-k', label: 'Passages to include from knowledge bases' },
+  { page: 'rag', id: 'attachment-threshold', label: 'Use full text up to' },
+  { page: 'rag', id: 'embedding-batch-size', label: 'Passages per indexing request' },
+  { page: 'rag', id: 'parallel-embedding', label: 'Prepare passages in parallel' },
+  { page: 'rag', id: 'embedding-concurrency', label: 'Parallel indexing requests' },
+  { page: 'rag', id: 'hybrid-search', label: 'Match meaning and keywords' },
+  { page: 'rag', id: 'enrich-hybrid-search', label: 'Include document details in keyword search' },
+  { page: 'rag', id: 'rerank-batch-size', label: 'Passages per ranking request' },
+  { page: 'rag', id: 'rag-template', label: 'Instructions for document answers' },
   { page: 'appearance', id: 'theme', label: 'Theme' },
   { page: 'appearance', id: 'language', label: 'Language' },
   { page: 'appearance', id: 'theme-color', label: 'Theme color' },

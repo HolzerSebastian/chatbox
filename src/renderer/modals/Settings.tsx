@@ -39,6 +39,7 @@ import { RouteComponent as SettingsProviderChatboxAiRouteComponent } from '@/rou
 import { RouteComponent as SettingsProviderIndexRouteComponent } from '@/routes/settings/provider/index'
 import { RouteComponent as SettingsProviderRouteRouteComponent } from '@/routes/settings/provider/route'
 import { SettingsRoot } from '@/routes/settings/route'
+import { RagSettingsPage } from '@/routes/settings/rag'
 import { RouteComponent as SettingsSkillsRouteComponent } from '@/routes/settings/skills'
 import { RouteComponent as SettingsWebSearchRouteComponent } from '@/routes/settings/web-search'
 
@@ -150,6 +151,12 @@ const SettingsDocumentParserRoute = createRoute({
   getParentRoute: () => RootRoute,
 })
 
+const SettingsRagRoute = createRoute({
+  component: RagSettingsPage,
+  path: '/settings/rag',
+  getParentRoute: () => RootRoute,
+})
+
 const SettingsHotkeysRoute = createRoute({
   component: SettingsHotkeysRouteComponent,
   path: '/settings/hotkeys',
@@ -210,6 +217,7 @@ const routeTree = RootRoute.addChildren([
   SettingsAgentRoute,
   SettingsKnowledgeBaseRoute,
   SettingsDocumentParserRoute,
+  SettingsRagRoute,
   SettingsHotkeysRoute,
   SettingsDefaultModelsRoute,
   SettingsProviderRouteRoute,
@@ -221,7 +229,7 @@ const settingsModalHistory = createMemoryHistory()
 // is defined. SettingsModal renders <RouterProvider router={modalRouter} />, so
 // declaring modalRouter first keeps the component from reading a binding that
 // is still in its temporal dead zone (e.g. on HMR).
-const modalRouter = createRouter({
+export const modalRouter = createRouter({
   routeTree,
   history: settingsModalHistory,
   defaultPreload: 'intent',

@@ -1892,6 +1892,19 @@ const InputBox = forwardRef<InputBoxRef, InputBoxProps>(
                       }
                       statusText={statusText}
                       parserType={preprocessedFile?.parserType}
+                      onUseFullText={
+                        preprocessedFile?.storageKey && preprocessedFile.ragMode === 'session-retrieval'
+                          ? () =>
+                              setPreConstructedMessage((previous) => ({
+                                ...previous,
+                                preprocessedFiles: previous.preprocessedFiles.map((item) =>
+                                  item.storageKey === preprocessedFile.storageKey
+                                    ? { ...item, fullText: true, ragMode: 'inline' as const }
+                                    : item
+                                ),
+                              }))
+                          : undefined
+                      }
                       progressValue={progressValue}
                       isTakingLong={isSessionAttachmentTakingLong}
                       errorMessage={effectiveAttachmentError}

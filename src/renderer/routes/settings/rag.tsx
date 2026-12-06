@@ -1,31 +1,36 @@
-import { Button, NumberInput } from '@mantine/core'
+import { Button, NumberInput, Text, Textarea } from '@mantine/core'
 import { DEFAULT_RAG_SETTINGS, type RagSettings, resolveRagSettings } from '@shared/types/settings'
-import { createFileRoute } from '@tanstack/react-router'
+import { createFileRoute, Link } from '@tanstack/react-router'
 import { useTranslation } from 'react-i18next'
-import { ModelSelectorV2 } from '@/components/ModelSelectorV2'
 import { SettingRow, SettingSwitchRow, SettingsPage, SettingsSection } from '@/components/settings/SettingsLayout'
 import { useSettingsStore } from '@/stores/settingsStore'
 
 export const Route = createFileRoute('/settings/rag')({ component: RagSettingsPage })
+
+type NumericKey = { [K in keyof RagSettings]: RagSettings[K] extends number ? K : never }[keyof RagSettings]
+type BooleanKey = { [K in keyof RagSettings]: RagSettings[K] extends boolean ? K : never }[keyof RagSettings]
 
 export function RagSettingsPage() {
   const { t } = useTranslation()
   const settings = useSettingsStore((state) => state)
   const rag = resolveRagSettings(settings.rag)
   const update = (patch: Partial<RagSettings>) => settings.setSettings({ rag: { ...rag, ...patch } })
+  const modelName = (selection: typeof settings.defaultEmbeddingModel) =>
+    selection ? `${selection.provider} / ${selection.model}` : t('Not selected')
   const numericRow = (
-    key: Exclude<keyof RagSettings, 'rerankEnabled'>,
+    key: NumericKey,
     id: string,
     label: string,
     description: string,
     min: number,
     max: number,
-    suffix?: string
+    disabled = false
   ) => (
     <SettingRow
       id={id}
       label={t(label)}
       description={t(description)}
+      disabled={disabled}
       control={(fieldId) => (
         <NumberInput
           id={fieldId}
@@ -34,127 +39,186 @@ export function RagSettingsPage() {
           max={max}
           allowDecimal={false}
           allowNegative={false}
-          suffix={suffix}
           w={130}
+          disabled={disabled}
           onChange={(value) => {
-            if (typeof value === 'number' && Number.isInteger(value) && value >= min && value <= max) {
+            if (typeof value === 'number' && Number.isInteger(value) && value >= min && value <= max)
               update({ [key]: value })
-            }
           }}
         />
       )}
     />
   )
-
+  const switchRow = (key: BooleanKey, id: string, label: string, description: string, disabled = false) => (
+    <SettingSwitchRow
+      id={id}
+      label={t(label)}
+      description={t(description)}
+      checked={rag[key]}
+      disabled={disabled}
+      onChange={(value) => update({ [key]: value })}
+    />
+  )
   return (
     <SettingsPage
-      title="RAG"
-      description={t('Configure how chats retrieve relevant passages from attachments and knowledge bases.')}
+      title={t('Documents / RAG')}
+      description={t('Choose how documents are prepared, searched, and used to answer questions.')}
       action={
         <Button
           variant="subtle"
           size="compact-sm"
           onClick={() => settings.setSettings({ rag: { ...DEFAULT_RAG_SETTINGS } })}
         >
-          {t('Restore retrieval defaults')}
+          {t('Restore document defaults')}
         </Button>
       }
     >
-      <SettingsSection
-        title={t('Models')}
-        description={t(
-          'These selections are shared with Default Models. Existing indexes keep their original embedding model; knowledge bases can override models in their own settings.'
-        )}
-      >
-        {(['embedding', 'rerank'] as const).map((type) => {
-          const selection = type === 'embedding' ? settings.defaultEmbeddingModel : settings.defaultRerankModel
-          return (
-            <SettingRow
-              key={type}
-              id={`${type}-model`}
-              label={t(type === 'embedding' ? 'Embedding Model' : 'Rerank Model')}
-              description={t(
-                type === 'embedding'
-                  ? 'Turns document passages and queries into searchable vectors.'
-                  : 'Orders search candidates by relevance when reranking is enabled. Select a model to rerank attachments; knowledge bases may use their own selection.'
-              )}
-              controlLayout="block"
-              control={
-                <ModelSelectorV2
-                  showAuto
-                  autoText={String(t('Not selected'))}
-                  modelFilter={(model) => model.type === type}
-                  selectedProviderId={selection?.provider}
-                  selectedModelId={selection?.model}
-                  onSelect={(provider, model) =>
-                    settings.setSettings({
-                      [type === 'embedding' ? 'defaultEmbeddingModel' : 'defaultRerankModel']:
-                        provider && model ? { provider, model } : undefined,
-                    })
-                  }
-                >
-                  <Button
-                    variant="default"
-                    fullWidth
-                    aria-label={t(type === 'embedding' ? 'Embedding Model' : 'Rerank Model')}
-                  >
-                    {selection ? `${selection.provider} / ${selection.model}` : t('Not selected')}
-                  </Button>
-                </ModelSelectorV2>
-              }
-            />
-          )
-        })}
+      <SettingsSection title={t('Models')}>
+        <div className="flex flex-col gap-2 p-4">
+          <Text fz={13}>
+            {t('Currently selected Embedding Model:')}{' '}
+            <Text span fw={600}>
+              {modelName(settings.defaultEmbeddingModel)}
+            </Text>{' '}
+            — {t('makes document passages searchable by meaning.')}
+          </Text>
+          <Text fz={13}>
+            {t('Currently selected Rerank Model:')}{' '}
+            <Text span fw={600}>
+              {modelName(settings.defaultRerankModel)}
+            </Text>{' '}
+            — {t('chooses the most relevant passages from search results.')}
+          </Text>
+          <Text fz={13}>
+            {t('Change them in the')}{' '}
+            <Link
+              to="/settings/default-models"
+              hash="model-slot-embedding"
+              className="underline text-chatbox-tint-brand"
+            >
+              {t('Default Models')}
+            </Link>{' '}
+            {t('settings.')}
+          </Text>
+        </div>
       </SettingsSection>
       <SettingsSection
-        title={t('Retrieval')}
-        description={t('Changes apply to subsequent searches without rebuilding indexes.')}
+        title={t('Document preparation')}
+        description={t(
+          'Applies to new indexing jobs. Your provider may use smaller groups or fewer parallel requests.'
+        )}
       >
-        {/* biome-ignore lint/nursery/useUniqueElementIds: This is a settings search anchor; the switch receives a generated DOM ID. */}
-        <SettingSwitchRow
-          id="rerank-enabled"
-          label={t('Enable reranking')}
-          description={t(
-            'Use a rerank model when available. Adds a model request; if it fails, search uses vector similarity.'
-          )}
-          checked={rag.rerankEnabled}
-          onChange={(rerankEnabled) => update({ rerankEnabled })}
-        />
+        {numericRow(
+          'embeddingBatchSize',
+          'embedding-batch-size',
+          'Passages per indexing request',
+          'How many document passages to process together. Smaller groups need more requests. 0 lets the app choose for your provider.',
+          0,
+          2048
+        )}
+        {switchRow(
+          'parallelEmbedding',
+          'parallel-embedding',
+          'Prepare passages in parallel',
+          'Process several groups at once to finish indexing sooner. Turn off to process one group at a time.'
+        )}
+        {numericRow(
+          'embeddingConcurrency',
+          'embedding-concurrency',
+          'Parallel indexing requests',
+          'Maximum indexing requests running at once across documents. 0 removes the app limit. Provider limits still apply.',
+          0,
+          128,
+          !rag.parallelEmbedding
+        )}
+      </SettingsSection>
+      <SettingsSection title={t('Document text')}>
+        {numericRow(
+          'attachmentThresholdChars',
+          'attachment-threshold',
+          'Use full text up to',
+          'Number of characters in extracted text. Smaller files use their complete text; larger supported files use search when available. Selecting Use full text on an attachment takes priority.',
+          1,
+          6291456
+        )}
+      </SettingsSection>
+      <SettingsSection
+        title={t('Finding relevant passages')}
+        description={t('Changes apply to new searches without rebuilding documents.')}
+      >
+        {switchRow(
+          'hybridSearch',
+          'hybrid-search',
+          'Match meaning and keywords',
+          'Combine meaning-based search with keyword matches. Helps find names, codes, and specific phrases.'
+        )}
+        {switchRow(
+          'enrichHybridSearch',
+          'enrich-hybrid-search',
+          'Include document details in keyword search',
+          'Also match filenames, titles, sections, and snippets when those details are available.',
+          !rag.hybridSearch
+        )}
         {numericRow(
           'recallTopK',
           'recall-top-k',
-          'Search candidates',
-          'Passages retrieved per index before reranking. More candidates improve coverage but can increase latency and cost. Retrieval always fetches at least the result limit.',
+          'Passages to consider',
+          'How many search candidates to consider for each question before selecting the best passages. More can improve coverage, but take longer. At least the included-passage limit is retrieved.',
           1,
           100
+        )}
+        {switchRow(
+          'rerankEnabled',
+          'rerank-enabled',
+          'Choose the best matches with a model',
+          'Use the selected rerank model to reorder search results. Adds a model request. If unavailable, the search ranking is used.'
+        )}
+        {numericRow(
+          'rerankBatchSize',
+          'rerank-batch-size',
+          'Passages per ranking request',
+          'How many candidates to rank together. 0 sends all candidates in one request. Smaller groups use more requests.',
+          0,
+          100,
+          !rag.rerankEnabled
         )}
         {numericRow(
           'attachmentTopK',
           'attachment-top-k',
-          'Attachment result limit',
-          'Maximum passages returned by attachment search. The model may request fewer.',
+          'Passages to include from attachments',
+          'Maximum passages sent to the answering model after search and optional reranking. The model may request fewer.',
           1,
           12
         )}
         {numericRow(
           'knowledgeBaseTopK',
           'knowledge-base-top-k',
-          'Knowledge base result limit',
-          'Maximum passages returned by knowledge base search, including when reranking is unavailable.',
+          'Passages to include from knowledge bases',
+          'Maximum passages sent to the answering model after search and optional reranking. This limit also applies if reranking is unavailable.',
           1,
           20
         )}
       </SettingsSection>
-      <SettingsSection title={t('Attachments')}>
-        {numericRow(
-          'attachmentThresholdKiB',
-          'attachment-threshold',
-          'Attachment retrieval threshold',
-          'Supported attachments whose parsed text exceeds this size use retrieval when an embedding model is available. Applies to newly prepared attachments; smaller files stay inline.',
-          16,
-          6144,
-          ' KiB'
-        )}
+      <SettingsSection title={t('Answer instructions')}>
+        <SettingRow
+          id={'rag-template'}
+          label={t('Instructions for document answers')}
+          description={t(
+            'Tell the model how to use retrieved passages. The app adds the passages, source identifiers, and question automatically. Leave empty to use the default instructions.'
+          )}
+          controlLayout="block"
+          control={(id) => (
+            <Textarea
+              id={id}
+              value={rag.templatePrompt}
+              onChange={(event) => update({ templatePrompt: event.currentTarget.value })}
+              maxLength={30000}
+              autosize
+              minRows={10}
+              maxRows={24}
+            />
+          )}
+        />
       </SettingsSection>
     </SettingsPage>
   )

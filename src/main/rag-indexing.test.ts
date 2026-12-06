@@ -88,6 +88,86 @@ test('limits requests to two and commits checkpoints in input order when respons
   db.close()
 })
 
+test('uses configured batch sizes, current settings and provider ceilings', async () => {
+  const embedding = model({}, true, 20)
+  const settings = { embeddingBatchSize: 3, parallelEmbedding: true, embeddingConcurrency: 4 }
+  configureIndexingModel(embedding, { providerId: 'custom', settings: {}, ragSettings: () => settings })
+  expect(await indexingPolicy(embedding)).toMatchObject({ maxItems: 3, concurrency: 4 })
+  settings.embeddingBatchSize = 100
+  expect((await indexingPolicy(embedding)).maxItems).toBe(20)
+  settings.parallelEmbedding = false
+  expect((await indexingPolicy(embedding)).concurrency).toBe(1)
+  settings.parallelEmbedding = true
+  settings.embeddingConcurrency = 0
+  expect((await indexingPolicy(embedding)).concurrency).toBe(Number.MAX_SAFE_INTEGER)
+})
+
+test.each([false, true])('processes sequentially or without an app concurrency cap (parallel=%s)', async (parallel) => {
+  const db = database()
+  const embedding = model({}, true, 1)
+  configureIndexingModel(embedding, {
+    providerId: 'custom',
+    settings: {},
+    ragSettings: () => ({ parallelEmbedding: parallel, embeddingConcurrency: 0 }),
+  })
+  let active = 0,
+    peak = 0
+  const order: number[] = []
+  await indexEmbeddingBatches({
+    db,
+    model: embedding,
+    values: ['one', 'two', 'three'],
+    metrics: new IndexingMetrics(),
+    checkActive: async () => {},
+    initialize: async () => {},
+    embed: async (values) => {
+      peak = Math.max(peak, ++active)
+      await new Promise((resolve) => setTimeout(resolve, 10))
+      active--
+      return values.map(() => [1, 0])
+    },
+    store: async (start) => {
+      order.push(start)
+    },
+  })
+  expect(peak).toBe(parallel ? 3 : 1)
+  expect(order).toEqual([0, 1, 2])
+  db.close()
+})
+
+test('shares the configured request limit across document indexing jobs', async () => {
+  const databases = [database(), database()]
+  const embedding = model({}, true, 1)
+  configureIndexingModel(embedding, {
+    providerId: 'custom',
+    settings: {},
+    ragSettings: () => ({ embeddingConcurrency: 3 }),
+  })
+  let active = 0,
+    peak = 0
+  await Promise.all(
+    databases.map((db, job) =>
+      indexEmbeddingBatches({
+        db,
+        model: embedding,
+        values: [`${job}-one`, `${job}-two`, `${job}-three`],
+        metrics: new IndexingMetrics(),
+        checkActive: async () => {},
+        initialize: async () => {},
+        store: async () => {},
+        embed: async (values) => {
+          peak = Math.max(peak, ++active)
+          await new Promise((resolve) => setTimeout(resolve, 10))
+          active--
+          return values.map(() => [1, 0])
+        },
+      })
+    )
+  )
+  expect(peak).toBe(3)
+  databases.forEach((db) => db.close())
+})
+
 test('reuses persisted embeddings across client/model instances and invalidates changed configuration and text', async () => {
   let db = database()
   const url = `file:${path.join(directories.at(-1)!, 'test.db')}`

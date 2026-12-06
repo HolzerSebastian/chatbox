@@ -44,6 +44,7 @@ export interface AttachmentParserPort {
 }
 
 export interface AttachmentAnalysis {
+  fullText?: boolean
   ragMode: 'inline' | 'session-retrieval'
   tokenCountMap: Record<string, number>
   lineCount: number
@@ -59,15 +60,18 @@ export interface AttachmentAnalysisPort {
     content: string
     parserType?: string
     existingTokenCountMap: Record<string, number>
+    fullText?: boolean
   }): Promise<AttachmentAnalysis>
 }
 
 export interface AttachmentPreparationOptions {
+  fullText?: boolean
   agentMode?: boolean
   source?: 'pasted-text'
 }
 
 export interface PreparedAttachment {
+  fullText?: boolean
   asset: PickedAsset
   content: string
   storageKey: string

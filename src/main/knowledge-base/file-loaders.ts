@@ -358,16 +358,20 @@ export async function searchKnowledgeBase(kbId: number, query: string) {
     validateEmbeddingBatch(embedding.embeddings, 1)
     const vectorStore = getVectorStore()
     const indexName = `kb_${kbId}`
-    const results = await vectorStore.query({
+    const searchParams = {
       indexName,
       queryVector: embedding.embeddings[0],
       topK: Math.max(rag.recallTopK, rag.knowledgeBaseTopK),
-    })
+    }
+    const results = rag.hybridSearch
+      ? await vectorStore.hybridQuery({ ...searchParams, queryText: query }, rag.enrichHybridSearch)
+      : await vectorStore.query(searchParams)
     try {
       const rerankInstance = rag.rerankEnabled ? await getRerankProvider(kbId) : undefined
       if (rerankInstance) {
         const rerankedResults = await rerank(results, query, rerankInstance, {
           topK: rag.knowledgeBaseTopK,
+          batchSize: rag.rerankBatchSize,
         })
         return rerankedResults.map((r) => ({
           id: r.result.id,

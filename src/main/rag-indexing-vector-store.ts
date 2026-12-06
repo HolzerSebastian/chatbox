@@ -1,10 +1,42 @@
 import { LibSQLVector } from '@mastra/libsql'
 import type { Client } from '@libsql/client'
+import type { QueryResult } from '@mastra/core/vector'
+import { combineSearchResults, keywordTerms } from './rag-hybrid-search'
 import { validateEmbeddingBatch } from '../shared/models/rag-inference'
 
 /** Same tables and exact-cosine retrieval as LibSQLVector. Its ANN index is unused
  * by query() and expensive to maintain, so indexing does not create it. */
 export class IndexingVectorStore extends LibSQLVector {
+  async hybridQuery(
+    params: Parameters<LibSQLVector['query']>[0] & { queryText: string },
+    enrich: boolean
+  ): Promise<QueryResult[]> {
+    this.checkName(params.indexName)
+    const terms = keywordTerms(params.queryText)
+    const semantic = await this.query(params)
+    if (terms.length === 0) return combineSearchResults(semantic, [], params.topK ?? 20)
+    const client = (this as unknown as { turso: Client }).turso
+    const fields = ["coalesce(json_extract(metadata, '$.rawText'), json_extract(metadata, '$.text'), '')"]
+    if (enrich)
+      fields.push(
+        ...['filename', 'title', 'sectionPath', 'snippet'].map(
+          (field) => `coalesce(json_extract(metadata, '$.${field}'), '')`
+        )
+      )
+    const text = `lower(${fields.join(" || ' ' || ")})`
+    const score = terms.map(() => `CASE WHEN instr(${text}, ?) > 0 THEN 1 ELSE 0 END`).join(' + ')
+    const matches = await client.execute({
+      sql: `SELECT vector_id, metadata, (${score}) AS lexical_score FROM ${params.indexName}
+        WHERE lexical_score > 0 ORDER BY lexical_score DESC, vector_id LIMIT ?`,
+      args: [...terms, Math.max(1, Math.min(params.topK ?? 20, 100))],
+    })
+    const lexical = matches.rows.map((row) => ({
+      id: String(row.vector_id),
+      score: Number(row.lexical_score),
+      metadata: JSON.parse(String(row.metadata)),
+    }))
+    return combineSearchResults(semantic, lexical, params.topK ?? 20)
+  }
   async createIndex({ indexName, dimension }: { indexName: string; dimension: number }) {
     this.checkName(indexName)
     if (!Number.isInteger(dimension) || dimension <= 0) throw new Error('Invalid embedding dimension')

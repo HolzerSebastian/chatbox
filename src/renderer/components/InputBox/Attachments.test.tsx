@@ -28,6 +28,16 @@ vi.mock('react-i18next', () => ({
 }))
 
 describe('FileMiniCard session attachment failure', () => {
+  test('offers an explicit full-text choice when available', () => {
+    const choose = vi.fn()
+    render(
+      <MantineProvider>
+        <FileMiniCard name="document.pdf" fileType="application/pdf" onDelete={vi.fn()} onUseFullText={choose} />
+      </MantineProvider>
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Use full text' }))
+    expect(choose).toHaveBeenCalledOnce()
+  })
   test('shows the available action for a missing Chatbox AI account license', async () => {
     const onErrorClick = vi.fn()
     render(

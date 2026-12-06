@@ -115,7 +115,10 @@ export function planMessageAttachments(message: Message, policy: AttachmentPolic
   let index = 1
   for (const file of files ?? []) {
     // Retrieval tools are registered with the file tools; without them a compacted retrieval file is a plain reference.
-    const retrieval = file.ragMode === 'session-retrieval' && (!reference || policy.modelSupportToolUseForFile === true)
+    const retrieval =
+      !file.fullText &&
+      file.ragMode === 'session-retrieval' &&
+      (!reference || policy.modelSupportToolUseForFile === true)
     if (policy.sandboxMode) {
       const isText = isTextFilePath(file.name)
       const sandboxPath = sandboxAttachmentRelPath(file.name, sandboxAttachmentIdentity(file))
@@ -143,6 +146,9 @@ export function planMessageAttachments(message: Message, policy: AttachmentPolic
             : undefined,
         }),
       })
+      if (file.fullText && file.storageKey && !reference) {
+        plan.push({ kind: 'content', attachment: file, attachmentType: 'file', index: index - 1, contentMode: 'full' })
+      }
     } else if (retrieval) {
       plan.push({
         kind: 'text',
@@ -175,7 +181,9 @@ export function planMessageAttachments(message: Message, policy: AttachmentPolic
               attachment: file,
               attachmentType: 'file',
               index: index++,
-              contentMode: getAttachmentContentMode(file.lineCount, policy.modelSupportToolUseForFile),
+              contentMode: file.fullText
+                ? 'full'
+                : getAttachmentContentMode(file.lineCount, policy.modelSupportToolUseForFile),
             }
       )
     } else if (file.localPath && policy.modelSupportToolUseForFile) {

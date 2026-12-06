@@ -1,7 +1,12 @@
 import type { Message, MessageFile, MessageLink } from '@shared/types'
 import { uploadedFilePath, uploadedFileToolHint } from '@shared/uploaded-file-tools'
 import { describe, expect, it } from 'vitest'
-import { collectCompactedAttachments, describeCompactedAttachments, withRequestAttachmentState } from './attachments'
+import {
+  collectCompactedAttachments,
+  describeCompactedAttachments,
+  planMessageAttachments,
+  withRequestAttachmentState,
+} from './attachments'
 
 const file = (id: string, extra: Partial<MessageFile> = {}): MessageFile => ({
   id,
@@ -11,6 +16,23 @@ const file = (id: string, extra: Partial<MessageFile> = {}): MessageFile => ({
   ...extra,
 })
 const link: MessageLink = { id: 'link', url: 'https://example.com', title: 'Example', storageKey: 'link-key' }
+
+it('an explicit full-text choice overrides retrieval and line-based preview limits', () => {
+  const message: Message = {
+    id: 'm',
+    role: 'user',
+    contentParts: [],
+    files: [file('a', { fullText: true, ragMode: 'session-retrieval', lineCount: 100000 })],
+  }
+  expect(planMessageAttachments(message, { modelSupportToolUseForFile: true })).toEqual([
+    expect.objectContaining({ kind: 'content', contentMode: 'full' }),
+  ])
+  const sandboxPlan = planMessageAttachments(message, { sandboxMode: true, modelSupportToolUseForFile: true })
+  expect(sandboxPlan).toContainEqual(expect.objectContaining({ kind: 'content', contentMode: 'full' }))
+  expect(sandboxPlan[0]).toEqual(
+    expect.objectContaining({ kind: 'text', text: expect.stringContaining('<SANDBOX_PATH>') })
+  )
+})
 
 describe('compacted attachments', () => {
   it('collects covered files and links, including those an earlier summary carried', () => {

@@ -20,7 +20,7 @@ export async function rerank(
     client: RerankClientLike
     modelId: string
   },
-  options: RerankerFunctionOptions
+  options: RerankerFunctionOptions & { batchSize?: number }
 ): Promise<RerankResult[]> {
   const { topK = 5 } = options
 
@@ -34,43 +34,49 @@ export async function rerank(
     return []
   }
 
-  // Call Cohere rerank API with all documents at once
-  const response = await model.client.rerank({
-    query,
-    documents,
-    model: model.modelId,
-    topN: Math.min(topK, documents.length),
-  })
-  if (!Array.isArray(response.results) || response.results.length === 0) {
-    throw new Error('Rerank provider returned no results array. Check the native rerank API contract.')
+  const batchSize = Math.max(1, Math.min(options.batchSize || documents.length, documents.length))
+  const rerankResults: RerankResult[] = []
+  for (let offset = 0; offset < documents.length; offset += batchSize) {
+    const batch = documents.slice(offset, offset + batchSize)
+    const response = await model.client.rerank({
+      query,
+      documents: batch,
+      model: model.modelId,
+      topN: Math.min(topK, batch.length),
+    })
+    if (!Array.isArray(response.results) || response.results.length === 0) {
+      throw new Error('Rerank provider returned no results array. Check the native rerank API contract.')
+    }
+    const seen = new Set<number>()
+
+    // Map rerank results back to original QueryResult format
+    rerankResults.push(
+      ...response.results.map((rerankItem) => {
+        if (
+          !Number.isInteger(rerankItem.index) ||
+          rerankItem.index < 0 ||
+          rerankItem.index >= batch.length ||
+          !Number.isFinite(rerankItem.relevanceScore) ||
+          seen.has(rerankItem.index)
+        ) {
+          throw new Error('Rerank provider returned an invalid document index or relevance score')
+        }
+        seen.add(rerankItem.index)
+        const originalResult = candidates[offset + rerankItem.index]
+
+        return {
+          result: originalResult,
+          score: rerankItem.relevanceScore,
+          details: {
+            semantic: rerankItem.relevanceScore,
+            vector: originalResult.score,
+            position: offset + rerankItem.index,
+            rerankIndex: offset + rerankItem.index,
+          },
+        }
+      })
+    )
   }
-  const seen = new Set<number>()
 
-  // Map rerank results back to original QueryResult format
-  const rerankResults: RerankResult[] = response.results.map((rerankItem) => {
-    if (
-      !Number.isInteger(rerankItem.index) ||
-      rerankItem.index < 0 ||
-      rerankItem.index >= candidates.length ||
-      !Number.isFinite(rerankItem.relevanceScore) ||
-      seen.has(rerankItem.index)
-    ) {
-      throw new Error('Rerank provider returned an invalid document index or relevance score')
-    }
-    seen.add(rerankItem.index)
-    const originalResult = candidates[rerankItem.index]
-
-    return {
-      result: originalResult,
-      score: rerankItem.relevanceScore,
-      details: {
-        semantic: rerankItem.relevanceScore,
-        vector: originalResult.score,
-        position: rerankItem.index,
-        rerankIndex: rerankItem.index,
-      },
-    }
-  })
-
-  return rerankResults
+  return rerankResults.sort((a, b) => b.score - a.score).slice(0, topK)
 }

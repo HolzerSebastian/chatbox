@@ -318,6 +318,7 @@ function getSessionAttachmentRagIds(messages: Message[]): number[] {
           .filter(
             (file) =>
               file.ragMode === 'session-retrieval' &&
+              !file.fullText &&
               file.sessionAttachmentAvailability !== 'blocked' &&
               typeof file.sessionAttachmentId === 'number'
           )

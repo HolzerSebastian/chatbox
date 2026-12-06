@@ -29,6 +29,7 @@ export async function createEmbeddingProviderFromModelString(modelString: string
   const embedding = getTextEmbeddingModel(model)
   const apiHost = (model as unknown as { options?: { apiHost?: string } }).options?.apiHost
   configureIndexingModel(embedding, {
+    ragSettings: () => getSettings().rag,
     providerId,
     apiHost,
     settings: {

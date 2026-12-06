@@ -10,6 +10,7 @@ const controller = vi.hoisted(() => ({
 vi.mock('@/platform', () => ({
   default: { getKnowledgeBaseController: () => controller },
 }))
+vi.mock('@/stores/settingsStore', () => ({ settingsStore: { getState: () => ({}) } }))
 
 import { getToolSet } from './knowledge-base'
 
@@ -69,7 +70,7 @@ describe('knowledge_base tool', () => {
     const { text } = await run({ command: 'search', query: 'refund policy' })
 
     expect(controller.search).toHaveBeenCalledWith(3, 'refund policy')
-    expect(text).toBe(
+    expect(text).toContain(
       'Result 1\nSource: manual.pdf\nFile ID: 7\nChunk: 3 (file has 12 chunks, 0–11)\nScore: 0.923\nText:\nHit.'
     )
   })
@@ -106,9 +107,11 @@ describe('knowledge_base tool', () => {
       { fileId: 7, chunkIndex: 4 },
       { fileId: 7, chunkIndex: 5 },
     ])
-    expect(text).toBe(
-      'File: manual.pdf (ID 7, 12 chunks, 0–11)\nShowing chunks 4–5\n\n[Chunk 4]\nFour.\n\n[Chunk 5]\nFive.\n\n[Next chunk: 6]'
-    )
+    expect(text).toContain('File: manual.pdf (ID 7, 12 chunks, 0–11)\nShowing chunks 4–5')
+    expect(text).toContain('[Chunk 4]\nFour.')
+    expect(text).toContain('[Chunk 5]\nFive.')
+    expect(text).toContain('[Next chunk: 6]')
+    expect(text).toContain('<source id="knowledge-base:file:7:chunk:4">')
   })
 
   test('read stops at the end of the file', async () => {
@@ -118,7 +121,7 @@ describe('knowledge_base tool', () => {
     const { text } = await run({ command: 'read', fileId: 7, chunkIndex: 11 })
 
     expect(controller.readFileChunks).toHaveBeenCalledWith(3, [{ fileId: 7, chunkIndex: 11 }])
-    expect(text).toMatch(/\[End of file\]$/)
+    expect(text).toContain('[End of file]')
   })
 
   test('read does not report the end of a file that is still being indexed', async () => {
@@ -135,7 +138,7 @@ describe('knowledge_base tool', () => {
       { fileId: 7, chunkIndex: 3 },
     ])
     expect(text).toContain('File: manual.pdf (ID 7, status paused, only 4 of 12 chunks indexed)')
-    expect(text).toMatch(/\[End of the indexed chunks\. The rest of the file is not indexed \(status paused\)\.\]$/)
+    expect(text).toContain('[End of the indexed chunks. The rest of the file is not indexed (status paused).]')
     expect((await run({ command: 'read', fileId: 7, chunkIndex: 4 })).text).toBe(
       'Error: Chunk 4 is not available: manual.pdf has status paused, only 4 of 12 chunks indexed.'
     )

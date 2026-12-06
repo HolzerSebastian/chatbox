@@ -619,6 +619,7 @@ async function analyzePickedAsset(input: {
   content: string
   parserType?: string
   existingTokenCountMap: Record<string, number>
+  fullText?: boolean
 }): Promise<AttachmentAnalysis> {
   const { asset, content, parserType, existingTokenCountMap } = input
   const stats = getContentStats(content)
@@ -635,7 +636,8 @@ async function analyzePickedAsset(input: {
   const exceedsSessionAttachmentRagThreshold =
     platform.isDesktopLike &&
     isSessionAttachmentRagFileType &&
-    stats.byteLength > resolveRagSettings(settingsStore.getState().rag).attachmentThresholdKiB * 1024
+    !input.fullText &&
+    content.length > resolveRagSettings(settingsStore.getState().rag).attachmentThresholdChars
   const sessionAttachmentRagAllowed = exceedsSessionAttachmentRagThreshold ? await canUseSessionAttachmentRag() : false
   const shouldUseSessionAttachmentRag =
     exceedsSessionAttachmentRagThreshold && sessionAttachmentRagAllowed && !sessionAttachmentWarningReason
@@ -650,6 +652,8 @@ async function analyzePickedAsset(input: {
 
   return {
     ragMode: shouldUseSessionAttachmentRag ? 'session-retrieval' : 'inline',
+    fullText:
+      input.fullText || content.length <= resolveRagSettings(settingsStore.getState().rag).attachmentThresholdChars,
     tokenCountMap,
     lineCount,
     byteLength,
@@ -930,6 +934,7 @@ export function constructUserMessage(
         rawStorageKey: f.rawStorageKey,
         localPath,
         ragMode: f.ragMode ?? 'inline',
+        fullText: f.fullText,
         sessionAttachmentId: f.sessionAttachmentId,
         sessionAttachmentAvailability: f.sessionAttachmentAvailability ?? 'allowed',
         sessionAttachmentIndexStatus:

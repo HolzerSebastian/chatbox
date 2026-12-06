@@ -9,6 +9,7 @@ const state = vi.hoisted(() => ({
   content: '',
   requests: [] as { model: string; count: number }[],
   settings: {
+    rag: undefined as unknown,
     defaultEmbeddingModel: { provider: 'custom-rag-test', model: 'exact.embedding:id' },
     customProviders: [{ id: 'custom-rag-test', isCustom: true, name: 'Test', type: 'openai' }],
     providers: {
@@ -75,6 +76,45 @@ afterAll(() => {
 })
 
 describe('document embedding and retrieval through the configured provider', () => {
+  it('uses configured embedding batches and hybrid retrieval without an explicit query plan', async () => {
+    state.settings.rag = {
+      embeddingBatchSize: 2,
+      embeddingConcurrency: 1,
+      hybridSearch: true,
+      enrichHybridSearch: false,
+      recallTopK: 3,
+      attachmentTopK: 2,
+      rerankEnabled: false,
+    }
+    state.content = 'Details for protocol ABC-42.\n'.repeat(100)
+    state.requests.length = 0
+    try {
+      const id = await db.createSessionAttachment({
+        sessionId: 'configured',
+        messageId: 'configured',
+        attachmentStorageKey: 'configured',
+        filename: 'configured.txt',
+        mimeType: 'text/plain',
+        fileSize: state.content.length,
+        tokenEstimate: 1000,
+        parserType: 'local',
+      })
+      await worker.processPendingAttachmentsOnce()
+      expect(state.requests.length).toBeGreaterThan(0)
+      expect(state.requests.every((request) => request.count <= 2)).toBe(true)
+      const hybrid = vi.spyOn(db.getVectorStore(), 'hybridQuery')
+      const hits = await state.handlers.get('session-attachment-rag:query')!(null, {
+        attachmentIds: [id],
+        query: 'ABC-42',
+      })
+      expect(hybrid).toHaveBeenCalledWith(expect.objectContaining({ topK: 3, queryText: 'ABC-42' }), false)
+      expect(hits.length).toBeGreaterThan(0)
+      expect(hits.length).toBeLessThanOrEqual(2)
+      hybrid.mockRestore()
+    } finally {
+      state.settings.rag = undefined
+    }
+  }, 60000)
   for (const [filename, size] of [
     ['rag-small.txt', 218],
     ['rag-test-2.txt', 278920],

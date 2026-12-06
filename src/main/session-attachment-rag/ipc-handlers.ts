@@ -5,6 +5,8 @@ import { createEmbeddingProviderFromModelString } from '../knowledge-base/model-
 import { ipcMain } from 'electron'
 import { rerank } from '../../shared/models/rerank'
 import { SESSION_ATTACHMENT_RAG_LOG_PREFIX } from '../../shared/session-attachment-rag/logging'
+import { resolveRagSettings } from '../../shared/types/settings'
+import { getSettings } from '../store-node'
 
 import { getLogger } from '../util'
 import {
@@ -28,8 +30,6 @@ import { embedManyWithRetry, isSessionAttachmentCheckpointResumable } from './fi
 import { getSessionAttachmentEmbeddingModelString, getSessionAttachmentRerankProvider } from './model-providers'
 
 const log = getLogger('session-attachment-rag:ipc-handlers')
-const QUERY_RECALL_TOP_K = 20
-const QUERY_RETURN_TOP_K = 8
 const QUERY_RETURN_TOP_K_MAX = 12
 
 function toTimestamp(value?: string) {
@@ -75,9 +75,19 @@ function summarizeQuery(query: string): string {
 }
 
 function normalizeQueryPlan(plan?: SessionAttachmentQueryPlan) {
-  const recallTopK = Math.max(1, Math.min(plan?.recallTopK ?? QUERY_RECALL_TOP_K, 100))
-  const finalTopK = Math.max(1, Math.min(plan?.finalTopK ?? QUERY_RETURN_TOP_K, QUERY_RETURN_TOP_K_MAX))
-  const rerankPlan = plan?.rerank?.enabled ? { enabled: true, model: plan.rerank.model } : { enabled: false as const }
+  const settings = getSettings()
+  const rag = resolveRagSettings(settings.rag)
+  const recallTopK = Math.max(1, Math.min(plan?.recallTopK ?? Math.max(rag.recallTopK, rag.attachmentTopK), 100))
+  const finalTopK = Math.max(1, Math.min(plan?.finalTopK ?? rag.attachmentTopK, QUERY_RETURN_TOP_K_MAX))
+  const model =
+    plan?.rerank?.model ??
+    (settings.defaultRerankModel
+      ? `${settings.defaultRerankModel.provider}:${settings.defaultRerankModel.model}`
+      : undefined)
+  const rerankPlan =
+    rag.rerankEnabled && (plan?.rerank?.enabled ?? true) && model
+      ? { enabled: true, model }
+      : { enabled: false as const }
   return { recallTopK, finalTopK, rerank: rerankPlan }
 }
 
@@ -224,6 +234,7 @@ export function registerSessionAttachmentRagHandlers() {
       }
 
       const vectorStore = getVectorStore()
+      const rag = resolveRagSettings(getSettings().rag)
       const plan = normalizeQueryPlan(params.plan)
       log.debug(
         `${SESSION_ATTACHMENT_RAG_LOG_PREFIX} [IPC] Query normalized plan: recallTopK=${plan.recallTopK}, finalTopK=${plan.finalTopK}, rerank=${plan.rerank.enabled ? plan.rerank.model || 'enabled' : 'disabled'}`
@@ -231,11 +242,14 @@ export function registerSessionAttachmentRagHandlers() {
       const results = await Promise.all(
         readyAttachments.map(async (attachment) => {
           try {
-            const hits = await vectorStore.query({
+            const searchParams = {
               indexName: `sa_${attachment.id}`,
               queryVector: queryVectors.get(attachment.embeddingModel || getSessionAttachmentEmbeddingModelString()!)!,
               topK: plan.recallTopK,
-            })
+            }
+            const hits = rag.hybridSearch
+              ? await vectorStore.hybridQuery({ ...searchParams, queryText: params.query }, rag.enrichHybridSearch)
+              : await vectorStore.query(searchParams)
             return hits.filter((hit) => !!hit.metadata)
           } catch (error) {
             throw new Error(`Attachment ${attachment.id} retrieval failed: ${inferenceErrorMessage(error)}`)
@@ -243,10 +257,13 @@ export function registerSessionAttachmentRagHandlers() {
         })
       )
 
-      const flatResults = results.flat().sort((a, b) => b.score - a.score)
+      const flatResults = results
+        .flat()
+        .sort((a, b) => b.score - a.score)
+        .slice(0, plan.recallTopK)
       let rankedResults = flatResults
 
-      if (plan.rerank.enabled && plan.rerank.model && flatResults.length > 0) {
+      if (rag.rerankEnabled && plan.rerank.enabled && plan.rerank.model && flatResults.length > 0) {
         try {
           const rerankProvider = await getSessionAttachmentRerankProvider(plan.rerank.model)
           if (rerankProvider) {
@@ -255,6 +272,7 @@ export function registerSessionAttachmentRagHandlers() {
             )
             const rerankedResults = await rerank(flatResults, params.query, rerankProvider, {
               topK: plan.recallTopK,
+              batchSize: rag.rerankBatchSize,
             })
             rankedResults = rerankedResults.map((item) => ({
               ...item.result,

@@ -187,11 +187,14 @@ describe('session attachment RAG toolset', () => {
           text: 'Relevant attachment text.',
         },
       ])
-    ).resolves.toEqual({
-      type: 'text',
-      value:
-        'Result 1\nAttachment: large.pdf\nSection: Section 2\nParent ID: 42\nScore: 0.812\nText:\nRelevant attachment text.',
-    })
+    ).resolves.toEqual(
+      expect.objectContaining({
+        type: 'text',
+        value: expect.stringContaining(
+          'Result 1\nAttachment: large.pdf\nSection: Section 2\nParent ID: 42\nScore: 0.812\nText:\nRelevant attachment text.'
+        ),
+      })
+    )
   })
 
   test('read_session_attachment_parents maps parent blocks to readable model text', async () => {
@@ -208,9 +211,13 @@ describe('session attachment RAG toolset', () => {
           text: 'Larger parent block.',
         },
       ])
-    ).resolves.toEqual({
-      type: 'text',
-      value: 'Parent block 1\nAttachment: large.pdf\nSection: Appendix\nPages: 10-12\nText:\nLarger parent block.',
-    })
+    ).resolves.toEqual(
+      expect.objectContaining({
+        type: 'text',
+        value: expect.stringContaining(
+          'Parent block 1\nAttachment: large.pdf\nSection: Appendix\nPages: 10-12\nText:\nLarger parent block.'
+        ),
+      })
+    )
   })
 })

@@ -9,11 +9,15 @@ import type { AttachmentPreparationResult, PreprocessedFile } from '../types/inp
 const log = getLogger('session-attachment-rag-indexing')
 
 function shouldIndexPreparedAttachment(
-  file: Pick<AttachmentPreparationResult, 'ragMode' | 'storageKey' | 'error' | 'sessionAttachmentAvailability'>
+  file: Pick<
+    AttachmentPreparationResult,
+    'ragMode' | 'storageKey' | 'error' | 'sessionAttachmentAvailability' | 'fullText'
+  >
 ) {
   return (
     platform.type === 'desktop' &&
     file.ragMode === 'session-retrieval' &&
+    !file.fullText &&
     !!file.storageKey &&
     !file.error &&
     file.sessionAttachmentAvailability !== 'blocked'
@@ -24,6 +28,7 @@ function shouldIndexMessageFile(file: MessageFile) {
   return (
     platform.type === 'desktop' &&
     file.ragMode === 'session-retrieval' &&
+    !file.fullText &&
     !!file.storageKey &&
     isSessionAttachmentRagSupportedFilePath(file.name) &&
     file.sessionAttachmentAvailability !== 'blocked'

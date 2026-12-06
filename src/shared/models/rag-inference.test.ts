@@ -54,6 +54,20 @@ describe('RAG inference validation', () => {
     )
   })
 
+  it('ranks batches with local indices, merges their scores and keeps the best results', async () => {
+    const results = [0, 1, 2, 3, 4].map((id) => ({ id: String(id), score: 0.5, metadata: { text: String(id) } }))
+    const calls: string[][] = []
+    const client = {
+      rerank: async ({ documents }: { documents: string[] }) => {
+        calls.push(documents)
+        return { results: documents.map((text, index) => ({ index, relevanceScore: Number(text) / 10 })) }
+      },
+    }
+    const ranked = await rerank(results, 'query', { client, modelId: 'rerank' }, { topK: 2, batchSize: 2 })
+    expect(calls).toEqual([['0', '1'], ['2', '3'], ['4']])
+    expect(ranked.map((hit) => hit.result.id)).toEqual(['4', '3'])
+  })
+
   it('reports nested TLS errors and HTTP errors without SDK payloads', () => {
     expect(
       inferenceErrorMessage(

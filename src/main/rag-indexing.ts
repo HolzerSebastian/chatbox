@@ -4,15 +4,18 @@ import { setTimeout as delay } from 'node:timers/promises'
 import type { Client } from '@libsql/client'
 import { APICallError, type EmbeddingModel, embedMany } from 'ai'
 import { validateEmbeddingBatch } from '../shared/models/rag-inference'
+import { resolveRagSettings } from '../shared/types/settings'
 
 type Policy = { maxItems: number; maxTokens: number; concurrency: number; cacheScope?: string }
 const policies = new WeakMap<object, Policy>()
+const ragSettingsReaders = new WeakMap<object, () => unknown>()
 
 export function configureIndexingModel(
   model: EmbeddingModel,
-  config: { providerId: string; apiHost?: string; settings: unknown }
+  config: { providerId: string; apiHost?: string; settings: unknown; ragSettings?: () => unknown }
 ) {
   if (typeof model === 'string') return
+  if (config.ragSettings) ragSettingsReaders.set(model, config.ragSettings)
   let host = ''
   try {
     host = new URL(config.apiHost ?? '').hostname
@@ -33,10 +36,39 @@ export async function indexingPolicy(model: EmbeddingModel): Promise<Policy> {
   const cap = typeof model === 'string' ? undefined : await model.maxEmbeddingsPerCall
   const parallel = typeof model !== 'string' && (await model.supportsParallelCalls)
   const safeCap = typeof cap === 'number' && cap > 0 ? cap : 50
+  const rag = resolveRagSettings(typeof model === 'string' ? undefined : ragSettingsReaders.get(model)?.())
   return {
     ...(policy ?? { maxItems: 50, maxTokens: 65_536, concurrency: 2 }),
-    maxItems: Math.max(1, Math.floor(Math.min(policy?.maxItems ?? 50, safeCap))),
-    concurrency: parallel ? (policy?.concurrency ?? 2) : 1,
+    maxItems: Math.max(1, Math.floor(Math.min(rag.embeddingBatchSize || Infinity, policy?.maxItems ?? 50, safeCap))),
+    concurrency: parallel && rag.parallelEmbedding ? rag.embeddingConcurrency || Number.MAX_SAFE_INTEGER : 1,
+  }
+}
+
+let activeEmbeddingRequests = 0
+const embeddingWaiters = new Set<() => void>()
+
+/** A shared limit across indexing jobs; cancellation also wakes queued requests. */
+async function withEmbeddingSlot<T>(limit: number, signal: AbortSignal, operation: () => Promise<T>): Promise<T> {
+  while (activeEmbeddingRequests >= limit) {
+    await new Promise<void>((resolve) => {
+      const wake = () => {
+        embeddingWaiters.delete(wake)
+        signal.removeEventListener('abort', wake)
+        resolve()
+      }
+      embeddingWaiters.add(wake)
+      signal.addEventListener('abort', wake, { once: true })
+      if (signal.aborted) wake()
+    })
+    signal.throwIfAborted()
+  }
+  signal.throwIfAborted()
+  activeEmbeddingRequests++
+  try {
+    return await operation()
+  } finally {
+    activeEmbeddingRequests--
+    for (const wake of [...embeddingWaiters]) wake()
   }
 }
 
@@ -245,7 +277,9 @@ export async function indexEmbeddingBatches(options: {
         metrics.batchSizes.push(missing.length)
         const start = performance.now()
         try {
-          const vectors = await abortable(options.embed(missing, controller.signal), controller.signal)
+          const vectors = await withEmbeddingSlot(policy.concurrency, controller.signal, () =>
+            abortable(options.embed(missing, controller.signal), controller.signal)
+          )
           validateEmbeddingBatch(vectors, missing.length, dimension)
           if (policy.cacheScope && !controller.signal.aborted) {
             await metrics.measure('cacheWrite', () =>

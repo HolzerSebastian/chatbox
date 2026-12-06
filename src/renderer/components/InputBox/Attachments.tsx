@@ -125,6 +125,7 @@ export function FileMiniCard(props: {
   errorMessage?: string
   onErrorClick?: () => void
   onPreviewClick?: () => void
+  onUseFullText?: () => void
   recoveryAction?: AttachmentRecoveryAction
   onRecover?: () => void
   recovering?: boolean
@@ -140,6 +141,7 @@ export function FileMiniCard(props: {
     errorMessage,
     onErrorClick,
     onPreviewClick,
+    onUseFullText,
     recoveryAction,
     onRecover,
     recovering,
@@ -259,6 +261,18 @@ export function FileMiniCard(props: {
         </div>
       </Tooltip>
 
+      {onUseFullText && (
+        <button
+          type="button"
+          className="text-xs underline text-chatbox-tint-brand px-1"
+          onClick={(event) => {
+            event.stopPropagation()
+            onUseFullText()
+          }}
+        >
+          {t('Use full text')}
+        </button>
+      )}
       {/* Status indicator */}
       {status && (
         <div className="absolute top-1.5 left-1.5">
