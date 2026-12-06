@@ -71,6 +71,15 @@ Please refer to the upstream Chatbox project for a list of the features: [Chatbo
   - There is a `import-admin-settings.ps1` script to import the exported settings on other devices
   - This allows you to quickly carry over changed/new settings to your other devices, without having to fully replace the entire configuration on the other device.
 
+**📄 RAG / Document Retrieval**
+- Fixed the Embedding and Rerank Model-Integration
+- Improved retrieval performance (from 53.9 seconds to 0.85 seconds in my live benchmarks!)
+  - This makes retrieval on attached files drastically faster with the default settings
+  - Further improvements can be achieved per provider and model by configuring the RAG settings
+- Introduced dedicated "Documents / RAG" settings page
+  - The settings page allows complete and custom configuration freedom, including configuring: chunk size, chunk overlap, chunk min size target, reranking toggle, search candidate count, attachment and knowledge-base result limits, retrieval size threshold, restore retrieval defaults, embedding batches, parallel processing and concurrency, character threshold, hybrid search and enrichment, rerank batches, candidate/result limits, and answer instructions, and always use full text.
+  - Suitable default values were chosen to "just work" with almost every provider.
+
 ## Download / Installation
 
 This fork does not provide regular up-to-date installers. You need to download/clone the repository and run `pnpm run package` or `pnpm run package:all` to build the installers.
