@@ -137,7 +137,13 @@ import {
 } from './inputSurface'
 import { MessageInputField, type MessageInputFieldRef } from './MessageInputField'
 import PendingActionBar from './PendingActionBar'
-import { cleanupFile, markFileProcessing, onFileProcessed, storeFilePromise } from './preprocessState'
+import {
+  afterAttachmentPaint,
+  cleanupFile,
+  markFileProcessing,
+  onFileProcessed,
+  storeFilePromise,
+} from './preprocessState'
 import { QueuedMessagesBar } from './QueuedMessagesBar'
 import ReasoningControlButton from './ReasoningControlButton'
 import { mergeSessionAttachmentStatesIntoFiles, shouldRefetchSessionAttachmentStates } from './sessionAttachmentState'
@@ -1257,7 +1263,6 @@ const InputBox = forwardRef<InputBoxRef, InputBoxProps>(
 
     const startFilePreprocessing = (file: File, options: InsertFilesOptions = {}) => {
       const fileKey = StorageKeyGenerator.fileUniqKey(file)
-      activeFilePreprocessingKeysRef.current.add(fileKey)
 
       // 异步预处理文件，失败时标记为 error，并吞掉异常避免 Promise.all reject
       return sessionHelpers
@@ -1330,7 +1335,13 @@ const InputBox = forwardRef<InputBoxRef, InputBoxProps>(
       let droppedImages = 0
       let droppedAttachments = 0
 
-      for (const file of files) {
+      // Queue documents before image conversion or blob writes can delay their feedback.
+      const orderedFiles = [
+        ...files.filter((file) => !file.type.startsWith('image/')),
+        ...files.filter((file) => file.type.startsWith('image/')),
+      ]
+      const seenFileKeys = new Set(preConstructedMessageRef.current.attachments.map(StorageKeyGenerator.fileUniqKey))
+      for (const file of orderedFiles) {
         // 文件和图片插入方法复用，会导致 svg、gif 这类不支持的图片也被插入，但暂时没看到有什么问题
         if (file.type.startsWith('image/')) {
           // Skip excess images before transcoding or storing their blobs.
@@ -1392,14 +1403,28 @@ const InputBox = forwardRef<InputBoxRef, InputBoxProps>(
           }
 
           // 已存在的文件视为重复（不占新增名额），新文件超过上限时直接跳过：保留最先添加的前 20 个
-          const isDuplicate = (preConstructedMessageRef.current.attachments || []).some(
-            (f) => StorageKeyGenerator.fileUniqKey(f) === StorageKeyGenerator.fileUniqKey(file)
-          )
-          if (!isDuplicate && attachmentCount >= MAX_ATTACHMENTS) {
+          const fileKey = StorageKeyGenerator.fileUniqKey(file)
+          const isDuplicate = seenFileKeys.has(fileKey)
+          if (isDuplicate) continue
+          if (attachmentCount >= MAX_ATTACHMENTS) {
             droppedAttachments++
             continue
           }
 
+          seenFileKeys.add(fileKey)
+          activeFilePreprocessingKeysRef.current.add(fileKey)
+          const preprocessPromise = afterAttachmentPaint(async () => {
+            if (!activeFilePreprocessingKeysRef.current.has(fileKey)) return
+            if (
+              !preConstructedMessageRef.current.attachments.some(
+                (item) => StorageKeyGenerator.fileUniqKey(item) === fileKey
+              )
+            ) {
+              activeFilePreprocessingKeysRef.current.delete(fileKey)
+              return
+            }
+            await startFilePreprocessing(file, options)
+          })
           setPreConstructedMessage((prev) => {
             const draftMessageId = prev.draftMessageId || draftMessageIdRef.current || uuidv4()
             draftMessageIdRef.current = draftMessageId
@@ -1414,7 +1439,6 @@ const InputBox = forwardRef<InputBoxRef, InputBoxProps>(
               (f) => f.name === file.name && f.lastModified === file.lastModified
             )
             if (fileIndex >= 0 && fileIndex < MAX_ATTACHMENTS) {
-              const preprocessPromise = startFilePreprocessing(file, options)
               return {
                 ...storeFilePromise(markFileProcessing({ ...prev, draftMessageId }, file), file, preprocessPromise),
                 attachments: newAttachments,
@@ -1427,9 +1451,7 @@ const InputBox = forwardRef<InputBoxRef, InputBoxProps>(
               attachments: newAttachments,
             }
           })
-          if (!isDuplicate) {
-            attachmentCount++
-          }
+          attachmentCount++
         }
       }
 
@@ -1829,15 +1851,20 @@ const InputBox = forwardRef<InputBoxRef, InputBoxProps>(
                   const preprocessedFile = preConstructedMessage.preprocessedFiles.find(
                     (f) => StorageKeyGenerator.fileUniqKey(f.file) === fileKey
                   )
-                  const effectiveIndexStatus = preprocessedFile?.sessionAttachmentId
-                    ? (preprocessedAttachmentIndexStatusMap.get(preprocessedFile.sessionAttachmentId) ??
-                      preprocessedFile.sessionAttachmentIndexStatus)
-                    : preprocessedFile?.sessionAttachmentIndexStatus
-                  const effectiveAttachmentError = preprocessedFile?.sessionAttachmentId
-                    ? preprocessedAttachmentErrorMap.has(preprocessedFile.sessionAttachmentId)
-                      ? preprocessedAttachmentErrorMap.get(preprocessedFile.sessionAttachmentId)
+                  const effectiveIndexStatus =
+                    preprocessedFile?.ragMode !== 'session-retrieval'
+                      ? undefined
+                      : preprocessedFile?.sessionAttachmentId
+                        ? (preprocessedAttachmentIndexStatusMap.get(preprocessedFile.sessionAttachmentId) ??
+                          preprocessedFile.sessionAttachmentIndexStatus)
+                        : preprocessedFile?.sessionAttachmentIndexStatus
+                  const effectiveAttachmentError = preprocessedFile?.fullText
+                    ? undefined
+                    : preprocessedFile?.sessionAttachmentId
+                      ? preprocessedAttachmentErrorMap.has(preprocessedFile.sessionAttachmentId)
+                        ? preprocessedAttachmentErrorMap.get(preprocessedFile.sessionAttachmentId)
+                        : preprocessedFile?.error
                       : preprocessedFile?.error
-                    : preprocessedFile?.error
                   const attachmentResumable = preprocessedFile?.sessionAttachmentId
                     ? (preprocessedAttachmentResumableMap.get(preprocessedFile.sessionAttachmentId) ??
                       preprocessedFile.sessionAttachmentResumable)
@@ -1874,7 +1901,7 @@ const InputBox = forwardRef<InputBoxRef, InputBoxProps>(
                             ? t('Still indexing')
                             : getSessionAttachmentStageLabel(indexingStage, t)
                         : status === 'processing'
-                          ? t('Preparing')
+                          ? t('Queued...')
                           : undefined
                   return (
                     <FileMiniCard
@@ -1892,14 +1919,15 @@ const InputBox = forwardRef<InputBoxRef, InputBoxProps>(
                       }
                       statusText={statusText}
                       parserType={preprocessedFile?.parserType}
+                      fullText={preprocessedFile?.fullText}
                       onUseFullText={
-                        preprocessedFile?.storageKey && preprocessedFile.ragMode === 'session-retrieval'
+                        preprocessedFile?.storageKey && !preprocessedFile.fullText
                           ? () =>
                               setPreConstructedMessage((previous) => ({
                                 ...previous,
                                 preprocessedFiles: previous.preprocessedFiles.map((item) =>
                                   item.storageKey === preprocessedFile.storageKey
-                                    ? { ...item, fullText: true, ragMode: 'inline' as const }
+                                    ? { ...item, fullText: true, ragMode: 'inline' as const, error: undefined }
                                     : item
                                 ),
                               }))

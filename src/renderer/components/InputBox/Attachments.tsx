@@ -1,11 +1,12 @@
 import NiceModal from '@ebay/nice-modal-react'
+import { Menu } from '@mantine/core'
 import { Typography } from '@mui/material'
 import { TestId } from '@shared/automation/testids'
 import { CHATBOX_AI_PARSER_LICENSE_KEY_REQUIRED_ERROR } from '@shared/file-parse-errors'
 import type { SessionAttachmentIndexingStage } from '@shared/types'
 import { IconPlayerPlay } from '@tabler/icons-react'
-import { AlertCircle, CheckCircle, Eye, Link2, Loader2, RotateCw, Trash2 } from 'lucide-react'
-import type { MouseEvent } from 'react'
+import { AlertCircle, CheckCircle, Eye, FileText, Link2, Loader2, RotateCw, Trash2 } from 'lucide-react'
+import { type MouseEvent, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { AppTooltip as Tooltip } from '@/components/ui/tooltip'
 import { GLASS_FILL_CLASS, GLASS_TINT_CLASS } from '@/lib/glass-surface'
@@ -126,6 +127,7 @@ export function FileMiniCard(props: {
   onErrorClick?: () => void
   onPreviewClick?: () => void
   onUseFullText?: () => void
+  fullText?: boolean
   recoveryAction?: AttachmentRecoveryAction
   onRecover?: () => void
   recovering?: boolean
@@ -142,11 +144,13 @@ export function FileMiniCard(props: {
     onErrorClick,
     onPreviewClick,
     onUseFullText,
+    fullText,
     recoveryAction,
     onRecover,
     recovering,
   } = props
   const { t } = useTranslation()
+  const [contextMenu, setContextMenu] = useState<{ x: number; y: number } | null>(null)
   const recoveryTranslationKey = recoveryAction === 'continue' ? 'Continue' : 'Retry'
   const recoveryLabel = recoveryAction ? (t(recoveryTranslationKey) ?? recoveryTranslationKey) : undefined
 
@@ -204,6 +208,12 @@ export function FileMiniCard(props: {
                                 hover:shadow-lg hover:cursor-pointer hover:scale-105 transition-all duration-200
                                 group/file-mini-card relative"
       onClick={handleClick}
+      onContextMenu={(event) => {
+        if (!onUseFullText && !fullText) return
+        event.preventDefault()
+        event.stopPropagation()
+        setContextMenu({ x: event.clientX, y: event.clientY })
+      }}
     >
       <Tooltip
         label={
@@ -261,24 +271,42 @@ export function FileMiniCard(props: {
         </div>
       </Tooltip>
 
-      {onUseFullText && (
-        <button
-          type="button"
-          className="text-xs underline text-chatbox-tint-brand px-1"
-          onClick={(event) => {
-            event.stopPropagation()
-            onUseFullText()
-          }}
-        >
-          {t('Use full text')}
-        </button>
-      )}
+      <Menu
+        opened={contextMenu !== null}
+        onChange={(opened) => !opened && setContextMenu(null)}
+        position="bottom-start"
+        withinPortal
+      >
+        <Menu.Target>
+          <span
+            style={{ position: 'fixed', left: contextMenu?.x ?? 0, top: contextMenu?.y ?? 0, width: 1, height: 1 }}
+          />
+        </Menu.Target>
+        <Menu.Dropdown onClick={(event) => event.stopPropagation()}>
+          <Menu.Item
+            leftSection={<FileText size={14} />}
+            disabled={fullText || !onUseFullText}
+            onClick={() => onUseFullText?.()}
+          >
+            {t('Use Full Text')}
+          </Menu.Item>
+        </Menu.Dropdown>
+      </Menu>
       {/* Status indicator */}
-      {status && (
-        <div className="absolute top-1.5 left-1.5">
+      {(status || fullText) && (
+        <div className="absolute top-1.5 left-1.5 flex items-center gap-1">
           {status === 'processing' && !statusText && <Loader2 size="16" className="animate-spin text-blue-500" />}
           {status === 'completed' && <CheckCircle size="16" className="text-green-500" />}
           {status === 'error' && <AlertCircle size="16" className="text-red-500" />}
+          {fullText && (
+            <Tooltip label={t('Use Full Text')}>
+              <FileText
+                size={16}
+                aria-label={t('Use Full Text') ?? 'Use Full Text'}
+                className="text-chatbox-tint-brand"
+              />
+            </Tooltip>
+          )}
         </div>
       )}
       {status === 'processing' && clampedProgressValue !== undefined && (

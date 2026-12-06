@@ -16,7 +16,7 @@ export function RagSettingsPage() {
   const rag = resolveRagSettings(settings.rag)
   const update = (patch: Partial<RagSettings>) => settings.setSettings({ rag: { ...rag, ...patch } })
   const modelName = (selection: typeof settings.defaultEmbeddingModel) =>
-    selection ? `${selection.provider} / ${selection.model}` : t('Not selected')
+    selection ? selection.model : t('Not selected')
   const numericRow = (
     key: NumericKey,
     id: string,
@@ -112,7 +112,7 @@ export function RagSettingsPage() {
           'embeddingBatchSize',
           'embedding-batch-size',
           'Passages per indexing request',
-          'How many document passages to process together. Smaller groups need more requests. 0 lets the app choose for your provider.',
+          '[Embedding batch size] How many document passages to process together. Smaller groups need more requests. 0 lets the app choose for your provider.',
           0,
           2048
         )}
@@ -120,13 +120,13 @@ export function RagSettingsPage() {
           'parallelEmbedding',
           'parallel-embedding',
           'Prepare passages in parallel',
-          'Process several groups at once to finish indexing sooner. Turn off to process one group at a time.'
+          '[Async embedding processing] Process several groups at once to finish indexing sooner. Turn off to process one group at a time.'
         )}
         {numericRow(
           'embeddingConcurrency',
           'embedding-concurrency',
           'Parallel indexing requests',
-          'Maximum indexing requests running at once across documents. 0 removes the app limit. Provider limits still apply.',
+          '[Max concurrent embedding requests] Maximum indexing requests running at once across documents. 0 removes the app limit. Provider limits still apply.',
           0,
           128,
           !rag.parallelEmbedding
@@ -137,7 +137,7 @@ export function RagSettingsPage() {
           'attachmentThresholdChars',
           'attachment-threshold',
           'Use full text up to',
-          'Number of characters in extracted text. Smaller files use their complete text; larger supported files use search when available. Selecting Use full text on an attachment takes priority.',
+          '[Full text threshold] Number of characters in extracted text. Smaller files use their complete text; larger supported files use search when available. Selecting Use full text on an attachment takes priority.',
           1,
           6291456
         )}
@@ -150,20 +150,20 @@ export function RagSettingsPage() {
           'hybridSearch',
           'hybrid-search',
           'Match meaning and keywords',
-          'Combine meaning-based search with keyword matches. Helps find names, codes, and specific phrases.'
+          '[Hybrid search] Combine meaning-based search with keyword matches. Helps find names, codes, and specific phrases.'
         )}
         {switchRow(
           'enrichHybridSearch',
           'enrich-hybrid-search',
           'Include document details in keyword search',
-          'Also match filenames, titles, sections, and snippets when those details are available.',
+          '[Enrich hybrid search] Also match filenames, titles, sections, and snippets when those details are available.',
           !rag.hybridSearch
         )}
         {numericRow(
           'recallTopK',
           'recall-top-k',
           'Passages to consider',
-          'How many search candidates to consider for each question before selecting the best passages. More can improve coverage, but take longer. At least the included-passage limit is retrieved.',
+          '[Top K] How many search candidates to consider for each question before selecting the best passages. More can improve coverage, but take longer. At least the included-passage limit is retrieved.',
           1,
           100
         )}
@@ -171,13 +171,13 @@ export function RagSettingsPage() {
           'rerankEnabled',
           'rerank-enabled',
           'Choose the best matches with a model',
-          'Use the selected rerank model to reorder search results. Adds a model request. If unavailable, the search ranking is used.'
+          '[Reranking] Use the selected rerank model to reorder search results. Adds a model request. If unavailable, the search ranking is used.'
         )}
         {numericRow(
           'rerankBatchSize',
           'rerank-batch-size',
           'Passages per ranking request',
-          'How many candidates to rank together. 0 sends all candidates in one request. Smaller groups use more requests.',
+          '[Rerank batch size] How many candidates to rank together. 0 sends all candidates in one request. Smaller groups use more requests.',
           0,
           100,
           !rag.rerankEnabled
@@ -186,7 +186,7 @@ export function RagSettingsPage() {
           'attachmentTopK',
           'attachment-top-k',
           'Passages to include from attachments',
-          'Maximum passages sent to the answering model after search and optional reranking. The model may request fewer.',
+          '[Top K reranker] Maximum passages sent to the answering model after search and optional reranking. The model may request fewer.',
           1,
           12
         )}
@@ -194,7 +194,7 @@ export function RagSettingsPage() {
           'knowledgeBaseTopK',
           'knowledge-base-top-k',
           'Passages to include from knowledge bases',
-          'Maximum passages sent to the answering model after search and optional reranking. This limit also applies if reranking is unavailable.',
+          '[Top K reranker] Maximum passages sent to the answering model after search and optional reranking. This limit also applies if reranking is unavailable.',
           1,
           20
         )}
@@ -204,7 +204,7 @@ export function RagSettingsPage() {
           id={'rag-template'}
           label={t('Instructions for document answers')}
           description={t(
-            'Tell the model how to use retrieved passages. The app adds the passages, source identifiers, and question automatically. Leave empty to use the default instructions.'
+            '[RAG template prompt] Tell the model how to use retrieved passages. The app adds the passages, source identifiers, and question automatically. Leave empty to use the default instructions.'
           )}
           controlLayout="block"
           control={(id) => (

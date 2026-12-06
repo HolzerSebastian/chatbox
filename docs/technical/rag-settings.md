@@ -2,7 +2,7 @@
 
 Desktop Settings → Capabilities → Documents / RAG appears after Document Parser. It is registered in both the full-page router and the desktop modal router. Missing `settings.rag` entries receive defaults during hydration and at each runtime entry point. No config edit is needed to open the page.
 
-Model selection remains in Default Models. The document page shows the current embedding and rerank models and links to `/settings/default-models#model-slot-embedding`; the destination scrolls to the embedding card, followed by the rerank card. Knowledge bases retain their own model overrides and existing indexes retain their original embedding model.
+Model selection remains in Default Models. The document page shows the current embedding and rerank model names without provider prefixes and links to `/settings/default-models#model-slot-embedding`; the destination scrolls to the embedding card, followed by the rerank card. Each control description begins with its technical setting name in brackets (for example, `[Top K]`). Knowledge bases retain their own model overrides and existing indexes retain their original embedding model.
 
 | Requested setting | Page control | Default | Runtime behavior |
 | --- | --- | --- | --- |
@@ -18,7 +18,9 @@ Model selection remains in Default Models. The document page shows the current e
 | Top K reranker | Passages to include from attachments / knowledge bases | 8 / 5 | Separate existing limits for the two retrieval paths. Caps context after search and optional reranking, including fallback results. |
 | RAG template prompt | Instructions for document answers | Provided Open WebUI template | Uses the instructions from `C:\dev\Clipboard\20261206\rag_template.txt`. The app adds retrieved sources and the query automatically. Existing `{{CONTEXT}}` / `{{QUERY}}` templates also work. Empty instructions use the default. |
 
-“Use full text” on a draft attachment explicitly overrides retrieval. The choice persists on the message, prevents indexing/tool registration for that file and bypasses line-based previews. In agent mode, workspace paths remain available alongside the complete text. Compacted messages still carry references rather than repeating full documents.
+Right-click a prepared draft attachment and choose “Use Full Text” to explicitly override retrieval. The card shows a small full-text icon beside its status indicator when full text is enabled, including files within the configured full-text threshold. The choice persists on the message, prevents indexing/tool registration for that file and bypasses line-based previews. In agent mode, workspace paths remain available alongside the complete text. Compacted messages still carry references rather than repeating full documents.
+
+Accepted document attachments enter the composer immediately with “Queued...” feedback. Preparation starts after a paint opportunity, outside the React state updater; mixed uploads queue documents before image conversion or blob storage. Removing a queued attachment cancels its deferred preparation.
 
 The legacy `attachmentThresholdKiB` preference is converted to a character count before settings are merged with defaults; it remains a compatibility field and is not duplicated in the UI. Parsed text above the existing 6 MiB size guard retains the existing inline-warning behavior unless full text is explicitly selected.
 

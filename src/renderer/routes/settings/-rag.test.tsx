@@ -83,7 +83,8 @@ test('edits document controls while preserving defaults and restores document se
 
 test('shows model summaries and an underlined link to the embedding slot', () => {
   renderPage()
-  expect(screen.getByText('custom / embedding')).toBeTruthy()
+  expect(screen.getByText('embedding')).toBeTruthy()
+  expect(screen.queryByText('custom / embedding')).toBeNull()
   expect(screen.getByText('Not selected')).toBeTruthy()
   const link = screen.getByRole('link', { name: 'Default Models' })
   expect(link.getAttribute('href')).toBe('/settings/default-models#model-slot-embedding')
