@@ -42,8 +42,8 @@ export function classifyToolFailure(value: unknown): ToolFailure | undefined {
       guidance: 'Stop the denied operation. Do not retry through another tool, backend or command.',
     }
   if (
-    data.sandboxDenied === true ||
-    /managed policy|protected policy|authorization context changed|policy changed|not authorized|not writable under.*policy|access to credentials.*denied/i.test(
+    data.sandboxDenied === true || data.policyRefused === true || data.errorCode === 'CONFINEMENT_SCOPE_REFUSED' ||
+    /managed policy|protected policy|filesystem policy refused|authorization context changed|policy changed|not authorized|not writable under.*policy|access to credentials.*denied/i.test(
       text
     )
   )

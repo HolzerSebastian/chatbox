@@ -8,7 +8,7 @@ import {
   sameFileAccessCapability,
 } from '../../shared/work-mode-policy'
 import { readUnixManagedWorkPolicy } from '../work-mode-policy'
-import { isLocalWindowsPath, readWindowsManagedWorkPolicy } from './mxc'
+import { isLocalWindowsPath, mxcResourceIdentity, readWindowsManagedWorkPolicy } from './mxc'
 import { unsafeResolvedPathReason } from './path-safety'
 import { effectiveSandboxBackend } from './preferences'
 import { trustedFileAccess } from './trusted-folders'
@@ -26,6 +26,7 @@ function canonicalTarget(file: string): string {
 }
 
 function resourceIdentity(file: string): string {
+  if (process.platform === 'win32') return mxcResourceIdentity(file)
   const metadata = statSync(file, { bigint: true })
   return createHash('sha256').update(`${metadata.dev}:${metadata.ino}:${metadata.birthtimeNs}`).digest('hex')
 }

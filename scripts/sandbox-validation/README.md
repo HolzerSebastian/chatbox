@@ -42,6 +42,15 @@ The watch command runs immediately, debounces edits for 750 ms and queues one re
 
 ## Reports and exit codes
 
+Current native remediation refuses directory scopes before workload launch:
+ordinary MXC directory policies cannot enforce the reproduced hard-link races.
+Exact files now retain reviewed native identity/no-delete handles through use.
+`native-confinement` is a mandatory native handle/refusal gate. The existing
+three failing confinement tests remain active and unchanged; refusing a workload
+does not make its required successful execution a passing qualification.
+Disposable Windows build/transfer scripts are documented in
+[Windows QA orchestration](../windows-qa/README.md).
+
 Each run retains a timestamped directory under `test/output/sandbox-validation/`, with `report.md`, `report.json`, stage logs and Vitest JSON/JUnit files. `latest.json` points to the latest completed run. Reports include individual test names/statuses/failure evidence, skipped prerequisites, native probe details and live model assessments/usage when requested. Native runtime receipts record actual command results including execution mode, sandboxed flag, cwd, exit code and stdout/stderr containing TEMP/runtime/profile/network observations. Existing regression assertions verify authorization source, grant scope and tool receipts. Model grades are exercised with scripted responses in regression and actual responses in live evaluation.
 
 Exit 1 means a failed stage, missing test report, invalid live configuration, exhausted budget or failed live grade expectation. Exit 0 means all executed checks passed; the report says `incomplete` when checks were skipped. `--require-native` turns an incomplete native qualification into exit 1, independently of unrelated platform-specific regression skips. Native runs include a separate `nativeQualification` status. An unavailable MXC helper/backend never counts as a successful containment qualification; Legacy functional checks can still run on an unsupported Windows build. Builds use the existing helper preparation component, then tests run sequentially. A .NET 10 SDK is required for native preparation and the in-memory policy validation executable. No real ACL deployment tests are included.

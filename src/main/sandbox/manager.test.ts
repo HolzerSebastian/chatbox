@@ -13,10 +13,12 @@ import { tmpdir, userInfo } from 'node:os'
 import path from 'node:path'
 import { runInNewContext } from 'node:vm'
 import { afterEach, describe, expect, test, vi } from 'vitest'
+import { mockResourceIdentity } from '../../../test/sandbox-validation/mock-resource-identity'
 import { SANDBOX_EXEC_ERROR_CODES } from '../../shared/sandbox-provider'
 
-const { logger } = vi.hoisted(() => ({
+const { logger, scopeRefusal } = vi.hoisted(() => ({
   logger: { info: vi.fn(), debug: vi.fn(), warn: vi.fn(), error: vi.fn() },
+  scopeRefusal: { enabled: false },
 }))
 
 vi.mock('electron', () => ({
@@ -32,6 +34,7 @@ vi.mock('../util', () => ({
 vi.mock('node:child_process', () => ({ spawn: vi.fn(), spawnSync: vi.fn() }))
 vi.mock('../work-mode-policy', () => ({ readUnixManagedWorkPolicy: () => ({ runtimeReadPaths: [] }) }))
 vi.mock('./mxc', () => ({
+  mxcResourceIdentity: (file: string) => mockResourceIdentity(file),
   probeMxc: () => ({ available: true }),
   classifyPowerShell: () => ({ unknown: true, operations: [] }),
   mxcSystemPaths: () => ({
@@ -46,6 +49,8 @@ vi.mock('./mxc', () => ({
   isLocalWindowsPath: () => true,
   mxcRunnerPath: () => 'C:/protected/mxc/runner.exe',
   runMxc: async (params: { script: string }) => {
+    if (scopeRefusal.enabled) return { stdout: '', stderr: 'MXC filesystem policy refused this scope before execution', exitCode: 125,
+      launchFailed: true, policyRefused: true, errorCode: 'CONFINEMENT_SCOPE_REFUSED' as const }
     let stdout = ''
     runInNewContext(params.script, {
       require: createRequire(import.meta.url),
@@ -82,6 +87,7 @@ import {
   resolveSandboxWorkingDir,
   resolveWindowsBash,
   resolveWindowsPowerShell,
+  runSandboxCommand,
   shellEscape,
   validateWritePath,
   writeFile,
@@ -91,6 +97,29 @@ const originalPlatform = process.platform
 function setPlatform(p: NodeJS.Platform) {
   Object.defineProperty(process, 'platform', { value: p, configurable: true })
 }
+
+test('an unenforceable MXC scope reports a policy refusal without issuing a host retry reference', async () => {
+  setPlatform('win32')
+  const workDir = mkdtempSync(path.join(process.cwd(), '.tmp-scope-refusal-'))
+  const sessionId = 'scope-refusal-test'
+  scopeRefusal.enabled = true
+  try {
+    resetWindowsPowerShellResolutionCache()
+    ;(spawnSync as unknown as ReturnType<typeof vi.fn>).mockReturnValue({ status: 0, stdout: '', stderr: '' })
+    await initSandbox(workDir, sessionId)
+    const result = await runSandboxCommand({ sessionId, toolCallId: 'refused', command: 'Write-Output 1', shell: 'powershell' })
+    expect(result).toMatchObject({ exitCode: 125, policyRefused: true, errorCode: 'CONFINEMENT_SCOPE_REFUSED',
+      sandbox: { denied: true, confidence: 'high' } })
+    expect(result.retryOf).toBeUndefined()
+  } finally {
+    scopeRefusal.enabled = false
+    ;(spawnSync as unknown as ReturnType<typeof vi.fn>).mockReset()
+    resetWindowsPowerShellResolutionCache()
+    setPlatform(originalPlatform)
+    await resetSandbox(sessionId)
+    rmSync(workDir, { recursive: true, force: true })
+  }
+})
 
 test('default directory resolution and initialization use the first accepted project, with private scratch storage', async () => {
   const root = mkdtempSync(path.join(tmpdir(), 'kid-chat-workdir-default-'))

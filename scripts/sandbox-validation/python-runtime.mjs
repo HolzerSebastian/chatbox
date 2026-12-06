@@ -70,6 +70,7 @@ export function discoverPython({ env = process.env, platform = process.platform,
 // A marker emitted by the interpreter before compiling the workload separates
 // runtime admission from quoting/syntax/workload failures. Never retry on host.
 export function pythonExecutionStatus(result) {
+  if (result.policyRefused === true || result.errorCode === 'CONFINEMENT_SCOPE_REFUSED') return 'policy-refused'
   if (result.stdout?.includes('KID_PYTHON_LAUNCHED')) return result.exitCode === 0 ? 'executed' : 'script-failed'
   if (/access.*denied|permission|unauthorized|runtime.*read|0x80070005/i.test(result.stderr ?? '')) return 'runtime-blocked'
   return 'launch-failed'

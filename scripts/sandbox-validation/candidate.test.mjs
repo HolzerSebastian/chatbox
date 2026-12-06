@@ -5,7 +5,7 @@ import { checkSourceReport } from './candidate.mjs'
 const snapshot = { sourceSha256: 'fixture' }
 const report = () => ({ platform: 'win32', architecture: 'x64', suite: 'all', candidate: snapshot,
   nativeQualification: 'passed', pythonQualification: 'passed',
-  stages: ['native-build','runner-contracts','regression','legacy','mxc','workflows','native-policy','isolated-ui']
+  stages: ['native-build','runner-contracts','regression','legacy','mxc','workflows','native-policy','native-confinement','isolated-ui']
     .map(name=>({ name, status:'passed', skipped: name === 'regression' ? 14 : 0 })) })
 test('source gate rejects missing, skipped, failed or mismatched candidate evidence', () => {
   assert.deepEqual(checkSourceReport(report(), snapshot), [])

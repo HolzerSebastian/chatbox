@@ -14,7 +14,7 @@ vi.mock('electron', () => ({
 vi.mock('../process-tree', () => ({ killProcessTree: vi.fn() }))
 
 import { DEFAULT_MANAGED_WORK_POLICY } from '../../shared/work-mode-policy'
-import { probeMxc, readWindowsManagedWorkPolicy } from './mxc'
+import { mxcResourceIdentity, probeMxc, readWindowsManagedWorkPolicy } from './mxc'
 
 beforeEach(() => {
   vi.clearAllMocks()
@@ -22,6 +22,16 @@ beforeEach(() => {
 })
 afterEach(() => vi.unstubAllGlobals())
 describe('native policy validation diagnostics', () => {
+  test('resource identity requires a native digest and refuses missing or malformed helper evidence', () => {
+    const identity = 'a'.repeat(64)
+    mocks.spawnSync.mockReturnValue({ status: 0, stdout: JSON.stringify({ identity }) })
+    expect(mxcResourceIdentity('C:\\owned\\file.txt')).toBe(identity)
+    for (const result of [{ status: 1, stdout: 'private diagnostics' }, { status: 0, stdout: '{}' },
+      { status: 0, stdout: JSON.stringify({ identity: 'unreviewed' }) }]) {
+      mocks.spawnSync.mockReturnValue(result)
+      expect(() => mxcResourceIdentity('C:\\owned\\file.txt')).toThrow('Native Windows resource identity is unavailable')
+    }
+  })
   test('per-user installs can validate policy for Legacy, but cannot enable MXC or host approval policy', () => {
     mocks.packaged = true
     vi.stubGlobal(

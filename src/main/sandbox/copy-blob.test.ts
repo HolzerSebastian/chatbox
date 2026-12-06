@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { runInNewContext } from 'node:vm'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+import { mockResourceIdentity } from '../../../test/sandbox-validation/mock-resource-identity'
 
 const { USER_DATA, blobs, getStoreBlob } = vi.hoisted(() => {
   const os = require('node:os') as typeof import('node:os')
@@ -27,6 +28,7 @@ vi.mock('../store-node', () => ({
 // Unit fixture: executes generated Node scripts locally. Native confinement is
 // verified separately by manager.windows.test.ts and mxc.windows.test.ts.
 vi.mock('./mxc', () => ({
+  mxcResourceIdentity: (file: string) => mockResourceIdentity(file),
   probeMxc: () => ({ available: true }),
   isLocalWindowsPath: () => true,
   classifyPowerShell: () => ({ unknown: true, operations: [] }),

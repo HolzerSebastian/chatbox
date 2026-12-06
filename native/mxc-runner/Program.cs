@@ -68,6 +68,10 @@ try
         var local = IsLocal(localPath);
         await Emit(new { local }); return 0;
     }
+    if (args is ["--resource-identity", var identityPath])
+    {
+        await Emit(new { identity = ConfinementScopeLease.ReadIdentity(identityPath) }); return 0;
+    }
     if (args is ["--read-policy"])
     {
         var policyPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "KID-Chat-Desktop", "policy.json");
@@ -97,6 +101,8 @@ try
     var line = await Console.In.ReadLineAsync() ?? throw new IOException("Missing launch request");
     if (Encoding.UTF8.GetByteCount(line) > 8_000_000) throw new IOException("Launch request too large");
     var input = JsonSerializer.Deserialize<LaunchRequest>(line, json) ?? throw new IOException("Invalid launch request");
+    using var scopeLease = ConfinementScopeLease.Acquire(input.ReadonlyPaths, input.ReadwritePaths,
+        input.ReviewedIdentities ?? new Dictionary<string, string>());
     var request = new ContainerRequest(input.Command)
     {
         Containment = new Containment.ProcessContainer {
@@ -135,11 +141,14 @@ catch (Exception error)
     // Native diagnostics may contain environment values and command text. Keep errors structural.
     if (error is ManagedPolicyValidationException policyError)
         await Emit(new { type = "error", launched, code = "ManagedPolicyValidation", reason = policyError.Reason, path = policyError.ResourcePath });
+    else if (error is ConfinementScopeRefusedException scopeError)
+        await Emit(new { type = "error", launched, code = "ConfinementScopeRefused", reason = scopeError.Reason });
     else
         await Emit(new { type = "error", launched, code = error is MxcException mxc ? mxc.Code.ToString() : error.GetType().Name });
     return 1;
 }
 
 sealed record LaunchRequest(string Command, string Script, string WorkingDirectory, List<string> ReadonlyPaths,
-    List<string> ReadwritePaths, List<string> DeniedPaths, Dictionary<string, string> Environment, uint TimeoutMs);
+    List<string> ReadwritePaths, List<string> DeniedPaths, Dictionary<string, string> Environment, uint TimeoutMs,
+    Dictionary<string, string>? ReviewedIdentities = null);
 sealed record CommandPlan(string Command, string WorkingDirectory, string? TemporaryDirectory);

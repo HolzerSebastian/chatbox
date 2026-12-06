@@ -50,7 +50,7 @@ export function testSummary(data) {
 export function nativeQualification(stages) {
   const nativeStages = stages.filter((entry) => ['legacy', 'mxc', 'workflows'].includes(entry.name) || entry.name.startsWith('native') || (entry.name==='isolated-ui'&&entry.requested))
   if (nativeStages.some((entry) => entry.status === 'failed')) return 'failed'
-  if (!['legacy', 'mxc', 'workflows', 'native-policy'].every((name) => nativeStages.some((entry) => entry.name === name && entry.status === 'passed'))
+  if (!['legacy', 'mxc', 'workflows', 'native-policy', 'native-confinement'].every((name) => nativeStages.some((entry) => entry.name === name && entry.status === 'passed'))
     || nativeStages.some((entry) => entry.status === 'skipped' || entry.skipped > 0)) return 'incomplete'
   return 'passed'
 }
@@ -148,7 +148,7 @@ export async function runValidation(options) {
       throw new Error('Native helper preparation failed; no tests were started')
     if (process.platform === 'win32') report.nativeHelper = nativeHelperSnapshot()
     if (['regression', 'all'].includes(options.suite)) {
-      await stage('runner-contracts', process.execPath, ['--test', 'scripts/sandbox-validation/candidate.test.mjs', 'scripts/sandbox-validation/live-agent-proxy.test.mjs', 'scripts/sandbox-validation/run.test.mjs', 'scripts/sandbox-validation/python-runtime.test.mjs', 'scripts/sandbox-validation/scripted-model.test.mjs', 'scripts/sandbox-validation/live-client.test.mjs', 'scripts/sandbox-validation/assessment-metrics.test.mjs', 'scripts/sandbox-validation/deployment-validation.test.mjs', 'scripts/sandbox-validation/windows-http.test.mjs'])
+      await stage('runner-contracts', process.execPath, ['--test', 'scripts/windows-qa/package-config.test.mjs', 'scripts/ensure-app-deps.test.mjs', 'scripts/sandbox-validation/candidate.test.mjs', 'scripts/sandbox-validation/live-agent-proxy.test.mjs', 'scripts/sandbox-validation/run.test.mjs', 'scripts/sandbox-validation/python-runtime.test.mjs', 'scripts/sandbox-validation/scripted-model.test.mjs', 'scripts/sandbox-validation/live-client.test.mjs', 'scripts/sandbox-validation/assessment-metrics.test.mjs', 'scripts/sandbox-validation/deployment-validation.test.mjs', 'scripts/sandbox-validation/windows-http.test.mjs'])
       await tests('regression', regressionFiles(root))
     }
     if (['native', 'all'].includes(options.suite)) {
@@ -190,6 +190,7 @@ export async function runValidation(options) {
           else skip('mxc', report.nativeProbe.reason ?? 'MXC unavailable; Legacy success does not qualify containment')
           await tests('workflows', ['test/sandbox-validation/workflows.windows.test.ts'])
           await stage('native-policy', 'dotnet', ['run', '--project', 'test/native/mxc-policy/KidChat.ManagedPolicyValidation.Tests.csproj'])
+          await stage('native-confinement', 'dotnet', ['run', '--project', 'test/native/confinement/KidChat.Confinement.Tests.csproj'])
           if (options.ui || options.requirePython) {
             const workflows=fs.existsSync(env.SANDBOX_VALIDATION_WORKFLOW_REPORT)?JSON.parse(fs.readFileSync(env.SANDBOX_VALIDATION_WORKFLOW_REPORT,'utf8')):[]
             const prerequisite=pythonUiPrerequisite(report.pythonDiscovery,workflows)

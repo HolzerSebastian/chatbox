@@ -5,9 +5,9 @@
 Release scope confirmed by the user on 2026-12-06: **Windows, macOS and Linux,
 each on x64 and ARM64**.
 Only Windows/x64 has actual source execution evidence. Compilation of ARM64
-helpers is not ARM64 execution qualification. No package, signing identity,
-disposable builder or deployment machine is available. The user explicitly
-deferred packaging/deployment preparation to the todo below. Do not merge,
+helpers is not ARM64 execution qualification. A dedicated Windows/x64 Hyper-V
+builder is now connected; no qualified package or signing identity is available.
+The remaining packaging/deployment prerequisites are listed below. Do not merge,
 publish or deploy this source candidate.
 
 | Required release target | Current qualification |
@@ -20,6 +20,35 @@ publish or deploy this source candidate.
 | Linux/ARM64 | Actual enforcement/runtime/UI/package deployment unqualified. |
 
 ## Blocking findings and release todo
+
+### Connected disposable builder follow-up
+
+The disposable Windows workflow uses PowerShell Direct, guest-local NTFS storage
+and an explicitly selected logged-in guest account for UI QA. Verify dependencies
+against repository requirements, operating-system support with the actual native
+probe, and desktop connectivity before testing. Keep machine/account names,
+checkpoint identifiers and device inventories in private ignored QA evidence,
+not repository documentation.
+
+Guest dependency preparation, checkpoint creation, operating-system updates and
+required restarts need separately scoped authorization. Never restore a checkpoint
+without approval if it can discard work. No host installation, policy, ACL, trust
+change or host app operation is part of this workflow.
+
+Reusable scripts and recreation instructions are in
+[Windows QA orchestration](../../scripts/windows-qa/README.md). Source transfer
+and artifact collection were exercised through PowerShell Direct. Both the failed
+first staging attempt and corrected passing transfer are retained under
+`test/output/windows-qa/KidChatSandbox-orchestration-smoke*-20261206/`.
+The synthetic guest transport commit is explicitly mapped to the host commit and
+uncommitted snapshot; it is not the host merge candidate.
+
+The native helper now refuses unenforceable directory grants before launch and
+leases exact files/ancestors by native identity through use. This blocks unsafe
+commands but does not provide a qualified directory filesystem view. The three
+existing confinement tests are unchanged and active. Historical product failures,
+new policy refusals and unavailable prerequisites remain separate evidence.
+No packaged candidate or manual acceptance pass exists.
 
 | Item | Status / required evidence |
 | --- | --- |

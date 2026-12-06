@@ -212,3 +212,7 @@ tmp_*.*
 /native/**/obj/
 /test/native/**/bin/
 /test/native/**/obj/
+
+# Private disposable-QA connection settings and encrypted credentials
+/scripts/windows-qa/*.local.psd1
+/scripts/windows-qa/credentials*.xml

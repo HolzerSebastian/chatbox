@@ -39,9 +39,10 @@ test('reports preserve skipped cases and individual failure evidence', () => {
 })
 test('strict native qualification ignores unrelated regression skips but fails unavailable or failed MXC', () => {
   const stages = [{ name: 'regression', status: 'passed', skipped: 14 },
-    ...['legacy', 'mxc', 'workflows', 'native-policy'].map((name) => ({ name, status: 'passed', skipped: 0 }))]
+    ...['legacy', 'mxc', 'workflows', 'native-policy', 'native-confinement'].map((name) => ({ name, status: 'passed', skipped: 0 }))]
   assert.equal(nativeQualification(stages), 'passed')
   assert.equal(nativeQualification(stages.filter((entry) => entry.name !== 'mxc')), 'incomplete')
+  assert.equal(nativeQualification(stages.filter((entry) => entry.name !== 'native-confinement')), 'incomplete')
   assert.equal(nativeQualification(stages.map((entry) => entry.name === 'workflows' ? { ...entry, skipped: 1 } : entry)), 'incomplete')
   assert.equal(nativeQualification([...stages,{name:'isolated-ui',requested:true,status:'skipped'}]),'incomplete')
   assert.equal(nativeQualification([...stages, { name: 'native-probe', status: 'failed' }]), 'failed')

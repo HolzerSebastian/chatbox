@@ -32,7 +32,7 @@ export function checkSourceReport(report, snapshot) {
   if (report.platform !== 'win32' || report.architecture !== 'x64') reasons.push('This gate requires actual Windows/x64 source evidence')
   if (report.suite !== 'all') reasons.push('Full pipeline required')
   if (report.nativeQualification !== 'passed' || report.pythonQualification !== 'passed') reasons.push('Native and Python qualification must both pass')
-  for (const name of ['native-build', 'runner-contracts', 'regression', 'legacy', 'mxc', 'workflows', 'native-policy', 'isolated-ui']) {
+  for (const name of ['native-build', 'runner-contracts', 'regression', 'legacy', 'mxc', 'workflows', 'native-policy', 'native-confinement', 'isolated-ui']) {
     const stage = report.stages?.find(entry => entry.name === name)
     if (!stage || stage.status !== 'passed' || stage.failed > 0 || (name !== 'regression' && stage.skipped > 0)) reasons.push(`Missing, failed or incomplete stage: ${name}`)
   }

@@ -9,6 +9,7 @@ export const SANDBOX_EXEC_ERROR_CODES = {
   BASH_NOT_AVAILABLE: 'BASH_NOT_AVAILABLE',
   POWERSHELL_NOT_AVAILABLE: 'POWERSHELL_NOT_AVAILABLE',
   SANDBOX_UNAVAILABLE: 'SANDBOX_UNAVAILABLE',
+  CONFINEMENT_SCOPE_REFUSED: 'CONFINEMENT_SCOPE_REFUSED',
 } as const
 
 export type SandboxExecErrorCode = (typeof SANDBOX_EXEC_ERROR_CODES)[keyof typeof SANDBOX_EXEC_ERROR_CODES]
@@ -27,6 +28,8 @@ export interface SandboxExecResult {
   outputFile?: string
   /** Only a confirmed pre-launch failure can be retried without risking duplicate side effects. */
   launchFailed?: boolean
+  /** Enforceability refusal before launch, never an unrestricted host retry. */
+  policyRefused?: boolean
 }
 
 export interface SandboxRunCommandResult extends SandboxExecResult {

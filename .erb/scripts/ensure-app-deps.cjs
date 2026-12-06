@@ -68,8 +68,15 @@ function getProjectRegistry(projectDir, options = {}) {
     }
   }
   if (!registry) {
-    throw new Error('[ensure-app-deps] workspace .npmrc must configure a default registry')
+    // No default registry is declared in this repository's .npmrc. Preserve
+    // npm's effective root/environment/user configuration instead of assuming
+    // a particular public or enterprise registry.
+    const readEffectiveRegistry = options.readEffectiveRegistry || (() => execSync('npm config get registry', {
+      cwd: projectDir, encoding: 'utf8', windowsHide: true,
+    }))
+    registry = String(readEffectiveRegistry()).trim()
   }
+  if (!/^https?:\/\//i.test(registry)) throw new Error('[ensure-app-deps] effective default registry is unavailable or invalid')
   return registry
 }
 

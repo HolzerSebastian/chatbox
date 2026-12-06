@@ -12,6 +12,7 @@ import {
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+import { mockResourceIdentity } from '../../../test/sandbox-validation/mock-resource-identity'
 import { DEFAULT_MANAGED_WORK_POLICY, type SandboxPreferences } from '../../shared/work-mode-policy'
 import {
   approvalTaskIdentity,
@@ -21,6 +22,7 @@ import {
 
 const mocks = vi.hoisted(() => ({ policy: vi.fn(), warn: vi.fn(), probe: vi.fn() }))
 vi.mock('./mxc', () => ({
+  mxcResourceIdentity: (file: string) => mockResourceIdentity(file),
   isLocalWindowsPath: (file: string) => !/^\\\\/.test(file),
   readWindowsManagedWorkPolicy: mocks.policy,
   probeMxc: mocks.probe,

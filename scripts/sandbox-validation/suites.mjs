@@ -14,6 +14,8 @@ const approvalFiles = [
   'src/main/qa-runtime.test.ts',
   'src/main/qa-preflight.test.ts',
   'src/main/qa-window.test.ts',
+  'src/main/qa-package.test.ts',
+  'src/main/app-updater.test.ts',
   'src/renderer/components/InputBox/PendingActionBar.test.tsx',
   'src/renderer/components/settings/SandboxSection.test.tsx',
   'src/renderer/components/settings/ApprovalPolicySection.test.tsx',

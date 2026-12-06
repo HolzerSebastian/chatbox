@@ -2,6 +2,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+import { mockResourceIdentity } from '../../../test/sandbox-validation/mock-resource-identity'
 import {
   approvalTaskIdentity,
   hasRememberedApproval,
@@ -18,6 +19,7 @@ const state = vi.hoisted(() => ({
   health: { available: true } as { available: boolean; failed?: boolean; reason?: string },
 }))
 vi.mock('./mxc', () => ({
+  mxcResourceIdentity: (file: string) => mockResourceIdentity(file),
   readWindowsManagedWorkPolicy: () => state.policy,
   probeMxc: () => state.health,
   isLocalWindowsPath: () => true,

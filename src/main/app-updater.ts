@@ -1,7 +1,10 @@
 import type { BrowserWindow } from 'electron'
-import { ipcMain } from 'electron'
+import { app, ipcMain } from 'electron'
+import { readFileSync } from 'node:fs'
+import path from 'node:path'
 import { autoUpdater } from 'electron-updater'
 import { getQuitAndInstallArguments } from './installer-command'
+import { packageUpdatesDisabled } from './qa-package'
 import { getSettings } from './store-node'
 import { getLogger } from './util'
 
@@ -17,14 +20,18 @@ export class AppUpdater {
   private getWindow: () => BrowserWindow | null
   private isChecking = false
   private suppressError = false
+  private updatesDisabled: boolean
 
   constructor(getWindow: () => BrowserWindow | null) {
     this.getWindow = getWindow
+    this.updatesDisabled = packageUpdatesDisabled(app.isPackaged, () =>
+      JSON.parse(readFileSync(path.join(app.getAppPath(), 'package.json'), 'utf8'))
+    )
 
     log.transports.file.level = 'info'
     autoUpdater.logger = log
-    autoUpdater.autoDownload = true
-    autoUpdater.autoInstallOnAppQuit = true
+    autoUpdater.autoDownload = !this.updatesDisabled
+    autoUpdater.autoInstallOnAppQuit = !this.updatesDisabled
 
     autoUpdater.on('checking-for-update', () => {
       sendToRenderer(this.getWindow(), 'updater:checking')
@@ -62,6 +69,10 @@ export class AppUpdater {
     // Guard against double-registration (defensive — AppUpdater is singleton)
     ipcMain.removeHandler('updater:check')
     ipcMain.handle('updater:check', async () => {
+      if (this.updatesDisabled) {
+        sendToRenderer(this.getWindow(), 'updater:error', { message: 'Application updates are disabled in this QA package.' })
+        return { started: false, disabled: true }
+      }
       if (this.isChecking) return { started: false }
       try {
         const result = await this.tryUpdate()
@@ -78,11 +89,12 @@ export class AppUpdater {
 
     ipcMain.removeHandler('install-update')
     ipcMain.handle('install-update', () => {
+      if (this.updatesDisabled) return { started: false, disabled: true }
       autoUpdater.quitAndInstall(...getQuitAndInstallArguments(process.platform))
     })
 
     const settings = getSettings()
-    if (settings.autoUpdate) {
+    if (!this.updatesDisabled && settings.autoUpdate) {
       setTimeout(() => this.tryUpdate().catch((e) => log.error('auto_updater: startup check failed', e)), 5_000)
       setInterval(
         () => this.tryUpdate().catch((e) => log.error('auto_updater: scheduled check failed', e)),
@@ -93,6 +105,7 @@ export class AppUpdater {
   }
 
   async tryUpdate() {
+    if (this.updatesDisabled) return null
     if (this.isChecking) {
       log.info('auto_updater: check already in progress, skipping')
       return null

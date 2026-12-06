@@ -11,6 +11,20 @@ The strict native suite now exercises this failure and late alias insertion;
 passing older confinement cases does not certify this candidate. See
 [release acceptance and builder prerequisites](work-mode-release-acceptance.md).
 
+The current remediation refuses directory and writable-file grants in the native helper before
+spawning a workload. Both read and write directory grants can expose an outside
+object by alias, and a preflight scan cannot enforce late insertion. Exact-file
+grants now acquire native no-delete handles, compare reviewed object/ancestor
+identities, reject existing hard links and retain those handles until process
+completion/disposal. Read-only file leases also prevent writes during use.
+The additional native lease test still permits late alias insertion and remains
+an active failure; a no-delete handle alone does not guarantee unique names.
+This is a fail-closed safety restriction, not a usable qualified directory
+sandbox. Normal MXC commands currently encounter an explicit filesystem policy
+refusal; they are never silently retried through another backend. The existing
+confinement/runtime tests remain active and must pass with an enforceable
+filesystem design before release. Native handle checks are a separate gate.
+
 ## Native integration
 
 The MIT-licensed Microsoft.Mxc.Sdk 1.1.0 runs in a self-contained .NET helper. The published Node SDK requires Node 24; this application uses Node 22. PowerShell classification uses the official System.Management.Automation AST. The project and NuGet lockfile pin the SDK, parser and serviced runtime/cryptography dependencies. References checked during implementation:

@@ -5,6 +5,7 @@ import { createInterface } from 'node:readline'
 import { StringDecoder } from 'node:string_decoder'
 import { app } from 'electron'
 import type { ManagedWorkPolicy } from '../../shared/work-mode-policy'
+import { SANDBOX_EXEC_ERROR_CODES, type SandboxExecErrorCode } from '../../shared/sandbox-provider'
 import {
   DEFAULT_MANAGED_WORK_POLICY,
   ManagedWorkPolicySchema,
@@ -192,6 +193,22 @@ export interface MxcResult {
   stderr: string
   exitCode: number
   launchFailed?: boolean
+  policyRefused?: boolean
+  errorCode?: SandboxExecErrorCode
+}
+
+/** Native volume/object identity shared by Windows approval review and use. */
+export function mxcResourceIdentity(file: string): string {
+  const result = spawnSync(validatedRunner(), ['--resource-identity', file], {
+    env: sanitizedWorkEnvironment(process.env), encoding: 'utf8', windowsHide: true, timeout: 15_000, maxBuffer: 4096,
+  })
+  if (result.status === 0) {
+    try {
+      const { identity } = JSON.parse(result.stdout)
+      if (typeof identity === 'string' && /^[a-f0-9]{64}$/.test(identity)) return identity
+    } catch { /* Keep raw helper diagnostics private. */ }
+  }
+  throw new Error('Native Windows resource identity is unavailable; review the local resource after repair')
 }
 
 export function runMxc(params: {
@@ -205,8 +222,16 @@ export function runMxc(params: {
   timeout: number
   maxOutputBytes?: number
   onChild: (child: ChildProcess) => void
+  reviewedIdentities?: Record<string, string>
 }): Promise<MxcResult> {
   const runner = validatedRunner(true)
+  const reviewedIdentities: Record<string, string> = { ...params.reviewedIdentities }
+  for (const file of [...params.readPaths, ...params.writePaths]) {
+    const key = path.resolve(file).replaceAll('\\', '/').toLowerCase()
+    if (reviewedIdentities[key]) continue
+    if (!existsSync(file)) continue
+    reviewedIdentities[key] = mxcResourceIdentity(file)
+  }
   const request = JSON.stringify({
     command: params.argv.map(quoteWindowsArg).join(' '),
     script: params.script,
@@ -216,6 +241,7 @@ export function runMxc(params: {
     deniedPaths: params.denyPaths,
     environment: params.env,
     timeoutMs: params.timeout,
+    reviewedIdentities,
   })
   if (Buffer.byteLength(request) > 8_000_000) throw new Error('MXC launch request exceeds its size limit')
   return new Promise((resolve, reject) => {
@@ -264,13 +290,17 @@ export function runMxc(params: {
             exitCode: frame.timedOut ? 124 : frame.exitCode,
           }
         } else if (frame.type === 'error' && typeof frame.launched === 'boolean') {
+          const policyRefused = frame.code === 'ConfinementScopeRefused' && !frame.launched && !started
           const code =
             typeof frame.code === 'string' && /^[a-zA-Z0-9_]{1,80}$/.test(frame.code) ? ` (${frame.code})` : ''
           terminal = {
             stdout,
-            stderr: `MXC ${frame.launched ? 'execution' : 'initialization'} failed${code}. No host retry was attempted.`,
+            stderr: policyRefused
+              ? 'MXC filesystem policy refused this scope before execution. Directory and writable-file grants cannot enforce hard-link confinement; exact read-only files require a stable reviewed identity. No backend or host retry was attempted.'
+              : `MXC ${frame.launched ? 'execution' : 'initialization'} failed${code}. No host retry was attempted.`,
             exitCode: 125,
             launchFailed: !started && !frame.launched,
+            ...(policyRefused ? { policyRefused: true, errorCode: SANDBOX_EXEC_ERROR_CODES.CONFINEMENT_SCOPE_REFUSED } : {}),
           }
         } else fail()
       } catch {

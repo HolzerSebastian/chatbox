@@ -9,6 +9,31 @@ or restarted to perform this evidence review; the working tree was clean.
 
 ## Release follow-up on 2026-12-06
 
+### Disposable Windows builder continuation
+
+A disposable Windows reference environment exercised PowerShell Direct source
+transfer and hash-verified artifact collection. Connection/account names,
+checkpoint identifiers and actual device inventories belong only in private,
+ignored QA evidence. Repository scripts require an explicit VM name and use
+generic credential/checkpoint/storage defaults. Dependency installation,
+checkpoint creation and operating-system updates require separately scoped
+authorization; no automatic checkpoint restoration is allowed.
+
+Native tests exposed two implementation assumptions: Windows Node `stat.dev`
+was zero rather than the native volume serial, and attribute-only handles did
+not block rename. Review/use now share native object identity and data/list
+handles with no-delete sharing. Those handles stop tested file/ancestor rename
+and read-lease writes. They still permit adding a hard-link name. The extra
+late-alias assertion stays active and failing; all directory and writable-file
+scopes are now refused before execution. Refusals have an explicit policy code,
+no host retry reference, and are not Python/runtime prerequisite skips.
+
+The original three Windows/MXC confinement tests are unchanged. Full applicable
+source reruns and a usable enforceable filesystem view remain required. Package
+and other-platform acceptance remain open. Current scripts and recreation steps
+are in [Windows QA orchestration](../../scripts/windows-qa/README.md); setup and
+failure evidence is under `test/output/windows-qa/`.
+
 The source branch remains `kid/feature/SmarterApproval`; `origin/HEAD` resolves
 to `origin/kid/main`, confirming the intended merge target. No merge or deployment
 was performed. The user confirmed x64 and ARM64 on Windows, macOS and Linux,

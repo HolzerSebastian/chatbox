@@ -23,6 +23,8 @@ test('Python discovery records a real executable/version and uses no shell or in
 test('successful interpreter admission with a failed script cannot be classified as blocked runtime', () => {
   assert.equal(pythonExecutionStatus({ stdout: 'KID_PYTHON_LAUNCHED', stderr: 'PermissionError in workload', exitCode: 7 }), 'script-failed')
   assert.equal(pythonExecutionStatus({ stdout: '', stderr: 'Access is denied', exitCode: 1 }), 'runtime-blocked')
+  assert.equal(pythonExecutionStatus({ stdout: '', stderr: 'Access is denied', exitCode: 125, policyRefused: true }), 'policy-refused')
+  assert.equal(pythonExecutionStatus({ stdout: '', stderr: '', exitCode: 125, errorCode: 'CONFINEMENT_SCOPE_REFUSED' }), 'policy-refused')
   assert.equal(pythonExecutionStatus({ stdout: '', stderr: 'quoting error', exitCode: 1 }), 'launch-failed')
 })
 test('classic Windows launcher discovery lists registrations without requesting installation', () => {

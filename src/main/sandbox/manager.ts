@@ -1284,6 +1284,9 @@ export async function execCode(params: {
       ],
       denyPaths: [path.dirname(mxcRunnerPath()), ...protectedApplicationPaths()],
       maxOutputBytes: params.maxOutputBytes,
+      reviewedIdentities: Object.assign({}, ...[params.fileAccess, ...(params.fileAccesses ?? [])].flatMap((grant) =>
+        grant ? [grant.directoryIdentities, ...(grant.fileIdentity ? [{ [grant.canonicalPath.replaceAll('\\', '/').toLowerCase()]: grant.fileIdentity }] : [])] : []
+      )),
       env: { ...sanitizedWorkEnvironment(process.env), ...envOverrides } as Record<string, string>,
       timeout,
       onChild: (child) => {
@@ -1538,11 +1541,11 @@ export async function runSandboxCommand(params: {
     approvalSource: params.approvalSource,
   })
   const denied =
-    result.sandboxed !== false &&
+    result.policyRefused === true || (result.sandboxed !== false &&
     result.exitCode !== 0 &&
-    SANDBOX_DENIAL_PATTERNS.some((pattern) => pattern.test(result.stderr))
+    SANDBOX_DENIAL_PATTERNS.some((pattern) => pattern.test(result.stderr)))
   const retryOf =
-    result.launchFailed === true
+    result.launchFailed === true && !result.policyRefused
       ? recordFailedSandboxCommand({
           sessionId: params.sessionId,
           toolCallId: params.toolCallId,
@@ -1558,7 +1561,7 @@ export async function runSandboxCommand(params: {
     executionMode: result.sandboxed === false ? 'legacy' : 'sandbox',
     sandboxed: result.sandboxed ?? true,
     ...(retryOf ? { retryOf } : {}),
-    sandbox: { denied, ...(denied ? { confidence: 'heuristic' as const } : {}) },
+    sandbox: { denied, ...(denied ? { confidence: result.policyRefused ? 'high' as const : 'heuristic' as const } : {}) },
   }
 }
 

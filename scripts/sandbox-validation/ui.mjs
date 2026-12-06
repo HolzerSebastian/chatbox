@@ -17,7 +17,9 @@ if (process.argv.slice(2).some(arg=>!['--recovery-only','--live-workflows'].incl
 const output = process.env.SANDBOX_VALIDATION_UI_REPORT ?? path.join(root,'test/output/sandbox-validation',`KidChatSandbox-ui-${Date.now()}-${process.pid}`,'ui.json')
 if (!output || !path.isAbsolute(output)) throw new Error('SANDBOX_VALIDATION_UI_REPORT must be an absolute report path')
 const taskId = `KidChatSandbox-ui-${process.pid}`
-const taskRoot = path.join(path.dirname(output), 'KidChatSandbox-qa', taskId)
+const uiRoot = process.env.SANDBOX_VALIDATION_UI_ROOT ?? path.dirname(output)
+if (!path.isAbsolute(uiRoot)) throw new Error('SANDBOX_VALIDATION_UI_ROOT must be an absolute owned QA path')
+const taskRoot = path.join(uiRoot, 'KidChatSandbox-qa', taskId)
 const project = path.join(taskRoot, 'KidChatSandbox-project'), profile = path.join(taskRoot, 'KidChatSandbox-profile')
 fs.mkdirSync(project, { recursive: true }); fs.mkdirSync(profile, { recursive: true })
 fs.writeFileSync(path.join(profile,'config.json'),JSON.stringify({settings:{allowReportingAndTracking:false}}))

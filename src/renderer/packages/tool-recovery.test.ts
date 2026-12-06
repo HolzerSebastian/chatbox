@@ -31,6 +31,8 @@ describe('bounded agent recovery', () => {
     [{ success: false, error: 'Python prerequisite: missing' }, 'prerequisite', 'missing_or_blocked_runtime', false],
     [{ success: false, error: 'Fast Model assessment unavailable' }, 'assessment', 'assessment_failed', false],
     [{ exitCode: 1, sandboxDenied: true, stderr: 'Access denied' }, 'policy', 'policy_refusal', false],
+    [{ exitCode: 125, policyRefused: true, errorCode: 'CONFINEMENT_SCOPE_REFUSED' }, 'policy', 'policy_refusal', false],
+    [{ success: false, error: 'MXC filesystem policy refused this scope before execution' }, 'policy', 'policy_refusal', false],
     [{ success: false, error: 'Host execution is disabled by managed policy' }, 'policy', 'policy_refusal', false],
     [{ success: false, error: 'Approval denied by user.' }, 'denied', 'approval_denied', false],
     [{ exitCode: 130, cancelled: true }, 'cancelled', 'cancelled', false],
