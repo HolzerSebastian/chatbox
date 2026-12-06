@@ -72,6 +72,14 @@ function formatParents(output: unknown): string {
 }
 
 export async function getToolSet(attachmentIds: number[]) {
+  const currentSettings = settingsStore.getState()
+  if (
+    !currentSettings.defaultEmbeddingModel?.provider ||
+    !currentSettings.defaultEmbeddingModel.model ||
+    resolveRagSettings(currentSettings.rag).alwaysUseFullText
+  ) {
+    return { description: '', tools: {} as ToolSet }
+  }
   const controller = platform.getSessionAttachmentRagController()
   const attachments = await controller.getAttachments(attachmentIds)
   const settings = settingsStore.getState()

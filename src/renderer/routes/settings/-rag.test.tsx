@@ -99,3 +99,14 @@ test('disables dependent controls when parallel work, keyword search, and rerank
   expect((screen.getByLabelText('Passages per ranking request') as HTMLInputElement).disabled).toBe(true)
   expect((screen.getByLabelText('Include document details in keyword search') as HTMLInputElement).disabled).toBe(true)
 })
+
+test('disables the character threshold when Always Use Full Text is enabled and exposes chunk controls', () => {
+  state.rag = { alwaysUseFullText: true, chunkSize: 900, chunkOverlap: 100, chunkMinSizeTarget: 200 }
+  renderPage()
+  expect((screen.getByLabelText('Use full text up to') as HTMLInputElement).disabled).toBe(true)
+  expect((screen.getByLabelText('Chunk Size') as HTMLInputElement).value).toBe('900')
+  expect((screen.getByLabelText('Chunk Overlap') as HTMLInputElement).value).toBe('100')
+  expect((screen.getByLabelText('Chunk Min Size Target') as HTMLInputElement).value).toBe('200')
+  fireEvent.click(screen.getByLabelText('Always Use Full Text'))
+  expect(setSettings).toHaveBeenLastCalledWith({ rag: { ...resolveRagSettings(state.rag), alwaysUseFullText: false } })
+})

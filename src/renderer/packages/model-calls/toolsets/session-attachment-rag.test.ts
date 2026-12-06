@@ -39,6 +39,16 @@ async function toModelOutput(tool: unknown, output: unknown) {
 }
 
 describe('session attachment RAG toolset', () => {
+  test.each([
+    { defaultEmbeddingModel: undefined },
+    { defaultEmbeddingModel: { provider: 'openai', model: 'embedding' }, rag: { alwaysUseFullText: true } },
+  ])('exposes no retrieval tools when disabled: %j', async (settings) => {
+    getSettingsMock.mockReturnValue(settings)
+    const { getToolSet } = await import('./session-attachment-rag')
+    expect(await getToolSet([1])).toEqual({ description: '', tools: {} })
+    expect(getAttachmentsMock).not.toHaveBeenCalled()
+    expect(queryMock).not.toHaveBeenCalled()
+  })
   beforeEach(() => {
     vi.clearAllMocks()
     getAttachmentsMock.mockResolvedValue([
@@ -51,6 +61,7 @@ describe('session attachment RAG toolset', () => {
     getLicenseKeyMock.mockReturnValue(undefined)
     getSessionRagConfigMock.mockResolvedValue(undefined)
     getSettingsMock.mockReturnValue({
+      defaultEmbeddingModel: { provider: 'openai', model: 'embedding' },
       defaultRerankModel: {
         provider: 'cohere',
         model: 'rerank-v3.5',
@@ -105,6 +116,7 @@ describe('session attachment RAG toolset', () => {
 
   test('applies configured candidates and result cap while disabling reranking', async () => {
     getSettingsMock.mockReturnValue({
+      defaultEmbeddingModel: { provider: 'openai', model: 'embedding' },
       defaultRerankModel: { provider: 'cohere', model: 'rerank-v3.5' },
       rag: { rerankEnabled: false, recallTopK: 60, attachmentTopK: 4 },
     })
@@ -122,7 +134,10 @@ describe('session attachment RAG toolset', () => {
   })
 
   test('uses the configured default result count and fetches enough candidates', async () => {
-    getSettingsMock.mockReturnValue({ rag: { recallTopK: 2, attachmentTopK: 10 } })
+    getSettingsMock.mockReturnValue({
+      defaultEmbeddingModel: { provider: 'openai', model: 'embedding' },
+      rag: { recallTopK: 2, attachmentTopK: 10 },
+    })
     const { getToolSet } = await import('./session-attachment-rag')
     const toolset = await getToolSet([1])
     await toolset.tools.query_session_attachment.execute?.(
@@ -133,6 +148,22 @@ describe('session attachment RAG toolset', () => {
       expect.objectContaining({
         plan: expect.objectContaining({ recallTopK: 10, finalTopK: 10 }),
       })
+    )
+  })
+
+  test('retrieves without reranking when the rerank selection is None', async () => {
+    getSettingsMock.mockReturnValue({
+      defaultEmbeddingModel: { provider: 'openai', model: 'embedding' },
+      defaultRerankModel: undefined,
+    })
+    const { getToolSet } = await import('./session-attachment-rag')
+    const result = await getToolSet([1])
+    await result.tools.query_session_attachment.execute?.(
+      { query: 'details' },
+      { toolCallId: 'none-rerank', messages: [], context: undefined }
+    )
+    expect(queryMock).toHaveBeenCalledWith(
+      expect.objectContaining({ plan: expect.objectContaining({ rerank: { enabled: false, model: undefined } }) })
     )
   })
 

@@ -61,6 +61,7 @@ export interface AttachmentAnalysisPort {
     parserType?: string
     existingTokenCountMap: Record<string, number>
     fullText?: boolean
+    retrievalEnabled?: boolean
   }): Promise<AttachmentAnalysis>
 }
 

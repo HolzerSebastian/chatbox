@@ -85,7 +85,13 @@ function normalizeQueryPlan(plan?: SessionAttachmentQueryPlan) {
       ? `${settings.defaultRerankModel.provider}:${settings.defaultRerankModel.model}`
       : undefined)
   const rerankPlan =
-    rag.rerankEnabled && (plan?.rerank?.enabled ?? true) && model
+    settings.defaultEmbeddingModel?.provider &&
+    settings.defaultEmbeddingModel.model &&
+    settings.defaultRerankModel?.provider &&
+    settings.defaultRerankModel.model &&
+    rag.rerankEnabled &&
+    (plan?.rerank?.enabled ?? true) &&
+    model
       ? { enabled: true, model }
       : { enabled: false as const }
   return { recallTopK, finalTopK, rerank: rerankPlan }
@@ -203,6 +209,8 @@ export function registerSessionAttachmentRagHandlers() {
   ipcMain.handle(
     'session-attachment-rag:query',
     async (_event, params: { attachmentIds: number[]; query: string; plan?: SessionAttachmentQueryPlan }) => {
+      if (!getSessionAttachmentEmbeddingModelString() || resolveRagSettings(getSettings().rag).alwaysUseFullText)
+        return []
       const attachmentIds = [...new Set((params.attachmentIds ?? []).filter((id) => Number.isFinite(id)))]
       if (!params.query?.trim() || attachmentIds.length === 0) {
         return []

@@ -29,6 +29,9 @@ const {
   installFromSandboxMock: vi.fn(),
   loadSkillMock: vi.fn(),
   settingsState: {
+    defaultEmbeddingModel: { provider: 'openai', model: 'embedding' } as
+      | { provider: string; model: string }
+      | undefined,
     licenseKey: undefined as string | undefined,
     licenseDetail: undefined as unknown,
     licensePlanName: undefined as string | undefined,
@@ -1577,6 +1580,28 @@ describe('session attachment RAG tools', () => {
     expect(getSessionAttachmentRagToolSetMock).toHaveBeenCalledWith([42])
     expect(result.instructions).toContain('session attachment rag toolset')
     expect(result.tools.query_session_attachment).toBeDefined()
+  })
+
+  test('keeps ordinary file tools and omits retrieval when embedding is None', async () => {
+    const previous = settingsState.defaultEmbeddingModel
+    settingsState.defaultEmbeddingModel = undefined
+    try {
+      const message = retrievalMessage()
+      message.files![0].storageKey = 'manual-key'
+      const result = await buildToolsForSession(createMockModel(), {
+        webBrowsing: false,
+        messages: [message],
+        agentMode: 'off',
+      })
+      expect(getSessionAttachmentRagToolSetMock).not.toHaveBeenCalled()
+      expect(result.tools.query_session_attachment).toBeUndefined()
+      expect(result.tools.read_file).toBeDefined()
+      expect(buildFileToolsMock.mock.lastCall?.[0]).toEqual([
+        expect.objectContaining({ files: [expect.objectContaining({ ragMode: 'inline', storageKey: 'manual-key' })] }),
+      ])
+    } finally {
+      settingsState.defaultEmbeddingModel = previous
+    }
   })
 
   describe('after compaction covers the retrieval upload', () => {

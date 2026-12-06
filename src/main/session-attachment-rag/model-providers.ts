@@ -13,8 +13,6 @@ import { getLogger } from '../util'
 
 const log = getLogger('session-attachment-rag:model-providers')
 
-const SESSION_ATTACHMENT_EMBEDDING_MODEL = 'chatbox-ai:text-embedding-3-small'
-
 export type SessionAttachmentEmbeddingProviderResolution = {
   provider: EmbeddingModel
   modelString: string
@@ -24,16 +22,12 @@ export type SessionAttachmentEmbeddingProviderResolution = {
 export function getSessionAttachmentEmbeddingModelString(): string | undefined {
   const settings = getSettings()
   const defaultEmbeddingModel = getDefaultEmbeddingModelString(settings)
-  return defaultEmbeddingModel || (store.get('settings.licenseKey') ? SESSION_ATTACHMENT_EMBEDDING_MODEL : undefined)
+  return defaultEmbeddingModel
 }
 
 export async function getSessionAttachmentEmbeddingProviderWithResolution(): Promise<SessionAttachmentEmbeddingProviderResolution> {
-  const settings = getSettings()
-  const defaultEmbeddingModel = getDefaultEmbeddingModelString(settings)
   const embeddingModel = getSessionAttachmentEmbeddingModelString()
-  const source: SessionAttachmentEmbeddingProviderResolution['source'] = defaultEmbeddingModel
-    ? 'default-embedding-model'
-    : 'chatbox-ai-license'
+  const source: SessionAttachmentEmbeddingProviderResolution['source'] = 'default-embedding-model'
 
   if (!embeddingModel) {
     throw new Error('session attachment embedding model not set')

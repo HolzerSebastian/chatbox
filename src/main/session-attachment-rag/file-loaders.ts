@@ -4,8 +4,9 @@ import { setTimeout } from 'node:timers/promises'
 import { APICallError, type EmbeddingModel, embedMany } from 'ai'
 import { ApiError, NetworkError } from '../../shared/models/errors'
 import { SESSION_ATTACHMENT_RAG_LOG_PREFIX } from '../../shared/session-attachment-rag/logging'
+import { resolveRagSettings } from '../../shared/types/settings'
 
-import { getStoreBlob } from '../store-node'
+import { getSettings, getStoreBlob } from '../store-node'
 import { getLogger } from '../util'
 import { clearIndexingModelCache, indexEmbeddingBatches, IndexingMetrics } from '../rag-indexing'
 import { buildAttachmentChunks, buildEmbeddedText, selectAttachmentChunkingPipeline } from './chunking'
@@ -31,6 +32,7 @@ import {
 } from './db'
 import {
   getSessionAttachmentEmbeddingProviderWithResolution,
+  getSessionAttachmentEmbeddingModelString,
   type SessionAttachmentEmbeddingProviderResolution,
 } from './model-providers'
 
@@ -332,7 +334,7 @@ async function processAttachmentFromScratch(
 
   const chunkingPipeline = selectAttachmentChunkingPipeline(attachment.filename)
   const { parents, children } = await metrics.measure('chunking', () =>
-    buildAttachmentChunks(content, attachment.filename)
+    buildAttachmentChunks(content, attachment.filename, getSettings().rag)
   )
   metrics.totalChunks = children.length
   if (parents.length === 0 || children.length === 0) {
@@ -458,6 +460,11 @@ export async function processPendingAttachmentsOnce(
   dependencies: SessionAttachmentWorkerDependencies = defaultWorkerDependencies
 ) {
   await purgeCanceledSessionAttachments(20)
+  if (
+    dependencies === defaultWorkerDependencies &&
+    (!getSessionAttachmentEmbeddingModelString() || resolveRagSettings(getSettings().rag).alwaysUseFullText)
+  )
+    return
 
   const pending = await listPendingSessionAttachments(5)
   if (pending.length === 0) {

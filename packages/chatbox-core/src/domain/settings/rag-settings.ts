@@ -8,6 +8,10 @@ export const DEFAULT_RAG_SETTINGS = {
   knowledgeBaseTopK: 5,
   attachmentThresholdKiB: 256,
   attachmentThresholdChars: 262144,
+  alwaysUseFullText: false,
+  chunkSize: 1200,
+  chunkOverlap: 150,
+  chunkMinSizeTarget: 0,
   embeddingBatchSize: 0,
   parallelEmbedding: true,
   embeddingConcurrency: 2,
@@ -24,6 +28,10 @@ export const RagSettingsSchema = z.object({
   knowledgeBaseTopK: z.number().int().min(1).max(20).catch(DEFAULT_RAG_SETTINGS.knowledgeBaseTopK),
   attachmentThresholdKiB: z.number().int().min(16).max(6144).catch(DEFAULT_RAG_SETTINGS.attachmentThresholdKiB),
   attachmentThresholdChars: z.number().int().min(1).max(6291456).catch(DEFAULT_RAG_SETTINGS.attachmentThresholdChars),
+  alwaysUseFullText: z.boolean().catch(DEFAULT_RAG_SETTINGS.alwaysUseFullText),
+  chunkSize: z.number().int().min(1).max(8192).catch(DEFAULT_RAG_SETTINGS.chunkSize),
+  chunkOverlap: z.number().int().min(0).max(8191).catch(DEFAULT_RAG_SETTINGS.chunkOverlap),
+  chunkMinSizeTarget: z.number().int().min(0).max(8192).catch(DEFAULT_RAG_SETTINGS.chunkMinSizeTarget),
   embeddingBatchSize: z.number().int().min(0).max(2048).catch(DEFAULT_RAG_SETTINGS.embeddingBatchSize),
   parallelEmbedding: z.boolean().catch(DEFAULT_RAG_SETTINGS.parallelEmbedding),
   embeddingConcurrency: z.number().int().min(0).max(128).catch(DEFAULT_RAG_SETTINGS.embeddingConcurrency),
@@ -39,6 +47,8 @@ export type RagSettings = z.infer<typeof RagSettingsSchema>
 export function resolveRagSettings(value: unknown): RagSettings {
   const raw = value && typeof value === 'object' && !Array.isArray(value) ? value : {}
   const parsed = RagSettingsSchema.parse(raw)
+  parsed.chunkOverlap = Math.min(parsed.chunkOverlap, parsed.chunkSize - 1)
+  parsed.chunkMinSizeTarget = Math.min(parsed.chunkMinSizeTarget, parsed.chunkSize)
   // Migrate the first settings page's KiB threshold without losing a saved preference.
   if (
     (raw as { attachmentThresholdChars?: unknown }).attachmentThresholdChars === undefined &&

@@ -1,4 +1,5 @@
 import { getModel } from '@shared/providers'
+import { attachmentRagPolicy } from '@shared/context/attachments'
 import type { SessionSettings } from '@shared/types'
 import { createModelDependencies } from '@/adapters'
 import { getRegistry } from '@/packages/model-registry'
@@ -28,6 +29,7 @@ export async function resolveTokenEstimationPolicy(settings: SessionSettings, wo
     await createModelDependencies()
   )
   return {
+    ...attachmentRagPolicy(settingsService.getSettings()),
     modelSupportToolUseForFile: model.isSupportToolUse('read-file'),
     sandboxMode: await resolveTokenSandboxMode(workMode, model.isSupportToolUse('agent'), settings),
   }

@@ -8,6 +8,7 @@ import {
 } from '@chatbox/core/generation'
 import type { LoggerPort, SessionContextSource } from '@chatbox/core/ports'
 import { buildContext } from '@shared/context'
+import { attachmentRagPolicy } from '@shared/context/attachments'
 import { workModelDisclosure } from '@shared/mobile-work/model-disclosure'
 import type { Message, SessionPromptContextSnapshot, SessionSettings } from '@shared/types'
 import type { ModelDependencies } from '@shared/types/adapters'
@@ -163,6 +164,7 @@ async function buildToolsForPausedToolCall(
 
   const messagesForPrompt = await refreshSessionAttachmentStatuses(messagesBeforeTarget)
   const promptMessages = await buildContext(messagesForPrompt, {
+    ...attachmentRagPolicy(settingsService.getSettings()),
     attachmentResolver: attachmentAdapter,
     compactionPoints: source.compactionPoints,
     modelSupportToolUseForFile: model.isSupportToolUse('read-file'),

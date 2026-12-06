@@ -7,7 +7,7 @@ import {
   buildSoulSection,
 } from '@shared/agent-persona/prompt'
 import { buildContext, flattenToolCallPartsToText, selectMessagesBeforeTarget } from '@shared/context'
-import type { AttachmentPolicy } from '@shared/context/attachments'
+import { attachmentRagPolicy, type AttachmentPolicy } from '@shared/context/attachments'
 import type { AttachmentResolver } from '@shared/context/types'
 import { ChatboxAIAPIError, OCRError } from '@shared/models/errors'
 import type { ChatStreamOptions, ModelInterface } from '@shared/models/types'
@@ -274,6 +274,7 @@ export async function prepareAgentGenerationHarness(
     selectMessagesBeforeTarget(messages, targetMsgIx, preserveLastPromptMessageToolCalls)
   )
   const attachmentPolicy = {
+    ...attachmentRagPolicy(globalSettings),
     modelSupportToolUseForFile: model.isSupportToolUse('read-file'),
     sandboxMode: canExecuteCode,
   }

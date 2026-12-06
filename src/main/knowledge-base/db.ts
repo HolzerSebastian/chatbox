@@ -48,6 +48,7 @@ async function initDB(db: Client) {
         mime_type TEXT NOT NULL,
         file_size INTEGER DEFAULT 0,
         chunk_count INTEGER DEFAULT 0,
+        chunking_config TEXT,
         total_chunks INTEGER DEFAULT 0,
         status TEXT NOT NULL DEFAULT 'pending',
         error TEXT,
@@ -65,6 +66,10 @@ async function initDB(db: Client) {
         log.info('[DB] Database initialized (total_chunks column already exists)')
       }
     })
+    const fileColumns = await db.execute('PRAGMA table_info(kb_file)')
+    if (!fileColumns.rows.some((column) => column.name === 'chunking_config')) {
+      await db.execute('ALTER TABLE kb_file ADD COLUMN chunking_config TEXT')
+    }
 
     // Add use_remote_parsing column if it doesn't exist (for remote parsing feature)
     await db.batch([`ALTER TABLE kb_file ADD COLUMN use_remote_parsing INTEGER DEFAULT 0`]).catch((error) => {

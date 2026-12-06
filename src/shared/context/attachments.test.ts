@@ -5,6 +5,9 @@ import {
   collectCompactedAttachments,
   describeCompactedAttachments,
   planMessageAttachments,
+  attachmentRagPolicy,
+  withAttachmentRagPolicy,
+  injectAttachments,
   withRequestAttachmentState,
 } from './attachments'
 
@@ -16,6 +19,54 @@ const file = (id: string, extra: Partial<MessageFile> = {}): MessageFile => ({
   ...extra,
 })
 const link: MessageLink = { id: 'link', url: 'https://example.com', title: 'Example', storageKey: 'link-key' }
+
+it('falls back from a saved retrieval index to ordinary file content when embedding is None', () => {
+  const message: Message = {
+    id: 'm',
+    role: 'user',
+    contentParts: [],
+    files: [file('a', { ragMode: 'session-retrieval', lineCount: 100000 })],
+  }
+  const policy = attachmentRagPolicy({})
+  expect(policy.sessionRetrievalEnabled).toBe(false)
+  expect(planMessageAttachments(message, { ...policy, modelSupportToolUseForFile: true })).toEqual([
+    expect.objectContaining({ kind: 'content', contentMode: 'preview' }),
+  ])
+  const projected = withAttachmentRagPolicy([message], policy)
+  expect(projected[0].files?.[0].ragMode).toBe('inline')
+  expect(message.files?.[0].ragMode).toBe('session-retrieval')
+})
+
+it('Always Use Full Text overrides saved retrieval metadata in Chat and Work prompts', () => {
+  const message: Message = {
+    id: 'm',
+    role: 'user',
+    contentParts: [],
+    files: [file('a', { ragMode: 'session-retrieval', lineCount: 100000 })],
+  }
+  const policy = attachmentRagPolicy({
+    rag: { alwaysUseFullText: true } as never,
+    defaultEmbeddingModel: { provider: 'openai', model: 'embedding' },
+  })
+  for (const sandboxMode of [false, true]) {
+    const plan = planMessageAttachments(message, { ...policy, sandboxMode, modelSupportToolUseForFile: true })
+    expect(plan).toContainEqual(expect.objectContaining({ kind: 'content', contentMode: 'full' }))
+    expect(plan.some((entry) => entry.kind === 'text' && entry.text.includes('RETRIEVAL_MODE'))).toBe(false)
+  }
+})
+
+it('includes the complete document in the rendered prompt when full text is selected', async () => {
+  const content = `${'line\n'.repeat(3000)}FINAL DOCUMENT LINE`
+  const message: Message = {
+    id: 'm',
+    role: 'user',
+    contentParts: [],
+    files: [file('a', { fullText: true, lineCount: 3001 })],
+  }
+  const result = await injectAttachments([message], { read: async () => content }, { modelSupportToolUseForFile: true })
+  expect(JSON.stringify(result[0].contentParts)).toContain('FINAL DOCUMENT LINE')
+  expect(JSON.stringify(result[0].contentParts)).not.toContain('<TRUNCATED>')
+})
 
 it('an explicit full-text choice overrides retrieval and line-based preview limits', () => {
   const message: Message = {

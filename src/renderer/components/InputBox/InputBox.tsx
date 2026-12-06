@@ -1,6 +1,7 @@
 import { MAX_CHAT_IMAGE_ATTACHMENTS } from '@chatbox/core/application/attachments'
 
 import { getSubmitAvailability } from '@chatbox/core/session/action-gates'
+import { attachmentRagPolicy } from '@shared/context/attachments'
 import { isActionAvailableInMode, resolveSessionMode } from '@chatbox/core/session/mode-policy'
 import NiceModal from '@ebay/nice-modal-react'
 import { autoUpdate, computePosition, flip, offset, shift, size } from '@floating-ui/dom'
@@ -239,6 +240,8 @@ const InputBox = forwardRef<InputBoxRef, InputBoxProps>(
     const toolbarIconSize = isSmallScreen ? 22 : 18
     const { height: viewportHeight } = useViewportSize()
     const pasteLongTextAsAFile = useSettingsStore((state) => state.pasteLongTextAsAFile)
+    const retrievalEnabled = useSettingsStore((state) => attachmentRagPolicy(state).sessionRetrievalEnabled)
+    const alwaysUseFullText = useSettingsStore((state) => attachmentRagPolicy(state).alwaysUseFullText)
     const shortcuts = useSettingsStore((state) => state.shortcuts)
     const widthFull = useUIStore((s) => s.widthFull) || fullWidth
     const saveBlob = useSaveBlob()
@@ -553,25 +556,35 @@ const InputBox = forwardRef<InputBoxRef, InputBoxProps>(
 
     // Check if any preprocessing has errors
     const hasPreprocessErrors = useMemo(() => {
-      const hasErrorFiles = Object.values(preConstructedMessage.preprocessingStatus.files || {}).some(
-        (status) => status === 'error'
+      const hasErrorFiles = Object.entries(preConstructedMessage.preprocessingStatus.files || {}).some(
+        ([key, status]) =>
+          status === 'error' &&
+          (retrievalEnabled ||
+            !preConstructedMessage.preprocessedFiles.some(
+              (file) =>
+                StorageKeyGenerator.fileUniqKey(file.file) === key &&
+                file.ragMode === 'session-retrieval' &&
+                file.storageKey
+            ))
       )
       return hasErrorFiles
-    }, [preConstructedMessage.preprocessingStatus])
+    }, [preConstructedMessage.preprocessingStatus, preConstructedMessage.preprocessedFiles, retrievalEnabled])
 
     const hasBlockedSessionRagFiles = useMemo(
       () =>
+        retrievalEnabled &&
         preConstructedMessage.preprocessedFiles.some(
           (file) => file.ragMode === 'session-retrieval' && file.sessionAttachmentAvailability === 'blocked'
         ),
-      [preConstructedMessage.preprocessedFiles]
+      [preConstructedMessage.preprocessedFiles, retrievalEnabled]
     )
     const hasSessionRetrievalFiles = useMemo(
       () =>
+        retrievalEnabled &&
         preConstructedMessage.preprocessedFiles.some(
           (file) => file.ragMode === 'session-retrieval' && file.sessionAttachmentAvailability !== 'blocked'
         ),
-      [preConstructedMessage.preprocessedFiles]
+      [preConstructedMessage.preprocessedFiles, retrievalEnabled]
     )
     const hasLargeAttachmentWarning = useMemo(
       () =>
@@ -761,6 +774,8 @@ const InputBox = forwardRef<InputBoxRef, InputBoxProps>(
       messageCount,
       exactDraftTokens,
     } = useContextTokens({
+      sessionRetrievalEnabled: retrievalEnabled,
+      alwaysUseFullText,
       sessionId: currentSessionId || null,
       revision: headerRead?.revision,
       enabled: tokenEstimationEnabled,
@@ -972,12 +987,20 @@ const InputBox = forwardRef<InputBoxRef, InputBoxProps>(
       setIsSubmitting(true)
       try {
         let preprocessedFilesForSubmit = preConstructedMessage.preprocessedFiles
+        if (!retrievalEnabled) {
+          preprocessedFilesForSubmit = preprocessedFilesForSubmit.map((file) => ({
+            ...file,
+            ragMode: 'inline',
+            fullText: alwaysUseFullText || file.fullText,
+            error: file.ragMode === 'session-retrieval' ? undefined : file.error,
+          }))
+        }
         const submitSessionAttachmentIds = Array.from(
           new Set(
             preprocessedFilesForSubmit.flatMap((file) => (file.sessionAttachmentId ? [file.sessionAttachmentId] : []))
           )
         )
-        if (platform.isDesktopLike && submitSessionAttachmentIds.length > 0) {
+        if (retrievalEnabled && platform.isDesktopLike && submitSessionAttachmentIds.length > 0) {
           const latestAttachmentStates = await platform
             .getSessionAttachmentRagController()
             .getAttachments(submitSessionAttachmentIds)
@@ -1848,9 +1871,21 @@ const InputBox = forwardRef<InputBoxRef, InputBoxProps>(
                 {attachments?.map((file) => {
                   const fileKey = StorageKeyGenerator.fileUniqKey(file)
                   const status = preConstructedMessage.preprocessingStatus.files[fileKey]
-                  const preprocessedFile = preConstructedMessage.preprocessedFiles.find(
+                  const storedPreprocessedFile = preConstructedMessage.preprocessedFiles.find(
                     (f) => StorageKeyGenerator.fileUniqKey(f.file) === fileKey
                   )
+                  const preprocessedFile =
+                    storedPreprocessedFile && !retrievalEnabled
+                      ? {
+                          ...storedPreprocessedFile,
+                          ragMode: 'inline' as const,
+                          fullText: alwaysUseFullText || storedPreprocessedFile.fullText,
+                          error:
+                            storedPreprocessedFile.ragMode === 'session-retrieval'
+                              ? undefined
+                              : storedPreprocessedFile.error,
+                        }
+                      : storedPreprocessedFile
                   const effectiveIndexStatus =
                     preprocessedFile?.ragMode !== 'session-retrieval'
                       ? undefined

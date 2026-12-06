@@ -620,6 +620,7 @@ async function analyzePickedAsset(input: {
   parserType?: string
   existingTokenCountMap: Record<string, number>
   fullText?: boolean
+  retrievalEnabled?: boolean
 }): Promise<AttachmentAnalysis> {
   const { asset, content, parserType, existingTokenCountMap } = input
   const stats = getContentStats(content)
@@ -633,11 +634,15 @@ async function analyzePickedAsset(input: {
   }
 
   const isSessionAttachmentRagFileType = isSessionAttachmentRagSupportedFilePath(asset.name)
+  const rag = resolveRagSettings(settingsStore.getState().rag)
+  const retrievalEnabled = input.retrievalEnabled !== false && hasDefaultSessionAttachmentEmbeddingModel()
+  const fullText = input.fullText || rag.alwaysUseFullText
   const exceedsSessionAttachmentRagThreshold =
     platform.isDesktopLike &&
     isSessionAttachmentRagFileType &&
-    !input.fullText &&
-    content.length > resolveRagSettings(settingsStore.getState().rag).attachmentThresholdChars
+    retrievalEnabled &&
+    !fullText &&
+    content.length > rag.attachmentThresholdChars
   const sessionAttachmentRagAllowed = exceedsSessionAttachmentRagThreshold ? await canUseSessionAttachmentRag() : false
   const shouldUseSessionAttachmentRag =
     exceedsSessionAttachmentRagThreshold && sessionAttachmentRagAllowed && !sessionAttachmentWarningReason
@@ -652,8 +657,7 @@ async function analyzePickedAsset(input: {
 
   return {
     ragMode: shouldUseSessionAttachmentRag ? 'session-retrieval' : 'inline',
-    fullText:
-      input.fullText || content.length <= resolveRagSettings(settingsStore.getState().rag).attachmentThresholdChars,
+    fullText: fullText || (retrievalEnabled && content.length <= rag.attachmentThresholdChars),
     tokenCountMap,
     lineCount,
     byteLength,
@@ -704,7 +708,10 @@ async function prepareFileAttachmentOnce(
             () => pickedAssetAdapter.readDataUrl(asset),
             (key, value) => storage.setBlob(key, value)
           )
-        : await attachmentService.prepareOrThrow(asset, options)
+        : await attachmentService.prepareOrThrow(asset, {
+            ...options,
+            fullText: options?.fullText || resolveRagSettings(settingsStore.getState().rag).alwaysUseFullText,
+          })
     const { asset: _preparedAsset, ...prepared } = result
     return { file, ...prepared }
   } catch (error) {

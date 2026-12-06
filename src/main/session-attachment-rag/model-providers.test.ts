@@ -40,7 +40,7 @@ describe('session attachment RAG model providers', () => {
     storeGetMock.mockImplementation((key: string) => (key === 'settings.licenseKey' ? 'license-key' : undefined))
   })
 
-  test('uses manual default embedding model before license default model', async () => {
+  test('uses the selected default embedding model', async () => {
     const { getSessionAttachmentEmbeddingProviderWithResolution } = await import('./model-providers')
 
     const resolution = await getSessionAttachmentEmbeddingProviderWithResolution()
@@ -52,11 +52,11 @@ describe('session attachment RAG model providers', () => {
     })
   })
 
-  test('falls back to the existing license model only when no default is configured', async () => {
+  test('does not fall back to the license model when embedding is None', async () => {
     getSettingsMock.mockReturnValue({})
     const { getSessionAttachmentEmbeddingProviderWithResolution } = await import('./model-providers')
-    expect(await getSessionAttachmentEmbeddingProviderWithResolution()).toMatchObject({ source: 'chatbox-ai-license' })
-    expect(createEmbeddingProviderFromModelStringMock).toHaveBeenCalledWith('chatbox-ai:text-embedding-3-small')
+    await expect(getSessionAttachmentEmbeddingProviderWithResolution()).rejects.toThrow('model not set')
+    expect(createEmbeddingProviderFromModelStringMock).not.toHaveBeenCalled()
   })
 
   test('rejects missing configuration before inference', async () => {

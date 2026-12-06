@@ -109,6 +109,30 @@ export function RagSettingsPage() {
         )}
       >
         {numericRow(
+          'chunkSize',
+          'chunk-size',
+          'Chunk Size',
+          '[Chunk Size] Maximum size of each searchable chunk, in characters. Applies to newly indexed documents.',
+          1,
+          8192
+        )}
+        {numericRow(
+          'chunkOverlap',
+          'chunk-overlap',
+          'Chunk Overlap',
+          '[Chunk Overlap] Characters preserved between neighboring chunks within a document section. Must be smaller than Chunk Size.',
+          0,
+          rag.chunkSize - 1
+        )}
+        {numericRow(
+          'chunkMinSizeTarget',
+          'chunk-min-size-target',
+          'Chunk Min Size Target',
+          '[Chunk Min Size Target] Merge chunks smaller than this character threshold when possible, without exceeding Chunk Size. 0 disables merging.',
+          0,
+          rag.chunkSize
+        )}
+        {numericRow(
           'embeddingBatchSize',
           'embedding-batch-size',
           'Passages per indexing request',
@@ -133,13 +157,20 @@ export function RagSettingsPage() {
         )}
       </SettingsSection>
       <SettingsSection title={t('Document text')}>
+        {switchRow(
+          'alwaysUseFullText',
+          'always-use-full-text',
+          'Always Use Full Text',
+          '[Always Use Full Text] Include complete attached documents regardless of the full text threshold. Overrides retrieval, including for previously attached files.'
+        )}
         {numericRow(
           'attachmentThresholdChars',
           'attachment-threshold',
           'Use full text up to',
           '[Full text threshold] Number of characters in extracted text. Smaller files use their complete text; larger supported files use search when available. Selecting Use full text on an attachment takes priority.',
           1,
-          6291456
+          6291456,
+          rag.alwaysUseFullText
         )}
       </SettingsSection>
       <SettingsSection

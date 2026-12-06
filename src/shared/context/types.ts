@@ -38,6 +38,8 @@ export interface ContextPreparationOptions extends ContextSelectionOptions {
  * Options for context building
  */
 export interface ContextBuilderOptions extends ContextPreparationOptions {
+  sessionRetrievalEnabled?: boolean
+  alwaysUseFullText?: boolean
   /**
    * Resolver for accessing attachments
    */

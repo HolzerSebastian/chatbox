@@ -11,6 +11,7 @@ import { rerank } from '../../shared/models/rerank'
 import type { DocumentParserConfig } from '../../shared/types/settings'
 import { resolveRagSettings } from '../../shared/types/settings'
 import { getSettings } from '../store-node'
+import { chunkRagDocument } from '../rag-chunking'
 
 import { getLogger } from '../util'
 import { embedIndexingValues, indexEmbeddingBatches, IndexingMetrics } from '../rag-indexing'
@@ -68,11 +69,32 @@ export async function processFileWithMastra(
     const db = getDatabase()
 
     // Check current processing status and get processed chunk count
-    const fileRecord = await db.execute('SELECT chunk_count, total_chunks, status FROM kb_file WHERE id = ?', [
-      fileMeta.fileId,
-    ])
+    const fileRecord = await db.execute(
+      'SELECT chunk_count, total_chunks, status, chunking_config FROM kb_file WHERE id = ?',
+      [fileMeta.fileId]
+    )
     const currentChunkCount = (fileRecord.rows[0]?.chunk_count as number) || 0
     const currentTotalChunks = (fileRecord.rows[0]?.total_chunks as number) || 0
+    // Checkpoints must keep the chunk layout they started with. Legacy KB chunks used 1200/150.
+    const savedChunking = fileRecord.rows[0]?.chunking_config
+    const chunking = resolveRagSettings(
+      currentChunkCount > 0
+        ? savedChunking
+          ? JSON.parse(String(savedChunking))
+          : { chunkSize: 1200, chunkOverlap: 150, chunkMinSizeTarget: 0 }
+        : getSettings().rag
+    )
+    await db.execute({
+      sql: 'UPDATE kb_file SET chunking_config = ? WHERE id = ?',
+      args: [
+        JSON.stringify({
+          chunkSize: chunking.chunkSize,
+          chunkOverlap: chunking.chunkOverlap,
+          chunkMinSizeTarget: chunking.chunkMinSizeTarget,
+        }),
+        fileMeta.fileId,
+      ],
+    })
 
     // 1. Parse file using the parser router
     const parseResult = await metrics.measure('parsing', () =>
@@ -89,11 +111,7 @@ export async function processFileWithMastra(
 
     // 2. Chunking
     const allChunks = await metrics.measure('chunking', () =>
-      doc.chunk({
-        strategy: 'recursive',
-        maxSize: 1200,
-        overlap: 150,
-      })
+      chunkRagDocument(doc, chunking).then((texts) => texts.map((text) => ({ text })))
     )
     metrics.totalChunks = allChunks.length
 

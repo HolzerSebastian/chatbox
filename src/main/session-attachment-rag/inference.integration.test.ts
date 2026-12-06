@@ -158,6 +158,21 @@ describe('document embedding and retrieval through the configured provider', () 
         expect(hits.length).toBeGreaterThan(0)
         expect(hits[0].attachmentId).toBe(id)
         expect(state.requests.at(-1)!.model).toBe('exact.embedding:id')
+        const selectedModel = state.settings.defaultEmbeddingModel.model
+        const requestCount = state.requests.length
+        state.settings.defaultEmbeddingModel.model = ''
+        try {
+          expect(
+            await state.handlers.get('session-attachment-rag:query')!(null, {
+              attachmentIds: [id],
+              query: 'details',
+              plan: { rerank: { enabled: true, model: 'custom-rag-test:rerank' } },
+            })
+          ).toEqual([])
+          expect(state.requests).toHaveLength(requestCount)
+        } finally {
+          state.settings.defaultEmbeddingModel.model = selectedModel
+        }
         const parents = await db.readSessionAttachmentParents([hits[0].parentId], [id])
         expect(parents.length).toBe(1)
         expect(String(parents[0].text).length).toBeGreaterThan(0)

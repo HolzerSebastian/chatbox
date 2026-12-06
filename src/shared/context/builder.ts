@@ -19,6 +19,8 @@ export async function buildContext(messages: Message[], options: ContextBuilderO
     modelSupportToolUseForFile,
     sandboxMode,
     workspacePath,
+    sessionRetrievalEnabled: options.sessionRetrievalEnabled,
+    alwaysUseFullText: options.alwaysUseFullText,
   })
   return projectContextMessagesForModel(selection, { language: options.language })
 }

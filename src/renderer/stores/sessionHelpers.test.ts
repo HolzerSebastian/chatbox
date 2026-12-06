@@ -47,7 +47,11 @@ const {
     sessionRagCapabilityState: sessionRagCapability,
     parserState: parser,
     defaultEmbeddingModelState: defaultEmbeddingModel,
-    ragSettingsState: { attachmentThresholdKiB: 256, attachmentThresholdChars: undefined as number | undefined },
+    ragSettingsState: {
+      attachmentThresholdKiB: 256,
+      attachmentThresholdChars: undefined as number | undefined,
+      alwaysUseFullText: false,
+    },
     mockParseFileLocally: vi.fn(),
     mockParseFileWithMineru: vi.fn(),
     mockGetSessionRagConfig: vi.fn(async () => ({
@@ -251,6 +255,7 @@ describe('preprocessFile local parser fallback', () => {
     defaultEmbeddingModelState.value = undefined
     ragSettingsState.attachmentThresholdKiB = 256
     ragSettingsState.attachmentThresholdChars = undefined
+    ragSettingsState.alwaysUseFullText = false
     mockParseFileLocally.mockReset()
     mockParseFileWithMineru.mockReset()
     mockGetSessionRagConfig.mockClear()
@@ -967,6 +972,31 @@ describe('preprocessFile local parser fallback', () => {
     )
     expect(result.ragMode).toBe('inline')
     expect(result.fullText).toBe(true)
+  })
+
+  it('Always Use Full Text overrides retrieval during attachment preparation', async () => {
+    ragSettingsState.alwaysUseFullText = true
+    ragSettingsState.attachmentThresholdChars = 10
+    defaultEmbeddingModelState.value = { provider: 'openai', model: 'embedding' }
+    blobStore.set('local-key', 'text\n'.repeat(500))
+    mockParseFileLocally.mockResolvedValueOnce({ isSupported: true, key: 'local-key' })
+    const result = await prepareFileAttachment(createFile('always.pdf'), { provider: '', modelId: '' })
+    expect(result.ragMode).toBe('inline')
+    expect(result.fullText).toBe(true)
+  })
+
+  it('uses direct file handling for Work Mode even with an embedding model selected', async () => {
+    ragSettingsState.attachmentThresholdChars = 10
+    defaultEmbeddingModelState.value = { provider: 'openai', model: 'embedding' }
+    blobStore.set('local-key', 'text\n'.repeat(500))
+    mockParseFileLocally.mockResolvedValueOnce({ isSupported: true, key: 'local-key' })
+    const result = await prepareFileAttachment(
+      createFile('work.pdf'),
+      { provider: '', modelId: '' },
+      { agentMode: true }
+    )
+    expect(result.ragMode).toBe('inline')
+    expect(result.fullText).toBe(false)
   })
 
   it('keeps very large BYOK attachments inline with a warning', async () => {

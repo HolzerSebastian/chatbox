@@ -5,6 +5,8 @@ import { isSessionAttachmentRagSupportedFilePath } from '../../shared/file-exten
 import { SESSION_ATTACHMENT_RAG_LOG_PREFIX } from '../../shared/session-attachment-rag/logging'
 import type { MessageFile, SessionAttachment } from '../../shared/types'
 import type { AttachmentPreparationResult, PreprocessedFile } from '../types/input-box'
+import { attachmentRagPolicy } from '@shared/context/attachments'
+import { settingsStore } from './settingsStore'
 
 const log = getLogger('session-attachment-rag-indexing')
 
@@ -16,6 +18,7 @@ function shouldIndexPreparedAttachment(
 ) {
   return (
     platform.type === 'desktop' &&
+    attachmentRagPolicy(settingsStore.getState()).sessionRetrievalEnabled &&
     file.ragMode === 'session-retrieval' &&
     !file.fullText &&
     !!file.storageKey &&
@@ -27,6 +30,7 @@ function shouldIndexPreparedAttachment(
 function shouldIndexMessageFile(file: MessageFile) {
   return (
     platform.type === 'desktop' &&
+    attachmentRagPolicy(settingsStore.getState()).sessionRetrievalEnabled &&
     file.ragMode === 'session-retrieval' &&
     !file.fullText &&
     !!file.storageKey &&
