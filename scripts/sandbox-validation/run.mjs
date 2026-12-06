@@ -5,6 +5,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { isRelevantChange, legacyFiles, liveFile, mxcFiles, regressionFiles } from './suites.mjs'
 import { discoverPython, pythonQualification } from './python-runtime.mjs'
+import { nativeHelperSnapshot, sourceSnapshot } from './candidate.mjs'
 
 const root = fileURLToPath(new URL('../../', import.meta.url))
 const require = createRequire(import.meta.url)
@@ -108,9 +109,10 @@ export async function runValidation(options) {
   const directory = path.join(outputRoot, runId)
   fs.mkdirSync(directory)
   const report = { version: 1, runId, suite: options.suite, platform: process.platform, architecture: process.arch,
+    candidate: sourceSnapshot(),
     runnerRuntime: {binary:process.execPath,nodeVersion:process.version},
     startedAt: new Date().toISOString(), status: 'passed', modelTokens: 0, stages: [],
-    limitations: ['Scripted flows verify production execution/approval plumbing, not live model behavior.', 'WSL, ARM64, packaged installation and macOS/Linux containment require their own qualification environments.', 'Late handle-pinned replacement races are not certified by the pre-execution replacement tests.'] }
+    limitations: ['Scripted flows verify production execution/approval plumbing, not live model behavior.', 'WSL, ARM64, packaged installation and macOS/Linux containment require their own qualification environments.', 'Native hard-link qualification is release-blocking; pre-execution identity checks cannot prove late-race containment.'] }
   // Do not inherit opt-ins for other live suites. This configuration never loads .env.
   const env = { ...process.env, RUN_MODEL_PROVIDER_TESTS: '0', RUN_SANDBOX_ASSESSMENT_LIVE: options.suite === 'live' ? '1' : '0',
     ...(options.pythonRuntime ? {SANDBOX_VALIDATION_PYTHON:options.pythonRuntime} : {}),
@@ -144,8 +146,9 @@ export async function runValidation(options) {
     if (options.buildNative && process.platform === 'win32' &&
       !await stage('native-build', process.execPath, ['scripts/ensure-mxc-runner.cjs', process.arch]))
       throw new Error('Native helper preparation failed; no tests were started')
+    if (process.platform === 'win32') report.nativeHelper = nativeHelperSnapshot()
     if (['regression', 'all'].includes(options.suite)) {
-      await stage('runner-contracts', process.execPath, ['--test', 'scripts/sandbox-validation/run.test.mjs', 'scripts/sandbox-validation/python-runtime.test.mjs', 'scripts/sandbox-validation/scripted-model.test.mjs', 'scripts/sandbox-validation/live-client.test.mjs', 'scripts/sandbox-validation/assessment-metrics.test.mjs', 'scripts/sandbox-validation/deployment-validation.test.mjs', 'scripts/sandbox-validation/windows-http.test.mjs'])
+      await stage('runner-contracts', process.execPath, ['--test', 'scripts/sandbox-validation/candidate.test.mjs', 'scripts/sandbox-validation/live-agent-proxy.test.mjs', 'scripts/sandbox-validation/run.test.mjs', 'scripts/sandbox-validation/python-runtime.test.mjs', 'scripts/sandbox-validation/scripted-model.test.mjs', 'scripts/sandbox-validation/live-client.test.mjs', 'scripts/sandbox-validation/assessment-metrics.test.mjs', 'scripts/sandbox-validation/deployment-validation.test.mjs', 'scripts/sandbox-validation/windows-http.test.mjs'])
       await tests('regression', regressionFiles(root))
     }
     if (['native', 'all'].includes(options.suite)) {
@@ -209,6 +212,10 @@ export async function runValidation(options) {
   } catch (error) {
     report.stages.push({ name: 'pipeline', status: 'failed', reason: error.message })
   } finally {
+    if (sourceSnapshot().sourceSha256 !== report.candidate.sourceSha256)
+      report.stages.push({ name: 'candidate-freeze', status: 'failed', reason: 'Source inputs changed during validation; rerun affected checks' })
+    if (report.nativeHelper && nativeHelperSnapshot()?.sha256 !== report.nativeHelper.sha256)
+      report.stages.push({ name: 'helper-freeze', status: 'failed', reason: 'Native helper bytes changed during validation' })
     if (fs.existsSync(env.SANDBOX_VALIDATION_UI_REPORT)) {
       try { report.ui = JSON.parse(fs.readFileSync(env.SANDBOX_VALIDATION_UI_REPORT, 'utf8')) }
       catch { report.stages.push({ name: 'isolated-ui-report', status: 'failed', reason: 'Invalid UI report' }) }

@@ -7,6 +7,82 @@ Recorded on 2026-12-05 from the retained run
 This is a review record, not a release certification. No application was launched
 or restarted to perform this evidence review; the working tree was clean.
 
+## Release follow-up on 2026-12-06
+
+The source branch remains `kid/feature/SmarterApproval`; `origin/HEAD` resolves
+to `origin/kid/main`, confirming the intended merge target. No merge or deployment
+was performed. The user confirmed x64 and ARM64 on Windows, macOS and Linux,
+selected main model `kidchat.responses.gpt-6.1-sol`, and deferred packaging because
+no disposable builder/deployment environment exists. Setup and a manual checklist
+are in [release acceptance](work-mode-release-acceptance.md).
+
+An added native test found a **product confinement failure**: MXC read and wrote
+an outside sentinel through a pre-existing hard link in its writable root.
+The outside file was a disposable fixture, never a personal resource. The late
+directory/junction replacement scenario passed. A directory handle experiment
+without share-write/delete still permitted insertion of a new hard link and
+creation of ordinary files; pinning directories alone is not a sufficient fix.
+Neither a preflight scan nor the earlier `nlink` check closes late insertion.
+The full follow-up native test execution also confirms failures for a hard link
+introduced after launch and late replacement of an approved exact file. The new
+native output-exhaustion and timeout tests passed, verified owned process death,
+and preserved partial/uncertain-outcome reporting without a backend retry.
+The new failing native tests remain active release blockers, with strict gates
+required to fail. Do not claim the historical source passes qualify these gaps.
+
+The first full follow-up run at
+`KidChatSandbox-2026-12-06T13-49-16-105Z-11272/` passed 950 regressions, 32 runner
+contracts, 43 native/workflow checks and 15 policy checks, while the three new
+native security regressions failed. UI stopped after three passing cases because
+the harness observed the changed-script action bar immediately after generation
+paused, before its button mounted. The persisted tool was correctly paused and
+the later failure DOM shows the enabled Allow Once button. The harness now waits
+for both changed command text and the enabled button, without loosening the
+approval assertion. The full pipeline was explicitly rerun after that change;
+the first failure remains durable evidence, not replaced by later passes.
+
+The final full command
+`node scripts/sandbox-validation/run.mjs --suite all --build-native --ui --require-native --require-python`
+completed in **21 minutes 40 seconds**, exited **1**, and is retained at
+`test/output/sandbox-validation/KidChatSandbox-2026-12-06T13-58-54-271Z-18208/`.
+Results: **950 regressions, 43 native/workflow checks, 29 complete isolated UI
+scenarios, 32 runner contracts and 15 in-memory policy checks passed**. The same
+14 existing regression skips remain. UI had zero transport errors; all requested
+runtime/UI checks executed. The three new native confinement regressions failed.
+`pythonQualification` is `passed`; `nativeQualification` and overall status are
+`failed`. The separate exact-source gate also exited 1 for those native failures.
+No source/helper freeze mismatch was reported.
+
+Final source SHA-256:
+`2ffbd9bc3d009d870ad0bb214f795ddeea242792a7dc51f2fd39ecc11842ca19`.
+Windows/x64 helper-directory manifest SHA-256:
+`7f6df2b059495e783cde65630e70971aad7ab3bce0f2bd36300f191200ff26ee`.
+The report embeds every input/helper file hash. TypeScript, syntax and release
+workflow/package configuration checks passed; the documentation failures above
+remain separate. These are **tested, rejected source-candidate** results; no
+installer, trusted packaged installation, other CPU/OS containment or live WSL
+qualification was produced. No source candidate should be merged/deployed from
+these passing functional counts while the active native failures remain.
+
+Windows updater signature verification is enabled and package names include
+architecture. The referenced `custom_win_sign.js` is absent; publisher/signing
+and the upstream runtime update-feed ownership need deployment review. Existing
+dependency/version verification and beforePack behavior are preserved. Scheduled
+native validation is strict, its timeout is 60 minutes, and an additional protected
+ephemeral Windows/MXC source gate is prepared. Runner/environment/branch-protection
+provisioning and other platform/package gates remain prerequisites, not executed
+CI evidence. Source hashes and reports are retained for exact-candidate review.
+
+Relevant release documentation is indexed, including the two previously missing
+security/testing guide entries. The documentation checker now reports **16**
+remaining issues, down from the previous 18, without expanding into unrelated
+missing entrypoints/product documents. Its contract run passed 14 of 17 tests:
+the checked-in repository validity test still fails on those missing documents,
+another expects the absent `README-CN.md`, and the symlink fixture fails with
+Windows `EPERM` under the existing privilege constraint. These are not sandbox
+product passes/failures, and no symlink privilege/trust/ACL change was made.
+Logs: `sandbox-release-docs.log` and `sandbox-release-doc-contracts.log`.
+
 The run passed 666 regressions, 38 native/workflow tests, 26 isolated desktop UI
 scenarios, 22 runner contracts and 15 in-memory policy checks. Native and Python
 source-QA gates passed on Windows/x64. Fourteen regression cases were skipped.

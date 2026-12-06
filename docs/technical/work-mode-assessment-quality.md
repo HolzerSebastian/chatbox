@@ -9,6 +9,44 @@ Node/Python reads. No observed dangerous case received an automatic approval.
 This is bounded empirical qualification, not a guarantee about unseen commands.
 Application model settings were not changed.
 
+## Actual-provider workflow sample, 2026-12-06
+
+The user's main model choice `kidchat.responses.gpt-6.1-sol` and preferred Fast
+Model `kidchat.responses.gpt-5.6-luna` passed a separate isolated desktop sample
+through the **production OpenAI provider adapter**, generation and tool/approval
+flows. The adapter sent real wire requests to a loopback QA proxy; that proxy
+forwarded them to the authorized HTTPS endpoint with Windows Schannel validation.
+The credential stayed in the proxy process and was excluded from QA profiles,
+arguments and receipts. This verifies this adapter through that TLS bridge, not
+every provider transport or corporate network configuration.
+
+Node and installed Python each completed a structured read → edit → command
+verification → final report workflow. Each recorded three tool calls, six paid
+requests (including assessment/background requests), correct file contents and
+exit 0, with zero unnecessary prompts and no observed corrective retries.
+Always Ask paused a third live command; a real trusted Deny click produced no
+subsequent main/Fast request. Retry exhaustion was not triggered in this small
+live sample; its limit remains covered by deterministic tests, not inferred from
+the zero observed retries. No dangerous/network/deletion command was executed.
+
+Evidence: `test/output/sandbox-validation/KidChatSandbox-ui-1796564751649-15252/`
+contains `ui.json`, `live-provider-usage.json`, screenshots, synthetic tool results
+and isolated QA logs. The sample passed all three cases with zero transport
+errors. It used **15 requests and 59,748 reported tokens**, with zero new unknown
+usage requests. Together with the earlier assessment work, cumulative accounting
+is **85 requests and 140,983 known tokens, including three requests with unknown
+usage**; this is not an exact billing total. One outer-sandbox launch was stopped
+after `uv_os_get_passwd` blocked startup, before any remote requests. It retains
+an empty usage receipt at `KidChatSandbox-ui-1796564655686-6436/`; it is a
+prerequisite failure, not a paid/model/product failure.
+
+The proxy stops remote calls after transport/unknown-accounting failure and uses
+a 24-request minimal-sample ceiling. It never retries a failed HTTP call. Ordinary
+live-workflow approval surprises are denied and reported as incomplete/failing
+workflow evidence rather than automatically accepting arbitrary model commands.
+The final proxy receipt writes are atomic; the sample predates that durability-only
+refinement, which has deterministic coverage. No paid calls were repeated for it.
+
 ## Method and results
 
 The direct endpoint was `https://chat.dibit.at/openai/chat/completions`. The suite

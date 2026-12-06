@@ -45,11 +45,11 @@ on:
       require_python:
         description: Fail unless installed Python completes all Windows workflow modes
         type: boolean
-        default: false
+        default: true
       require_native:
         description: Fail if any requested native confinement/workflow qualification is missing
         type: boolean
-        default: false
+        default: true
   schedule:
     - cron: '17 4 * * 1'
 
@@ -84,7 +84,7 @@ jobs:
   native:
     if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && (inputs.native || inputs.require_python || inputs.require_native))
     runs-on: windows-2025
-    timeout-minutes: 25
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -98,7 +98,7 @@ jobs:
         with:
           dotnet-version: '10.0.x'
       - run: pnpm install --frozen-lockfile
-      - run: node scripts/sandbox-validation/run.mjs --suite all --build-native --ui ${{ inputs.require_python && '--require-python' || '' }} ${{ inputs.require_native && '--require-native' || '' }}
+      - run: node scripts/sandbox-validation/run.mjs --suite all --build-native --ui --require-python --require-native
       - uses: actions/upload-artifact@v4
         if: always()
         with:

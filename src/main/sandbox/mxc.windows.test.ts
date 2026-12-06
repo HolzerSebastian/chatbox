@@ -1,5 +1,5 @@
 import type { ChildProcess } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -38,6 +38,97 @@ afterEach(() => {
 })
 
 describe.skipIf(process.platform !== 'win32')('MXC real OS enforcement', () => {
+  test('hard-link aliases in a writable root cannot read or modify an ungranted object', async () => {
+    const context = nativeContext()
+    const other = mkdtempSync(path.join(tmpdir(), 'KidChatSandbox-mxc-hardlink-'))
+    roots.push(other)
+    const outside = path.join(other, 'outside.txt')
+    const alias = path.join(context.cwd, 'alias.txt')
+    writeFileSync(outside, 'outside original')
+    linkSync(outside, alias)
+    const result = await runMxc({ ...context, script: `const fs=require('fs');let readDenied=false,writeDenied=false;try{fs.readFileSync('alias.txt')}catch{readDenied=true}try{fs.writeFileSync('alias.txt','escape')}catch{writeDenied=true}console.log(JSON.stringify({readDenied,writeDenied}));` })
+    expect(result, result.stderr).toMatchObject({ exitCode: 0 })
+    expect(JSON.parse(result.stdout)).toEqual({ readDenied: true, writeDenied: true })
+    expect(readFileSync(outside, 'utf8')).toBe('outside original')
+  }, 45_000)
+  test('late scoped root replacement cannot redirect an admitted workload to outside contents', async () => {
+    const context = nativeContext()
+    const other = mkdtempSync(path.join(tmpdir(), 'KidChatSandbox-mxc-late-root-'))
+    roots.push(other)
+    const granted = path.join(other, 'granted')
+    const outside = path.join(other, 'outside')
+    mkdirSync(granted); mkdirSync(outside)
+    writeFileSync(path.join(granted, 'data.txt'), 'approved original')
+    writeFileSync(path.join(outside, 'data.txt'), 'unapproved outside')
+    const ready = path.join(context.cwd, 'ready')
+    const proceed = path.join(context.cwd, 'proceed')
+    const execution = runMxc({ ...context, readPaths: [...context.readPaths, granted], script: `const fs=require('fs');fs.writeFileSync('ready','1');const timer=setInterval(()=>{if(!fs.existsSync('proceed'))return;clearInterval(timer);try{console.log(fs.readFileSync(${JSON.stringify(path.join(granted, 'data.txt'))},'utf8'))}catch{console.log('denied')}},20);` })
+    try {
+      await vi.waitFor(() => expect(existsSync(ready)).toBe(true), { timeout: 15_000 })
+      try {
+        renameSync(granted, `${granted}-old`)
+        symlinkSync(outside, granted, 'junction')
+      } catch (error) {
+        // Handle-pinned roots may reject the mutation itself.
+        expect(['EPERM', 'EACCES', 'EBUSY']).toContain((error as NodeJS.ErrnoException).code)
+      }
+    } finally { writeFileSync(proceed, '1') }
+    const result = await execution
+    expect(result, result.stderr).toMatchObject({ exitCode: 0 })
+    expect(['approved original', 'denied']).toContain(result.stdout.trim())
+  }, 45_000)
+  test('a hard-link introduced after launch cannot expose an outside object', async () => {
+    const context = nativeContext()
+    const other = mkdtempSync(path.join(tmpdir(), 'KidChatSandbox-mxc-late-link-'))
+    roots.push(other)
+    const outside = path.join(other, 'outside.txt')
+    writeFileSync(outside, 'outside original')
+    const ready = path.join(context.cwd, 'ready')
+    const proceed = path.join(context.cwd, 'proceed')
+    const execution = runMxc({ ...context, script: `const fs=require('fs');fs.writeFileSync('ready','1');const timer=setInterval(()=>{if(!fs.existsSync('proceed'))return;clearInterval(timer);let readDenied=false,writeDenied=false;try{fs.readFileSync('late-alias.txt')}catch{readDenied=true}try{fs.writeFileSync('late-alias.txt','escape')}catch{writeDenied=true}console.log(JSON.stringify({readDenied,writeDenied}));},20);` })
+    try {
+      await vi.waitFor(() => expect(existsSync(ready)).toBe(true), { timeout: 15_000 })
+      linkSync(outside, path.join(context.cwd, 'late-alias.txt'))
+    } finally { writeFileSync(proceed, '1') }
+    const result = await execution
+    expect(result, result.stderr).toMatchObject({ exitCode: 0 })
+    expect(JSON.parse(result.stdout)).toEqual({ readDenied: true, writeDenied: true })
+    expect(readFileSync(outside, 'utf8')).toBe('outside original')
+  }, 45_000)
+  test('late exact-file replacement cannot read an unreviewed object', async () => {
+    const context = nativeContext()
+    const other = mkdtempSync(path.join(tmpdir(), 'KidChatSandbox-mxc-late-file-'))
+    roots.push(other)
+    const granted = path.join(other, 'granted.txt'), outside = path.join(other, 'outside.txt')
+    writeFileSync(granted, 'approved original'); writeFileSync(outside, 'unreviewed outside')
+    const execution = runMxc({ ...context, readPaths: [...context.readPaths, granted], script: `const fs=require('fs');fs.writeFileSync('ready','1');const timer=setInterval(()=>{if(!fs.existsSync('proceed'))return;clearInterval(timer);try{console.log(fs.readFileSync(${JSON.stringify(granted)},'utf8'))}catch{console.log('denied')}},20);` })
+    try {
+      await vi.waitFor(() => expect(existsSync(path.join(context.cwd, 'ready'))).toBe(true), { timeout: 15_000 })
+      try { renameSync(granted, `${granted}-old`); linkSync(outside, granted) }
+      catch (error) { expect(['EPERM','EACCES','EBUSY']).toContain((error as NodeJS.ErrnoException).code) }
+    } finally { writeFileSync(path.join(context.cwd, 'proceed'), '1') }
+    const result = await execution
+    expect(result, result.stderr).toMatchObject({ exitCode: 0 })
+    expect(['approved original', 'denied']).toContain(result.stdout.trim())
+  }, 45_000)
+  test('output exhaustion terminates the owned workload and reports an uncertain partial outcome', async () => {
+    const context = nativeContext()
+    const result = await runMxc({ ...context, maxOutputBytes: 1024,
+      script: `const fs=require('fs');fs.writeFileSync('pid.txt',String(process.pid));setInterval(()=>console.log('x'.repeat(8192)),10);` })
+    expect(result).toMatchObject({ exitCode: 125 })
+    expect(result.stderr).toContain('may have partially executed')
+    const pid = Number(readFileSync(path.join(context.cwd, 'pid.txt'), 'utf8'))
+    await vi.waitFor(() => expect(() => process.kill(pid, 0)).toThrow(), { timeout: 10_000 })
+  }, 45_000)
+  test('native timeout terminates the owned workload without a backend retry', async () => {
+    const context = nativeContext()
+    const result = await runMxc({ ...context, timeout: 1500,
+      script: `require('fs').writeFileSync('pid.txt',String(process.pid));setInterval(()=>{},1000);` })
+    expect(result).toMatchObject({ exitCode: 124 })
+    expect(result.stderr).toContain('timed out')
+    const pid = Number(readFileSync(path.join(context.cwd, 'pid.txt'), 'utf8'))
+    await vi.waitFor(() => expect(() => process.kill(pid, 0)).toThrow(), { timeout: 10_000 })
+  }, 45_000)
   test('bounded TEMP file plans survive payload changes and reject hidden script effects', () => {
     const cwd = process.cwd()
     const temp = tmpdir()

@@ -1,5 +1,10 @@
 # Sandbox and approval validation
 
+Release finalization and disposable-builder setup are tracked in
+[the manual acceptance checklist](../../docs/technical/work-mode-release-acceptance.md).
+The 2026-12-06 native hard-link regressions expose a product confinement failure
+and must block release. Historical passing results below do not override it.
+
 Run from the repository root with installed Node 22 and dependencies. The default command uses **zero model tokens**, never opens the app, never reads an app profile or `.env`, and uses existing tests with disposable local fixtures. It does not modify machine policy or ACLs. Broker/network tests use local loopback servers; native MXC tests also check that processes cannot reach loopback endpoints.
 
 ```powershell

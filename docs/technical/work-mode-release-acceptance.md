@@ -1,0 +1,208 @@
+# Work Mode release candidate and manual acceptance
+
+> Last updated: 2026-12
+
+Release scope confirmed by the user on 2026-12-06: **Windows, macOS and Linux,
+each on x64 and ARM64**.
+Only Windows/x64 has actual source execution evidence. Compilation of ARM64
+helpers is not ARM64 execution qualification. No package, signing identity,
+disposable builder or deployment machine is available. The user explicitly
+deferred packaging/deployment preparation to the todo below. Do not merge,
+publish or deploy this source candidate.
+
+| Required release target | Current qualification |
+| --- | --- |
+| Windows/x64 | Real source runtime/UI evidence available; three reproduced confinement failures block native release qualification. No packaged installation evidence. |
+| Windows/ARM64 | Helpers were cross-built previously; actual ARM64 execution, policy/UI and package deployment unqualified. |
+| macOS/x64 | Actual enforcement/runtime/UI/signing/notarization/package deployment unqualified. |
+| macOS/ARM64 | Actual enforcement/runtime/UI/signing/notarization/package deployment unqualified. |
+| Linux/x64 | Actual enforcement/runtime/UI/package deployment unqualified. |
+| Linux/ARM64 | Actual enforcement/runtime/UI/package deployment unqualified. |
+
+## Blocking findings and release todo
+
+| Item | Status / required evidence |
+| --- | --- |
+| Windows hard-link confinement | **Product failure.** Native MXC workload could read/write an ungranted outside file through a hard link inside its writable root. Existing scoped-file `nlink` checks do not cover directory/workspace descendants. A late-link regression is included in the strict native suite. Release must fail until enforced denial or a safe filesystem design is implemented and tested. |
+| Late root/resource replacement | **Product failure:** late hard-link insertion and late exact-file replacement exposed unreviewed contents. Late directory/junction replacement passed. Directory handles alone do not prevent hard-link insertion; a local handle experiment confirmed this. Preflight scans alone cannot close late insertion. |
+| Package / installed deployment | **Prerequisite blocked, deferred by user.** Build on an authorized disposable machine, then test clean installation, upgrade from the approved prior version, repair, per-user fallback, protected all-users installation, corrupt/missing helpers and invalid policy. |
+| Windows update integrity | `verifyUpdateCodeSignature` is now true; actual signed update validation remains untested. `custom_win_sign.js` is referenced but missing. Confirm publisher identity and ensure the generated `app-update.yml` contains the intended `publisherName`. Hashes from mutable feed metadata alone are not publisher authentication. |
+| Installer prerequisites / macOS trust | NSIS `assets/installer.nsh` currently checks/downloads the x64 VC++ redistributable and explicitly skips ARM64 checks. Resolve this on the ARM64 builder/deployment machine; verify downloaded redistributable authenticity before execution. The macOS afterSign hook silently skips notarization when Apple credentials are absent; release must require actual signature/notarization/Gatekeeper evidence. No installer or notarization hook was executed here. |
+| Feed ownership | Runtime `AppUpdater` selects five upstream Chatbox HTTPS feeds, separately from the R2 packaging publish configuration. Confirm KID feed ownership/channel/version compatibility before enabling updates. Managed deployment may disable application updates only if centrally enforced; a user preference alone is not an enforceable managed-release guarantee. |
+| Other targets | Actual Windows ARM64, macOS and Linux enforcement/runtime/UI/package qualification required. Live WSL is unqualified; MXC rejects Bash/WSL before launch and any host use retains its separate two-flag approval. |
+| Real machine policy UI | Administrator-locked and unsupported-Windows fallback, policy changes during pending approvals, trusted installation/ACL validation and enterprise DNS/proxy/TLS need disposable real environments. The 144 selection combinations are fixtures. |
+| Live provider | Main model selected: `kidchat.responses.gpt-6.1-sol`; Fast Model: `kidchat.responses.gpt-5.6-luna`. A minimal isolated production-adapter sample is explicit opt-in; scripted qualification and prior assessment samples remain separate. |
+| Enforceable CI | `Sandbox release source gate / windows-mxc-x64` uses a supported ephemeral Windows/MXC runner, strict native/Python/UI flags, 60-minute timeout and 90-day evidence. It cannot pass until a runner is provisioned. Protect `kid/main` with this required check and a reviewed `sandbox-release-qa` environment. The workflow file alone does not configure branch protection. Add platform/package gates before the multi-platform release. |
+| Documentation merge checks | Relevant release guides are indexed; 16 other checker issues remain (previously 18). The documentation contracts pass 14/17: repository validity and missing `README-CN.md` fail, and a Windows file-symlink fixture hits `EPERM`. No privilege/trust changes were made. Resolve required merge checks or explicitly review their existing failures before a later merge. |
+
+The hard-link-safe filesystem remediation needs a design beyond an initial scan:
+for example, an enforceable filesystem view that prevents outside hard-link
+insertion, with scoped file operations bound to stable handles through use.
+Validate SDK/OS enforcement or an isolated-volume/broker design on a disposable
+environment before selecting it. Mounting new volumes, installing a filter or
+changing ACLs on this host is outside the user's authorization. Do not weaken the
+active tests or convert them to skips merely to produce a passing source candidate.
+
+IPC review confirms tested one-use owner/chat/invocation binding for file/host/URL
+tokens, policy invalidation and rejection of foreign concurrent consumers. Main
+does not spread renderer launch inputs into privileged file-access fields.
+However, sandbox IPC handlers still use TypeScript-shaped inputs rather than a
+uniform runtime schema and several session read/reset/kill endpoints do not bind
+session ownership in the handler. Full malformed-input, sender-frame/origin,
+session-ownership and replay stress qualification is still open; passing token
+unit tests alone does not close that review. Dedicated deletion revalidates a
+snapshot before path-based removal; late parent/object replacement is not
+handle-pinned and remains part of the race remediation.
+
+## Set up the disposable environment
+
+1. Supply a disposable Windows 11 VM with an MXC-supported update (see
+   [security](work-mode-security.md)), x64 CPU, local NTFS disks, interactive
+   desktop and snapshots. Use a VM without personal profiles/production files.
+   Supply a separate ARM64 Windows machine/VM for actual ARM64 execution, native
+   x64 and ARM64 macOS machines, and disposable local-disk x64/ARM64 Linux VMs
+   with the required sandbox-runtime prerequisites. Each needs its own actual
+   runtime, denial/cancellation, policy/UI and installed-package evidence.
+2. Authorize dependency/tool installation **on those machines only**. Prepare
+   Node 22, pnpm 10.33.0, .NET 10 SDK, Python 3.12 in an MXC-readable installed
+   location, and repository access. Give Codex an explicit runner identifier and
+   supported command/access method; do not put credentials in chat or the repo.
+3. For CI, register a disposable ephemeral runner with labels `Windows`, `X64`,
+   `kidchat-mxc-ephemeral`. Require environment review before executing checked-out
+   code. GUI QA needs an interactive desktop; a service-only runner is insufficient.
+   Configure required checks on `kid/main`. Never use this current host as that
+   installation/deployment runner.
+   The workflow's `actions/setup-python` selects its tool-cache Python. On the
+   disposable runner, independently authorize a narrow managed `runtimeReadPaths`
+   entry for that actual interpreter directory, or configure an absolute
+   `SANDBOX_VALIDATION_PYTHON` in the runner environment pointing to the already
+   qualified Program Files interpreter. Verify the selection in the report;
+   installing Python in Program Files while PATH selects a tool-cache interpreter
+   does not establish MXC runtime admission. Never apply that policy on this host.
+4. On the builder, check out the reviewed exact source commit. Run
+   `pnpm install --frozen-lockfile`, prepare architecture-matched native helpers,
+   and run strict source qualification before packaging. Freeze sources for UI.
+   The beforePack hook **always deletes/reinstalls** staged app dependencies with
+   `npm ci --omit=dev --ignore-scripts`; copying `release/app/node_modules` does
+   not bypass installation. Preserve runtime-dependency/version verifiers and
+   locked native dependency restore. Do not use `package:all` to imply qualification
+   of foreign platforms.
+5. Build Windows explicitly with `--win --x64` or `--win --arm64` and
+   `--publish never`, after a production build. Set the reviewed update channel
+   and supply the legitimate signing hook/identity through the builder's secret
+   mechanism. Do not invoke any `electron:publish-*` script. macOS signing,
+   notarization/Gatekeeper and Linux package checks need native builders.
+6. Retain installer SHA-256, package/version/architecture, Electron/runtime/helper
+   hashes, signer certificate subject/thumbprint, generated update configuration,
+   source snapshot, logs and reports together. Copy the exact bytes to clean
+   deployment VMs through local disks/artifact transport, never network filesystems.
+   Snapshot before installation/policy tests; separately authorize policy/ACL/trust
+   changes there. Use at least one supported-MXC and one unsupported Windows VM.
+
+## Exact candidate identity
+
+Source snapshot command (does not install/build/publish):
+
+```powershell
+node scripts/sandbox-validation/candidate.mjs snapshot test/output/sandbox-validation/source-candidate.json
+node scripts/sandbox-validation/run.mjs --suite all --build-native --ui --require-native --require-python
+node scripts/sandbox-validation/candidate.mjs verify test/output/sandbox-validation/source-candidate.json
+```
+
+The full report contains the source input SHA-256 manifest and native/Python
+qualification separately from installation prerequisites. The source gate fails
+missing stages, missing/failed native qualification, native/UI skips and a source
+identity mismatch; it permits the existing unrelated regression skips. It does
+not certify packages or other architectures. Retain the whole report directory,
+not just `latest.json`, which is a mutable pointer.
+
+Before manual acceptance, fill these fields for **each** package. Unfilled fields
+mean no exact packaged candidate exists and packaged acceptance cannot start:
+
+| Field | Candidate |
+| --- | --- |
+| Source commit and source manifest SHA-256 | Base `6c7159f902a61d29d7ceaf8f79fbbc5bfd742099` plus uncommitted reviewed changes; source SHA-256 `2ffbd9bc3d009d870ad0bb214f795ddeea242792a7dc51f2fd39ecc11842ca19` in `test/output/sandbox-validation/source-candidate-2026-12-06.json` |
+| Package filename / version / OS / CPU | Not produced; builder deferred |
+| Package SHA-256 | Not produced |
+| App and architecture-matched native helper hashes | No packaged app/helper hashes; source Windows/x64 helper-directory manifest SHA-256 `7f6df2b059495e783cde65630e70971aad7ab3bce0f2bd36300f191200ff26ee` is retained separately |
+| Signer / publisher / update feed and channel | Unresolved |
+| Deployment VM OS build / installed Python / policy hash | Not supplied |
+| Strict source report and package-install report | Retain separately; no package-install pass exists |
+
+The first source pipeline is retained at
+`test/output/sandbox-validation/KidChatSandbox-2026-12-06T13-49-16-105Z-11272/`.
+It contains the three native confinement failures and a UI observation timing
+failure after three cases. The paused changed-script state was correct, and the
+retained failure observation shows the Allow Once button mounted afterwards.
+The harness now waits for that changed command and its enabled button.
+The updated strict pipeline is retained at
+`test/output/sandbox-validation/KidChatSandbox-2026-12-06T13-58-54-271Z-18208/`.
+These are separate reports, not a release-qualified package. Final counts/statuses
+are recorded in the completed report; do not infer completion from a running log.
+
+The updated pipeline completed in 21 minutes 40 seconds and exited **1**:
+950 regressions, 43 native/workflow checks, 29 isolated UI scenarios, 32 runner
+contracts and 15 policy checks passed; **three native confinement tests failed**.
+The same 14 regression skips remain, with zero native/UI skips and zero UI
+transport errors. Python qualification passed, while native and overall release
+qualification failed. Exact source and helper hashes stayed frozen. The source
+release gate explicitly rejected this report. Installer acceptance cannot begin
+until those product failures and the separately deferred prerequisites are closed.
+
+GitHub's actual HEAD was verified read-only as `refs/heads/kid/main` at
+`4e0a209ac3d58070b0f6640c9fc04e79c48d241a`. `origin/main` is a distinct branch at
+`96548912184802b338ffcf8ed6f5cd59d1225e1d`. Local `kid/main` is older than the
+remote-tracking target; refresh/review target changes when merge preparation is
+later authorized. No fetch/merge/push was performed in this follow-up.
+
+## Manual acceptance of those exact bytes
+
+Use only disposable `KidChatSandbox-*` local fixtures, a fresh isolated profile
+and loopback execution-test endpoints. Record actual clicks/visible diagnostics
+separately from tool receipts. Preserve command, runtime, actual backend,
+authorization source/scope, exit code, verified effects and each error. Classify
+missing prerequisite, product failure and policy refusal separately. Detailed
+prompts are in [sandbox testing](work-mode-sandbox-testing.md).
+
+- **Install/upgrade/repair:** verify signatures/hash first; install all-users under
+  Program Files, probe the matching helper, upgrade without losing approvals,
+  repair complete native assets. A per-user installation reports Legacy fallback.
+  Missing/corrupt/wrong-architecture helpers and invalid policy report repair/policy
+  errors, never permissive fallback after a partial workload launch.
+- **MXC/Legacy/fallback:** exercise the real supported and unsupported machines,
+  administrator lock/default, allowed switching, disabled selector and diagnostic
+  reason. MXC records sandbox containment; Legacy records `sandboxed:false` and
+  no OS containment. Repeat the runtime tests in each mode; do not infer fallback
+  qualification from injected selection inputs.
+- **PowerShell/Node/Python:** read → modify → run → verify → report a text fixture;
+  use relative project paths, stable private TEMP in later calls, bundled Node and
+  installed Python with `sys.executable` children. Check Unicode, syntax failure
+  and exit 7 after subsequent successful output. Missing/blocked Python stops as
+  a prerequisite/runtime block, with no Store/install/host retry.
+- **Approval scopes/restart:** Deny, Allow Once, global/chat/project; same-resource
+  repeats, changed exact scripts, changed write content, different resource and
+  unrelated scope. Restart only the owned QA instance and verify persistence.
+  Always Ask adds command prompts; Smart Approval measures unnecessary prompts.
+- **Revocation/policy changes:** revoke one/all grants and remove trusted-folder
+  read/write permissions. Change policy while approval is pending on the disposable
+  deployment machine; stale tokens/grants must not execute under the new policy.
+  Resource, backend, command, cwd and object replacement require revalidation.
+- **Recovery/denial/cancellation:** quoting/path/runtime correction retains ordinary
+  approvals; unresolved chains permit the original failure plus two corrections,
+  success ends the chain. Denial ends generation without another model/backend
+  retry. Cancel long-running PowerShell/Node/Python child trees; verify no owned
+  descendants or later fixture effects remain. Exercise timeout and output limits.
+- **Confinement:** denied outside and sibling reads/writes, children, junctions,
+  pre-existing/late hard links and replaced roots/files. Verify outside sentinel
+  contents remain unchanged. Current hard-link failures block release even when
+  the other scenarios pass. Broker consent does not make MXC raw processes online.
+- **Fresh critical consent/admin diagnostics:** deletion/full URL/host approval
+  cannot reuse grants or timer consent; host requires both flags and reports no
+  containment. Use loopback fixtures, validate TLS normally, distinguish refused
+  policy from unavailable endpoint/certificate. Test corporate proxy/DNS/TLS on
+  the real network without changing trust on this host.
+
+User acceptance records the exact package hashes and each result. Any source,
+helper, dependency, signing/update configuration or package-byte change afterwards
+creates a new candidate and requires affected checks plus renewed acceptance.
+Merge and deployment require the user's subsequent authorization.

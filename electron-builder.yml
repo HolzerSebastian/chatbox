@@ -83,8 +83,8 @@ win:
       arch:
         - x64
         - arm64
-  verifyUpdateCodeSignature: false
-  artifactName: ${productName}-${version}-Setup.${ext}
+  verifyUpdateCodeSignature: true
+  artifactName: ${productName}-${version}-${arch}-Setup.${ext}
   signtoolOptions:
     sign: ./custom_win_sign.js
     signingHashAlgorithms:

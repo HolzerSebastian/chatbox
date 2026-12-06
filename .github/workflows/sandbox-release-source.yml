@@ -1,0 +1,52 @@
+name: Sandbox release source gate
+
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: [kid/main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sandbox-release-source-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  windows-mxc-x64:
+    # Provision only disposable ephemeral runners. The protected environment
+    # must require review before repository code is executed on this runner.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    environment: sandbox-release-qa
+    runs-on: [self-hosted, Windows, X64, kidchat-mxc-ephemeral]
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.33.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.14.0'
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pnpm install --frozen-lockfile
+      - run: node scripts/sandbox-validation/candidate.mjs snapshot test/output/sandbox-validation/source-candidate.json
+      - run: node scripts/sandbox-validation/run.mjs --suite all --build-native --ui --require-native --require-python
+      - name: Verify exact source and strict receipts
+        shell: pwsh
+        run: |
+          $latest = Get-Content test/output/sandbox-validation/latest.json | ConvertFrom-Json
+          $report = Join-Path $latest.directory 'report.json'
+          node scripts/sandbox-validation/candidate.mjs source-gate test/output/sandbox-validation/source-candidate.json $report
+          exit $LASTEXITCODE
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: sandbox-release-source-${{ github.sha }}
+          path: test/output/sandbox-validation/
+          retention-days: 90

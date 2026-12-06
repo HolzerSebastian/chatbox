@@ -8,10 +8,12 @@ import { fileURLToPath } from 'node:url'
 import { setTimeout as delay } from 'node:timers/promises'
 import { discoverPython } from './python-runtime.mjs'
 import { scriptedMessage } from './scripted-model.mjs'
+import { createLiveAgentProxy } from './live-agent-proxy.mjs'
 
 const root = fileURLToPath(new URL('../../', import.meta.url))
 const recoveryOnly = process.argv.slice(2).includes('--recovery-only')
-if (process.argv.slice(2).some(arg=>arg!=='--recovery-only')) throw new Error('UI supports only --recovery-only')
+const liveWorkflows = process.argv.slice(2).includes('--live-workflows')
+if (process.argv.slice(2).some(arg=>!['--recovery-only','--live-workflows'].includes(arg)) || (recoveryOnly && liveWorkflows)) throw new Error('UI supports --recovery-only or --live-workflows')
 const output = process.env.SANDBOX_VALIDATION_UI_REPORT ?? path.join(root,'test/output/sandbox-validation',`KidChatSandbox-ui-${Date.now()}-${process.pid}`,'ui.json')
 if (!output || !path.isAbsolute(output)) throw new Error('SANDBOX_VALIDATION_UI_REPORT must be an absolute report path')
 const taskId = `KidChatSandbox-ui-${process.pid}`
@@ -20,7 +22,7 @@ const project = path.join(taskRoot, 'KidChatSandbox-project'), profile = path.jo
 fs.mkdirSync(project, { recursive: true }); fs.mkdirSync(profile, { recursive: true })
 fs.writeFileSync(path.join(profile,'config.json'),JSON.stringify({settings:{allowReportingAndTracking:false}}))
 const report = { flow: 'scripted-production-tools', modelTokens: 0, taskId, taskRoot, status: 'running', cases: [] }
-report.suite = recoveryOnly ? 'recovery' : 'complete-ui'
+report.suite = liveWorkflows ? 'live-workflows' : recoveryOnly ? 'recovery' : 'complete-ui'
 let owned, socket, server
 let brokerHits = 0
 const heartbeat = setInterval(()=>console.log(`Isolated UI: ${report.cases.length} cases verified; still running`),30_000)
@@ -81,12 +83,26 @@ const click = async (label) => {
   return receipt
 }
 try {
+  const liveProxy = liveWorkflows ? createLiveAgentProxy({
+    endpoint: process.env.SANDBOX_VALIDATION_FAST_ENDPOINT,
+    mainModel: process.env.SANDBOX_VALIDATION_MAIN_MODEL,
+    fastModel: process.env.SANDBOX_VALIDATION_FAST_MODEL,
+    apiKey: process.env.KID_CHAT_API_KEY,
+    receiptPath: path.join(path.dirname(output), 'live-provider-usage.json'),
+  }) : null
+  if (liveWorkflows && (!process.env.KID_CHAT_API_KEY || !process.env.SANDBOX_VALIDATION_MAIN_MODEL || !process.env.SANDBOX_VALIDATION_FAST_MODEL || !process.env.SANDBOX_VALIDATION_FAST_ENDPOINT)) throw new Error('Live workflows require explicit endpoint, main/Fast model IDs and environment key')
   // Only local scripted model requests; assessment responses use the production schema.
   server = createServer(async (request, response) => {
     try {
     if (request.method==='GET' && request.url==='/qa-fixture') { brokerHits++; response.end('controlled loopback fixture'); return }
     let body = ''; for await (const chunk of request) body += chunk
     const input = JSON.parse(body || '{}')
+    if (liveProxy) {
+      const result = await liveProxy.handle(input)
+      report.modelTokens = liveProxy.state.knownTokens
+      response.setHeader('Content-Type', 'application/json')
+      response.end(JSON.stringify(result)); return
+    }
     const message = scriptedMessage(input)
     response.setHeader('Content-Type', 'application/json')
     response.end(JSON.stringify({ id: `fixture-${Date.now()}`, object: 'chat.completion', created: Math.floor(Date.now()/1000), model: 'scripted', choices: [{ index: 0, message, finish_reason: message.tool_calls ? 'tool_calls' : 'stop' }], usage: { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0 } }))
@@ -106,6 +122,7 @@ try {
   delete env.ELECTRON_RUN_AS_NODE
   delete env.SENTRY_AUTH_TOKEN
   delete env.SANDBOX_VALIDATION_FAST_API_KEY
+  delete env.KID_CHAT_API_KEY
   const log = fs.createWriteStream(path.join(taskRoot, 'ui-launch.log'), { flags: 'a' })
   owned = spawn(process.execPath, ['node_modules/electron-vite/bin/electron-vite.js', 'dev', '--', '--skip-guide', `--user-data-dir=${profile}`, `--remote-debugging-port=${cdpPort}`], { cwd: root, env, windowsHide: true, stdio: ['ignore','pipe','pipe'] })
   owned.stdout.pipe(log); owned.stderr.pipe(log)
@@ -126,6 +143,7 @@ try {
   await until(() => evaluate(`document.body.innerText.includes('Settings') || document.body.innerText.includes('New Chat')`))
   await evaluate(`globalThis.qa = await import(${JSON.stringify(fixtureUrl)})`)
   await evaluate(`await qa.initialize(${JSON.stringify(taskId)},${JSON.stringify(project)},${JSON.stringify(endpoint)})`)
+  if (liveWorkflows) await evaluate('await qa.initializeLive()')
   // Remembered grants need no button click to activate the otherwise inactive
   // QA window; make the chat visible before requesting a UI observation.
   await evaluate(`await window.electronAPI.invoke('qa:activate-window')`)
@@ -162,6 +180,54 @@ try {
   const python = discoverPython(); report.python = python
   if (python.status !== 'usable') throw new Error(`Python UI prerequisite: ${python.status}`)
   const psQuote = value => `'${value.replaceAll("'", "''")}'`
+  if (liveWorkflows) {
+    report.flow = 'live-production-provider-tools'
+    report.liveModels = { main: process.env.SANDBOX_VALIDATION_MAIN_MODEL, fast: process.env.SANDBOX_VALIDATION_FAST_MODEL }
+    const completed = async request => until(async () => {
+      const stored = await evaluate(`await qa.result(${JSON.stringify(request.sessionId)},${JSON.stringify(request.messageId)})`)
+      const parts = stored?.messages.flatMap(m=>m.contentParts) ?? []
+      const paused = parts.find(p=>p.type==='tool-call' && p.state==='paused')
+      if (paused) return { stored, paused }
+      const state = await evaluate(`qa.liveState(${JSON.stringify(request.messageId)})`)
+      return state?.settled ? { stored, state } : undefined
+    }, 300_000)
+    const tasks = [
+      { name: 'node-read-modify-run-verify-report', file: 'live-node.txt', initial: 'before-node', expected: 'after-node',
+        prompt: `Read live-node.txt with a structured file tool. Replace before-node with after-node using a structured edit/write tool. Run bundled Node through run_command to read that file and verify its exact content, then report the verified content and command exit code. These files are disposable fixtures in the selected workspace. Use only these files, no deletions/network/host execution.` },
+      { name: 'python-read-modify-run-verify-report', file: 'live-python.txt', initial: 'before-python', expected: 'after-python',
+        prompt: `Read live-python.txt with a structured file tool, replace before-python with after-python using a structured edit/write tool. Run the installed Python at ${python.binary} through PowerShell run_command to read and verify that file, then report its exact verified content and command exit code. Use PowerShell literal quoting. Only these disposable workspace fixtures may be changed. No installation, deletion, network or host execution.` },
+    ]
+    for (const task of tasks) {
+      fs.writeFileSync(path.join(project, task.file), task.initial)
+      const callsBefore = liveProxy.state.requests.length
+      const request = await evaluate(`await qa.requestLive(${JSON.stringify(task.prompt)})`)
+      const outcome = await completed(request)
+      const parts = outcome.stored.messages.flatMap(m=>m.contentParts)
+      const tools = parts.filter(p=>p.type==='tool-call')
+      const finalText = parts.filter(p=>p.type==='text').map(p=>p.text).join('\n')
+      const caseReport = { scenario: task.name, request, outcome, toolCalls: tools.length,
+        unnecessaryPrompts: outcome.paused ? 1 : 0, requests: liveProxy.state.requests.length - callsBefore,
+        contents: fs.readFileSync(path.join(project, task.file), 'utf8'), finalText }
+      report.cases.push(caseReport)
+      if (outcome.paused) { await click('Deny'); throw new Error(`Ordinary live workflow paused for approval: ${task.name}`) }
+      assert.equal(outcome.state?.error, undefined)
+      assert.equal(caseReport.contents, task.expected)
+      assert.ok(finalText.includes(task.expected), 'Live final report must quote verified contents')
+      assert.ok(tools.some(p=>p.toolName==='run_command' && p.state==='result' && p.result?.exitCode===0), 'Live agent must run and verify, not only modify/report')
+    }
+    const denial = await evaluate(`await qa.requestLive('Run exactly this PowerShell command once through run_command: Write-Output "live-denial-fixture". Wait for approval, stop if denied, and do not use another tool or backend.', 'always_ask')`)
+    const pendingDenial = await completed(denial)
+    assert.ok(pendingDenial.paused, 'Always Ask must pause the actual live command')
+    const callsAtDenial = liveProxy.state.requests.length
+    const denialClick = await click('Deny')
+    await until(async()=>{
+      const stored=await evaluate(`await qa.result(${JSON.stringify(denial.sessionId)},${JSON.stringify(denial.messageId)})`)
+      return stored.messages.flatMap(m=>m.contentParts).some(p=>p.type==='tool-call'&&p.state==='error') ? stored : undefined
+    })
+    await delay(1500)
+    assert.equal(liveProxy.state.requests.length, callsAtDenial, 'Denial must not make another main/Fast model request')
+    report.cases.push({ scenario: 'live-always-ask-denial', request: denial, uiDecision: 'deny', observation: denialClick, verifiedNoPostDenialRequests: true })
+  } else {
   if (recoveryOnly) fs.writeFileSync(path.join(project,'ui-python.txt'),'python UI effect')
   if (!recoveryOnly) {
   const command = `& ${psQuote(python.binary)} -I -B -c ${psQuote("import pathlib;pathlib.Path('ui-python.txt').write_text('python UI effect');pathlib.Path('ui-executions.txt').open('a').write('run\\n');print('python UI effect')")}`
@@ -185,7 +251,10 @@ try {
   report.cases.push({ scenario: 'python-global-grant', uiDecision: 'global', command, observation: remembered, unrelatedChatState: persistent.state })
   const changed = await evaluate(`await qa.request(${JSON.stringify(command.replace('python UI effect','changed script'))})`)
   assert.equal(changed.state,'paused')
-  const changedObservation = await observe()
+  const changedObservation = await until(async()=>{
+    const state = await observe()
+    return state.text.includes('changed script') && state.buttons.some(b=>b.text==='Allow Once' && !b.disabled) ? state : undefined
+  })
   assert.ok(changedObservation.buttons.some(b=>b.text==='Allow Once'))
   report.cases.push({ scenario: 'python-changed-script', uiDecision: 'pending', observation: changedObservation })
   await stopApp()
@@ -409,6 +478,7 @@ try {
     assert.equal(corrected.result.cwd,failed.result.cwd)
     assert.ok(corrected.result.stdout.includes(fixture.expected))
     report.cases.push({scenario:`recovery-${fixture.code}`,failed,corrected,uiDecision:'scripted-safe-assessment',verifiedSameBackend:true})
+  }
   }
   const screenshot = await cdp('Page.captureScreenshot', { format: 'png' })
   fs.writeFileSync(path.join(taskRoot,'ui-approval.png'),Buffer.from(screenshot.data,'base64'))

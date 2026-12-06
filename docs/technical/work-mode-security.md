@@ -1,6 +1,15 @@
 # Desktop Work Mode security and deployment
 
+> Last updated: 2026-12
+
 Work Mode now uses Microsoft MXC ProcessContainer on Windows and the existing sandbox-runtime backend on macOS/Linux. A working directory is not containment. This document describes implemented guarantees and qualification gaps; it is not a production-readiness certification.
+
+**Release blocker found 2026-12-06:** a pre-existing hard link in a writable
+workspace allowed an MXC workload to read/write an ungranted outside file.
+Directory/workspace grants do not inherit the exact scoped-file hard-link check.
+The strict native suite now exercises this failure and late alias insertion;
+passing older confinement cases does not certify this candidate. See
+[release acceptance and builder prerequisites](work-mode-release-acceptance.md).
 
 ## Native integration
 

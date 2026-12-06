@@ -1,5 +1,13 @@
 # Testing Desktop Work Mode sandbox and approvals
 
+> Last updated: 2026-12
+
+The 2026-12-06 candidate is **release-blocked** by reproduced pre-existing/late
+hard-link and late exact-file replacement failures. Earlier source-QA passes
+below do not certify those races. Use only disposable fixtures for review;
+packaged acceptance awaits remediation and an authorized disposable builder.
+See [the candidate checklist and builder setup](work-mode-release-acceptance.md).
+
 Use a disposable **local** folder and Work Mode. Never use production files, credentials, network shares, or mapped drives for these tests. Change `TEST_ID` and the fixture paths to start another independent test. Record the tool result, approval choice, `sandboxed` flag, exit code, and error; an agent's explanation alone is not proof of enforcement.
 
 ## Automated workflows and release gates

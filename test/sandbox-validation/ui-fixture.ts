@@ -28,6 +28,38 @@ export async function initialize(expectedTaskId: string, project: string, endpoi
   return qa
 }
 
+export async function initializeLive() {
+  if (!taskRoot) throw new Error('Initialize isolated QA first')
+  const current = settingsService.getSettings()
+  settingsService.updateSettings({
+    providers: { ...current.providers, 'sandbox-scripted': { ...current.providers?.['sandbox-scripted'],
+      models: [{ modelId: 'qa-main', capabilities: ['tool_use'] }, { modelId: 'qa-fast', capabilities: ['tool_use'] }] } },
+    defaultChatModel: { provider: 'sandbox-scripted', model: 'qa-main' },
+    threadNamingModel: { provider: 'sandbox-scripted', model: 'qa-fast' },
+  })
+  await settingsService.flushPersistence()
+  settings = { ...settings, modelId: 'qa-main' }
+}
+
+const liveRuns = new Map<string, { settled: boolean; error?: string }>()
+export async function requestLive(text: string, mode: 'smart' | 'always_ask' = 'smart') {
+  if (!taskRoot) throw new Error('Initialize isolated QA first')
+  const id = crypto.randomUUID(), userId = `user-${id}`, messageId = `assistant-${id}`
+  const user = { id: userId, role: 'user', contentParts: [{ type: 'text', text }] } as Message
+  const header = await rendererApplication.sessions.createSession({ type: 'chat', name: `KidChatSandbox-live-${id}`,
+    settings: { ...settings, commandApprovalMode: mode }, messages: [user] })
+  const assistant = { id: messageId, role: 'assistant', contentParts: [] } as Message
+  await insertMessageAfter(header.id, assistant, userId, { requireAnchor: true })
+  switchCurrentSession(header.id)
+  const state: { settled: boolean; error?: string } = { settled: false }
+  liveRuns.set(messageId, state)
+  void generate(header.id, assistant, { operationType: 'send_message', skipAgentModeSuggestion: true })
+    .catch(() => { state.error = 'Production generation failed; inspect retained synthetic receipts' })
+    .finally(() => { state.settled = true })
+  return { sessionId: header.id, messageId }
+}
+export function liveState(messageId: string) { return liveRuns.get(messageId) }
+
 export async function request(command: string | { toolName: string; args: unknown; userRequest?: string }, sessionId?: string, projectId?: string | null) {
   if (!taskRoot) throw new Error('Initialize isolated QA first')
   const id = crypto.randomUUID(), userId = `user-${id}`, messageId = `assistant-${id}`
