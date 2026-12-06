@@ -37,6 +37,7 @@ export type SettingsPageKey =
   | 'web-search'
   | 'mcp'
   | 'knowledge-base'
+  | 'rag'
   | 'skills'
   | 'agent'
   | 'document-parser'
@@ -70,7 +71,10 @@ export function getSettingsNavGroups(): SettingsNavGroup[] {
       ? [{ key: 'mcp' as const, label: 'MCP', noTranslate: true, icon: IconCircleDottedLetterM }]
       : []),
     ...(featureFlags.knowledgeBase
-      ? [{ key: 'knowledge-base' as const, label: 'Knowledge Base', icon: IconBook }]
+      ? [
+          { key: 'knowledge-base' as const, label: 'Knowledge Base', icon: IconBook },
+          { key: 'rag' as const, label: 'RAG', noTranslate: true, icon: IconDatabase },
+        ]
       : []),
     ...(featureFlags.skills || platform.type === 'mobile'
       ? [{ key: 'skills' as const, label: 'Skills', noTranslate: true, icon: IconWand }]
@@ -180,6 +184,13 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [
     : []),
   { page: 'agent', id: 'memory', label: 'Memory' },
   { page: 'document-parser', id: 'parser-type', label: 'Parser Type' },
+  { page: 'rag', id: 'embedding-model', label: 'Embedding Model' },
+  { page: 'rag', id: 'rerank-model', label: 'Rerank Model' },
+  { page: 'rag', id: 'rerank-enabled', label: 'Enable reranking' },
+  { page: 'rag', id: 'recall-top-k', label: 'Search candidates' },
+  { page: 'rag', id: 'attachment-top-k', label: 'Attachment result limit' },
+  { page: 'rag', id: 'knowledge-base-top-k', label: 'Knowledge base result limit' },
+  { page: 'rag', id: 'attachment-threshold', label: 'Attachment retrieval threshold' },
   { page: 'appearance', id: 'theme', label: 'Theme' },
   { page: 'appearance', id: 'language', label: 'Language' },
   { page: 'appearance', id: 'theme-color', label: 'Theme color' },

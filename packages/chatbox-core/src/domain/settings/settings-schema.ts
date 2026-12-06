@@ -5,6 +5,9 @@ import { MEMORY_STATE_TOKEN_MAX_CHARS, SessionPromptContextSnapshotSchema } from
 import { COMMAND_APPROVAL_MODES } from '../../types/command-execution'
 import { ModelProviderEnum, ModelProviderType } from '../../types/provider'
 import { DEFAULT_ENABLED_BUILTIN_SKILL_NAMES, SkillSettingsSchema } from '../../types/skills'
+import { RagSettingsSchema } from './rag-settings'
+
+export { DEFAULT_RAG_SETTINGS, RagSettingsSchema, resolveRagSettings, type RagSettings } from './rag-settings'
 
 // Re-export for backward compatibility
 export { ModelProviderType } from '../../types/provider'
@@ -511,6 +514,7 @@ export const SettingsSchema = GlobalSessionSettingsSchema.extend({
     })
     .optional()
     .catch(undefined),
+  rag: RagSettingsSchema.optional().catch(undefined),
   defaultEmbeddingModel: DefaultModelSelectionSchema,
   defaultRerankModel: DefaultModelSelectionSchema,
 

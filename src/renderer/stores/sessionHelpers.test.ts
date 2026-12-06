@@ -8,6 +8,7 @@ const {
   sessionRagCapabilityState,
   parserState,
   defaultEmbeddingModelState,
+  ragSettingsState,
   mockParseFileLocally,
   mockParseFileWithMineru,
   mockGetSessionRagConfig,
@@ -46,6 +47,7 @@ const {
     sessionRagCapabilityState: sessionRagCapability,
     parserState: parser,
     defaultEmbeddingModelState: defaultEmbeddingModel,
+    ragSettingsState: { attachmentThresholdKiB: 256 },
     mockParseFileLocally: vi.fn(),
     mockParseFileWithMineru: vi.fn(),
     mockGetSessionRagConfig: vi.fn(async () => ({
@@ -126,6 +128,7 @@ vi.mock('./settingsStore', () => ({
       licenseKey: licenseState.key,
       licenseActivationMethod: licenseActivationState.method,
       defaultEmbeddingModel: defaultEmbeddingModelState.value,
+      rag: ragSettingsState,
       extension: {
         documentParser: { type: parserState.type, mineru: { apiToken: 'mineru-token' } },
       },
@@ -246,6 +249,7 @@ describe('preprocessFile local parser fallback', () => {
     parserState.type = 'local'
     parserState.deepseekApiKey = 'ds-key'
     defaultEmbeddingModelState.value = undefined
+    ragSettingsState.attachmentThresholdKiB = 256
     mockParseFileLocally.mockReset()
     mockParseFileWithMineru.mockReset()
     mockGetSessionRagConfig.mockClear()
@@ -926,6 +930,18 @@ describe('preprocessFile local parser fallback', () => {
     expect(result.sessionAttachmentAvailability).toBe('allowed')
     expect(result.tokenCountMap?.default).toBeUndefined()
     expect(result.tokenCountMap?.default_preview).toBeDefined()
+  })
+
+  it.each([
+    [32, 'session-retrieval'],
+    [512, 'inline'],
+  ])('uses configured attachment threshold %s KiB', async (threshold, expectedMode) => {
+    ragSettingsState.attachmentThresholdKiB = threshold as number
+    defaultEmbeddingModelState.value = { provider: 'openai', model: 'text-embedding-3-small' }
+    blobStore.set('local-key', 'a'.repeat(64 * 1024))
+    mockParseFileLocally.mockResolvedValueOnce({ isSupported: true, key: 'local-key' })
+    const result = await prepareFileAttachment(createFile('configured.pdf'), { provider: '', modelId: '' })
+    expect(result.ragMode).toBe(expectedMode)
   })
 
   it('keeps very large BYOK attachments inline with a warning', async () => {

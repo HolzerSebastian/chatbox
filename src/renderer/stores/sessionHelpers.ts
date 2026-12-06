@@ -28,6 +28,7 @@ import {
   type Settings,
 } from '@shared/types'
 import type { DocumentParserConfig } from '@shared/types/settings'
+import { resolveRagSettings } from '@shared/types/settings'
 import { BrowserAttachmentAdapter } from '@/adapters/BrowserAttachmentAdapter'
 import { CapacitorAttachmentAdapter } from '@/adapters/CapacitorAttachmentAdapter'
 import { DesktopAttachmentAdapter } from '@/adapters/DesktopAttachmentAdapter'
@@ -75,7 +76,6 @@ export async function getMetaStorage() {
 const log = getLogger('session-helpers')
 const FILE_STORAGE_QUOTA_EXCEEDED_ERROR = 'file_storage_quota_exceeded'
 const FILE_PREPROCESS_FAILED_ERROR = 'file_preprocess_failed'
-const SESSION_ATTACHMENT_RAG_INLINE_BYTE_THRESHOLD = 256 * 1024
 export const SESSION_ATTACHMENT_RAG_MAX_PARSED_BYTE_LENGTH = 6 * 1024 * 1024
 let sessionRagCapabilityCache:
   | {
@@ -635,7 +635,7 @@ async function analyzePickedAsset(input: {
   const exceedsSessionAttachmentRagThreshold =
     platform.isDesktopLike &&
     isSessionAttachmentRagFileType &&
-    stats.byteLength > SESSION_ATTACHMENT_RAG_INLINE_BYTE_THRESHOLD
+    stats.byteLength > resolveRagSettings(settingsStore.getState().rag).attachmentThresholdKiB * 1024
   const sessionAttachmentRagAllowed = exceedsSessionAttachmentRagThreshold ? await canUseSessionAttachmentRag() : false
   const shouldUseSessionAttachmentRag =
     exceedsSessionAttachmentRagThreshold && sessionAttachmentRagAllowed && !sessionAttachmentWarningReason

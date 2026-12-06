@@ -4,6 +4,7 @@ import {
   WHOLE_DOCUMENT_READ_GUIDANCE,
 } from '@shared/context/attachment-guidance'
 import type { SessionAttachmentQueryPlan } from '@shared/types'
+import { resolveRagSettings } from '@shared/types/settings'
 import { validatedToolSchema } from '@shared/validated-tool-schema'
 import type { ToolSet } from 'ai'
 import platform from '@/platform'
@@ -70,7 +71,9 @@ function formatParents(output: unknown): string {
 export async function getToolSet(attachmentIds: number[]) {
   const controller = platform.getSessionAttachmentRagController()
   const attachments = await controller.getAttachments(attachmentIds)
-  const defaultRerankModel = settingsStore.getState().defaultRerankModel
+  const settings = settingsStore.getState()
+  const rag = resolveRagSettings(settings.rag)
+  const defaultRerankModel = settings.defaultRerankModel
   const defaultRerankModelString = defaultRerankModel
     ? `${defaultRerankModel.provider}:${defaultRerankModel.model}`
     : undefined
@@ -93,10 +96,10 @@ export async function getToolSet(attachmentIds: number[]) {
     failedAttachments.length > 0 ? failedAttachments.map((attachment) => `- "${attachment.filename}"`).join('\n') : ''
 
   const buildQueryPlan = (limit?: number): SessionAttachmentQueryPlan => ({
-    recallTopK: 20,
-    finalTopK: Math.max(1, Math.min(limit ?? 8, 12)),
+    recallTopK: Math.max(rag.recallTopK, rag.attachmentTopK),
+    finalTopK: Math.max(1, Math.min(limit ?? rag.attachmentTopK, rag.attachmentTopK)),
     rerank: {
-      enabled: !!rerankModel,
+      enabled: rag.rerankEnabled && !!rerankModel,
       model: rerankModel,
     },
   })
@@ -124,8 +127,8 @@ export async function getToolSet(attachmentIds: number[]) {
           limit: {
             type: 'integer',
             minimum: 1,
-            maximum: 12,
-            default: 8,
+            maximum: rag.attachmentTopK,
+            default: rag.attachmentTopK,
           },
         },
         required: ['query'],

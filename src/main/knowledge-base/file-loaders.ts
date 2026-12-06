@@ -9,6 +9,8 @@ import {
 } from '../../shared/knowledge-base'
 import { rerank } from '../../shared/models/rerank'
 import type { DocumentParserConfig } from '../../shared/types/settings'
+import { resolveRagSettings } from '../../shared/types/settings'
+import { getSettings } from '../store-node'
 
 import { getLogger } from '../util'
 import { embedIndexingValues, indexEmbeddingBatches, IndexingMetrics } from '../rag-indexing'
@@ -343,6 +345,7 @@ export async function startWorkerLoop() {
 
 // Search interface, embeddingProvider parameter is required
 export async function searchKnowledgeBase(kbId: number, query: string) {
+  const rag = resolveRagSettings(getSettings().rag)
   try {
     log.debug(`[FILE] Searching knowledge base: kbId=${kbId}, query=${query}`)
     const embeddingInstance = await getEmbeddingProvider(kbId)
@@ -358,13 +361,13 @@ export async function searchKnowledgeBase(kbId: number, query: string) {
     const results = await vectorStore.query({
       indexName,
       queryVector: embedding.embeddings[0],
-      topK: 20,
+      topK: Math.max(rag.recallTopK, rag.knowledgeBaseTopK),
     })
     try {
-      const rerankInstance = await getRerankProvider(kbId)
+      const rerankInstance = rag.rerankEnabled ? await getRerankProvider(kbId) : undefined
       if (rerankInstance) {
         const rerankedResults = await rerank(results, query, rerankInstance, {
-          topK: 5,
+          topK: rag.knowledgeBaseTopK,
         })
         return rerankedResults.map((r) => ({
           id: r.result.id,
@@ -372,7 +375,7 @@ export async function searchKnowledgeBase(kbId: number, query: string) {
           ...r.result.metadata,
         }))
       }
-      return results.map((r) => ({
+      return results.slice(0, rag.knowledgeBaseTopK).map((r) => ({
         id: r.id,
         score: r.score,
         ...r.metadata,
@@ -390,7 +393,7 @@ export async function searchKnowledgeBase(kbId: number, query: string) {
       } else {
         log.error(logMessage, e)
       }
-      return results.map((r) => ({
+      return results.slice(0, rag.knowledgeBaseTopK).map((r) => ({
         id: r.id,
         score: r.score,
         ...r.metadata,

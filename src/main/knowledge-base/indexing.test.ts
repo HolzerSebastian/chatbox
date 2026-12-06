@@ -8,6 +8,7 @@ const state = vi.hoisted(() => ({
   rerank: vi.fn(),
 }))
 vi.mock('electron', () => ({ app: { getPath: () => state.directory } }))
+vi.mock('../store-node', () => ({ getSettings: () => ({}) }))
 vi.mock('../util', () => ({ getLogger: () => ({ debug() {}, info() {}, warn() {}, error() {} }) }))
 vi.mock('./parsers', () => ({
   parseFileWithRouter: async () => ({ content: state.content, parserUsed: 'local' }),
@@ -46,12 +47,10 @@ afterAll(() => {
   db?.getDatabase().close()
 })
 async function createFile(status = 'processing') {
-  const result = await db
-    .getDatabase()
-    .execute({
-      sql: 'INSERT INTO kb_file (kb_id, filename, filepath, mime_type, status) VALUES (?, ?, ?, ?, ?)',
-      args: [1, 'reference.txt', 'fixture.txt', 'text/plain', status],
-    })
+  const result = await db.getDatabase().execute({
+    sql: 'INSERT INTO kb_file (kb_id, filename, filepath, mime_type, status) VALUES (?, ?, ?, ?, ?)',
+    args: [1, 'reference.txt', 'fixture.txt', 'text/plain', status],
+  })
   return Number(result.lastInsertRowid)
 }
 const processTestFile = (fileId: number) =>
@@ -78,14 +77,12 @@ test('indexes one real batch without a dimension probe, caches repeated document
   // Simulate an interrupted checkpoint after vector commit, including a legacy
   // random-ID row. Resume must replace those rows without growing the index.
   const count = Number((await db.getDatabase().execute('SELECT COUNT(*) AS count FROM kb_1')).rows[0].count)
-  await db
-    .getVectorStore()
-    .upsert({
-      indexName: 'kb_1',
-      ids: ['legacy-random-id'],
-      vectors: [[1, 0]],
-      metadata: [{ fileId: first, chunkIndex: 0 }],
-    })
+  await db.getVectorStore().upsert({
+    indexName: 'kb_1',
+    ids: ['legacy-random-id'],
+    vectors: [[1, 0]],
+    metadata: [{ fileId: first, chunkIndex: 0 }],
+  })
   await db.getDatabase().execute("UPDATE kb_file SET chunk_count = 0, status = 'processing' WHERE id = ?", [first])
   await processTestFile(first)
   expect(Number((await db.getDatabase().execute('SELECT COUNT(*) AS count FROM kb_1')).rows[0].count)).toBe(count)

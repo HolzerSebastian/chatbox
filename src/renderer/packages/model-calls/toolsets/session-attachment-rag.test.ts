@@ -103,6 +103,39 @@ describe('session attachment RAG toolset', () => {
     expect(description).not.toContain('use query_session_attachment before answering')
   })
 
+  test('applies configured candidates and result cap while disabling reranking', async () => {
+    getSettingsMock.mockReturnValue({
+      defaultRerankModel: { provider: 'cohere', model: 'rerank-v3.5' },
+      rag: { rerankEnabled: false, recallTopK: 60, attachmentTopK: 4 },
+    })
+    const { getToolSet } = await import('./session-attachment-rag')
+    const toolset = await getToolSet([1])
+    await toolset.tools.query_session_attachment.execute?.(
+      { query: 'summary', limit: 12 },
+      { toolCallId: 'configured', messages: [], context: undefined }
+    )
+    expect(queryMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        plan: { recallTopK: 60, finalTopK: 4, rerank: { enabled: false, model: 'cohere:rerank-v3.5' } },
+      })
+    )
+  })
+
+  test('uses the configured default result count and fetches enough candidates', async () => {
+    getSettingsMock.mockReturnValue({ rag: { recallTopK: 2, attachmentTopK: 10 } })
+    const { getToolSet } = await import('./session-attachment-rag')
+    const toolset = await getToolSet([1])
+    await toolset.tools.query_session_attachment.execute?.(
+      { query: 'summary' },
+      { toolCallId: 'configured', messages: [], context: undefined }
+    )
+    expect(queryMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        plan: expect.objectContaining({ recallTopK: 10, finalTopK: 10 }),
+      })
+    )
+  })
+
   test('local default rerank model wins over remote session RAG rerank model', async () => {
     getSessionRagConfigMock.mockResolvedValue({
       capabilities: {

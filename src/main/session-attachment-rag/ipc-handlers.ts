@@ -75,7 +75,7 @@ function summarizeQuery(query: string): string {
 }
 
 function normalizeQueryPlan(plan?: SessionAttachmentQueryPlan) {
-  const recallTopK = Math.max(1, Math.min(plan?.recallTopK ?? QUERY_RECALL_TOP_K, QUERY_RECALL_TOP_K))
+  const recallTopK = Math.max(1, Math.min(plan?.recallTopK ?? QUERY_RECALL_TOP_K, 100))
   const finalTopK = Math.max(1, Math.min(plan?.finalTopK ?? QUERY_RETURN_TOP_K, QUERY_RETURN_TOP_K_MAX))
   const rerankPlan = plan?.rerank?.enabled ? { enabled: true, model: plan.rerank.model } : { enabled: false as const }
   return { recallTopK, finalTopK, rerank: rerankPlan }
