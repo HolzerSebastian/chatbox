@@ -19,6 +19,9 @@ function Write-TestJson([string]$Path, $Value) { [IO.File]::WriteAllText($Path, 
 function Invoke-TestImport { Invoke-AdminSettingsImport @{ JsonPath = $patchFile; ConfigPath = $configFile; ProcessName = 'kid-admin-test-no-process' } }
 
 try {
+    $defaults = Resolve-AdminSettingsOptions @{ JsonPath = $patchFile; ProfileDirectory = ''; ProcessName = '' }
+    Assert-Test ($defaults.ProfileDirectory -ceq 'KidChat') 'Default profile directory must be KidChat.'
+    Assert-Test ($defaults.ProcessName -ceq 'KID-Chat-Desktop') 'Application process name must be preserved.'
     $dateProbe = Read-AdminJson '{"date":"2026-01-02T03:04:05Z","offset":"2026-01-02T03:04:05+01:00"}'
     Assert-Test ($dateProbe['date'] -is [string] -and $dateProbe['date'] -ceq '2026-01-02T03:04:05Z' -and $dateProbe['offset'] -ceq '2026-01-02T03:04:05+01:00') 'JSON date strings must not be converted or reformatted.'
     $original = '{"settings":{"__version":9,"language":"de","theme":2,"temperature":0.8,"providers":{"mine":{"apiKey":"keep-secret","useProxy":true,"models":[{"modelId":"a","nickname":"old","contextWindow":8000},{"modelId":"b","nickname":"keep"}]},"other":{"apiKey":"other-secret"}},"extension":{"webSearch":{"provider":"bing","tavilyApiKey":"keep-tavily","queritTimeRange":"day"}}},"configVersion":15,"configs":{"uuid":"unchanged"}}'

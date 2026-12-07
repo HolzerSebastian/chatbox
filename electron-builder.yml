@@ -1,7 +1,7 @@
-productName: KID-Chat Desktop
+productName: KID-Chat-Desktop
 appId: KidChatDesktop
 protocols:
-  - name: KID-Chat Desktop
+  - name: KID-Chat-Desktop
     schemes:
       - kidchatdesktop
 # Match packages/chatbox-i18n/src/languages.ts using Windows/Linux locale filenames.
@@ -89,7 +89,7 @@ dmg:
       path: /Applications
 
 win:
-  executableName: KID-Chat Desktop
+  executableName: KID-Chat-Desktop
   target:
     - target: nsis
       arch:
@@ -102,7 +102,7 @@ win:
       - sha256
 
 nsis:
-  shortcutName: KID-Chat Desktop
+  shortcutName: KID-Chat-Desktop
   # Administrator configuration is installed in ProgramData; installation requires elevation.
   perMachine: true
   oneClick: false

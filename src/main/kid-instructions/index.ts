@@ -3,7 +3,12 @@ import { InstructionFiles } from './files'
 
 let files: InstructionFiles | undefined
 export function instructionFiles(): InstructionFiles {
-  files ??= new InstructionFiles(app.getPath('userData'), process.env.ProgramData ?? process.env.PROGRAMDATA)
+  files ??= new InstructionFiles(
+    app.getPath('userData'),
+    process.env.ProgramData ?? process.env.PROGRAMDATA,
+    process.platform,
+    app.isPackaged
+  )
   return files
 }
 

@@ -3,9 +3,14 @@
 ; Shared convention with src/main/managed-configuration.ts. Every administrator-
 ; managed file, including future configuration, belongs in ProgramData\KidChat.
 !define KID_ADMIN_DIRECTORY "KidChat"
-!searchparse /file "${PROJECT_DIR}\release\app\package.json" '"name": "' KID_PROFILE_DIRECTORY '"'
-!ifndef APP_EXECUTABLE_FILENAME
-  !define APP_EXECUTABLE_FILENAME "Chatbox.exe"
+!define KID_PROFILE_DIRECTORY "KidChat"
+; APP_FILENAME controls the installation directory, independently of PRODUCT_NAME
+; and PRODUCT_FILENAME (display name, shortcuts, and executable).
+!define /redef APP_FILENAME "KidChat"
+; electron-builder's common.nsh defines the executable after this include.
+; Standalone compile fixtures need a fallback only when no product is supplied.
+!ifndef PRODUCT_FILENAME
+  !define APP_EXECUTABLE_FILENAME "KID-Chat-Desktop.exe"
 !endif
 
 ; Optional export produced by Settings > Advanced > Admin Settings Export.

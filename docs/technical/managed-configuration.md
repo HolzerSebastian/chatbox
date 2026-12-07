@@ -2,11 +2,12 @@
 
 ## Directory contract
 
-- **Personal configuration:** use Electron's active `app.getPath('userData')` directory. `AGENTS.md` lives beside `config.json`, regardless of packaged/development mode, application ID, or isolated profile. Never hardcode `xyz.chatboxapp.ce`, `.com`, or another profile name.
-- **Administrator configuration:** every administrator-managed file belongs in `%PROGRAMDATA%\KidChat`. Resolve the directory through `src/main/managed-configuration.ts` using the operating-system environment, and append a fixed filename. Do not introduce a second corporate directory for future files. The matching installer convention is `KID_ADMIN_DIRECTORY` in `assets/installer.nsh`.
+- **Personal configuration:** use Electron's active `app.getPath('userData')` directory: `%APPDATA%\KidChat` in packaged production and `%APPDATA%\KidChatDev` in development. Explicit isolated profiles remain supported. `AGENTS.md` lives beside `config.json`.
+- **Administrator configuration:** every administrator-managed file belongs in `%PROGRAMDATA%\KidChat` in production or `%PROGRAMDATA%\KidChatDev` in development. Resolve the directory through `src/main/managed-configuration.ts` using the operating-system environment and packaged mode, and append a fixed filename. The matching production installer convention is `KID_ADMIN_DIRECTORY` in `assets/installer.nsh`.
+- **Installation:** the Windows default installation directory is `KidChat`, independently of the application, executable, and shortcut name `KID-Chat-Desktop`. The installer preserves existing installation locations during upgrades and supports choosing a custom location.
 - `policy.json` belongs in that same administrator directory when its implementation is integrated. This branch has no policy loader/schema/default and the user explicitly excluded it from this change. No policy file or policy behaviour is added here.
 
-The previous `%APPDATA%\KID-Chat-Desktop` and `%PROGRAMDATA%\KID-Chat-Desktop` paths are no longer loaded. If custom files have already been deployed there, KID/IT should transfer their desired contents to the new locations before rollout. The application does not copy or delete administrator configuration from the old directory, and does not overwrite a personal file already present in the active profile.
+The previous `%APPDATA%\xyz.chatbox.*`, `%APPDATA%\xyz.chatboxapp.*`, `%APPDATA%\KID-Chat-Desktop`, `%APPDATA%\KID-Chat-Desktop-DEV`, and `%PROGRAMDATA%\KID-Chat-Desktop` paths are no longer loaded by default. If data or custom files have already been deployed there, KID/IT should transfer their desired contents to the new locations before rollout. The application does not copy or delete configuration from the old directories, and does not overwrite a personal file already present in the active profile.
 
 ## Default sources
 

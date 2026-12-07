@@ -22,11 +22,11 @@ export class InstructionFiles {
   readonly administratorPath: string | null
   private writes: Promise<unknown> = Promise.resolve()
 
-  constructor(userData: string, programData: string | undefined, platform = process.platform) {
+  constructor(userData: string, programData: string | undefined, platform = process.platform, isPackaged = true) {
     if (!path.isAbsolute(userData)) throw new Error('Invalid userData directory')
     this.personalDirectory = userData
     this.personalPath = path.join(this.personalDirectory, 'AGENTS.md')
-    const administratorDirectory = administratorConfigurationDirectory(programData, platform)
+    const administratorDirectory = administratorConfigurationDirectory(programData, platform, isPackaged)
     this.administratorPath = administratorDirectory ? path.join(administratorDirectory, 'AGENTS.md') : null
     if (this.administratorPath?.toLowerCase() === this.personalPath.toLowerCase())
       throw new Error('Administrator and personal instruction paths must be distinct')

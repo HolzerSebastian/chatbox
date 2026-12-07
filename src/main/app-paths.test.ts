@@ -33,12 +33,12 @@ describe('desktop app paths', () => {
   })
 
   it.each([
-    [false, 'KID-Chat-Desktop-DEV'],
-    [true, 'KID-Chat-Desktop'],
-  ] as const)('configures the profile and logs for packaged=%s', async (isPackaged, name) => {
+    [false, 'KID-Chat-Desktop-DEV', 'KidChatDev'],
+    [true, 'KID-Chat-Desktop', 'KidChat'],
+  ] as const)('configures the profile and logs for packaged=%s', async (isPackaged, name, folder) => {
     app.isPackaged = isPackaged
     await import('./app-paths')
-    const profile = path.resolve('test-appdata', name)
+    const profile = path.resolve('test-appdata', folder)
     expect(app.setName).toHaveBeenCalledWith(name)
     expect(app.getPath).toHaveBeenCalledWith('appData')
     expect(mkdirSync).toHaveBeenCalledWith(profile, { recursive: true })
@@ -47,7 +47,7 @@ describe('desktop app paths', () => {
       ['sessionData', profile],
     ])
     expect(app.setAppLogsPath).toHaveBeenCalledOnce()
-    expect(app.setAppLogsPath).toHaveBeenCalledWith(undefined)
+    expect(app.setAppLogsPath).toHaveBeenCalledWith(path.join(profile, 'logs'))
   })
 
   it('keeps an explicit command-line profile isolated', async () => {
@@ -56,6 +56,7 @@ describe('desktop app paths', () => {
     await import('./app-paths')
     expect(app.setPath).toHaveBeenCalledWith('userData', profile)
     expect(app.getPath).not.toHaveBeenCalled()
+    expect(app.setAppLogsPath).toHaveBeenCalledWith(path.join(profile, 'logs'))
   })
 
   it('uses the validated QA profile', async () => {
