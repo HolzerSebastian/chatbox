@@ -1,5 +1,5 @@
 import { buildContext, flattenToolCallPartsToText, selectMessagesBeforeTarget } from '@shared/context'
-import type { AttachmentPolicy } from '@shared/context/attachments'
+import { attachmentRagPolicy, type AttachmentPolicy } from '@shared/context/attachments'
 import type { Message, MessageContentParts } from '@shared/types'
 import type { MemoryToolContext } from '@shared/types/agent-persona'
 import { resolveReasoningReplayPolicy } from '@shared/utils/reasoning-control'
@@ -64,6 +64,8 @@ export class BasicGenerationPreparation<TContext> implements GenerationPreparati
 
   async prepare(request: GenerationPreparationRequest<TContext>) {
     const attachmentPolicy: AttachmentPolicy = {
+      ...attachmentRagPolicy(request.globalSettings),
+      sessionRetrievalEnabled: false,
       ...this.options.attachmentPolicy,
       modelSupportToolUseForFile: false,
       sandboxMode: false,

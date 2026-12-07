@@ -1,12 +1,14 @@
-import { app } from 'electron'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { app } from 'electron'
 import { getModel } from '../../shared/models'
 import type { ModelInterface } from '../../shared/models/types'
 import { createAfetch } from '../../shared/request/request'
 import type { SessionSettings } from '../../shared/types'
 import type { ApiRequestOptions, ModelDependencies } from '../../shared/types/adapters'
+import { instructionFiles } from '../kid-instructions'
+import { desktopSessionFetch } from '../main-fetch'
 import { getConfig, getSettings } from '../store-node'
 import { sentry } from './sentry'
 
@@ -19,9 +21,10 @@ export async function createModelDependencies(): Promise<ModelDependencies> {
     version: app.getVersion(),
   }
 
-  const afetch = createAfetch(platformInfo)
+  const afetch = createAfetch(platformInfo, desktopSessionFetch)
 
   return {
+    readPersistentInstructions: () => instructionFiles().persistent(),
     storage: {
       async saveImage(folder: string, dataUrl: string): Promise<string> {
         // 将图片写入 /tmp 目录下的临时文件
@@ -52,7 +55,7 @@ export async function createModelDependencies(): Promise<ModelDependencies> {
         return afetch(url, init, options)
       },
       async apiRequest(options: ApiRequestOptions) {
-        const response = await fetch(options.url, {
+        const response = await desktopSessionFetch(options.url, {
           method: options.method || 'GET',
           headers: options.headers,
           body: options.body,

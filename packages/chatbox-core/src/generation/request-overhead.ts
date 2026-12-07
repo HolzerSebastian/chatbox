@@ -1,3 +1,4 @@
+import { isPersistentInstructionMessage } from '@shared/services/kid-instructions'
 import { getMessageText } from '@shared/utils/message'
 import { asSchema, type ModelMessage, type ToolSet } from 'ai'
 import type { RequestOverheadTokens } from '../application/context/CompactionService'
@@ -23,7 +24,7 @@ export async function estimateRequestOverheadTokens(options: {
   countMessage(message: ModelMessage): number
 }): Promise<RequestOverheadTokens> {
   const requestSystem = estimateModelMessagesTokens(
-    options.requestMessages.filter((message) => message.role === 'system'),
+    options.requestMessages.filter((message) => message.role === 'system' || isPersistentInstructionMessage(message)),
     options.countMessage
   )
   const historySystem = options.historyMessages

@@ -7,6 +7,8 @@ import {
 import { validatedToolSchema } from '@shared/validated-tool-schema'
 import type { ToolSet } from 'ai'
 import platform from '@/platform'
+import { settingsStore } from '@/stores/settingsStore'
+import { escapeContextText, renderRagContext } from '@shared/session-attachment-rag/context-prompt'
 import { asRecord, contentOrErrorText, toTextModelOutput } from './model-output'
 
 const PREVIEW_FILE_COUNT = 50
@@ -80,7 +82,7 @@ function formatSearch(output: KnowledgeBaseSearchOutput): string {
   return output.results
     .map((result, index) => {
       const file = result.file ? ` (file has ${describeFile(result.file)})` : ''
-      return [
+      const text = [
         `Result ${index + 1}`,
         `Source: ${result.filename}`,
         `File ID: ${result.fileId}`,
@@ -89,6 +91,7 @@ function formatSearch(output: KnowledgeBaseSearchOutput): string {
         'Text:',
         result.text,
       ].join('\n')
+      return `<source id="knowledge-base:file:${result.fileId}:chunk:${result.chunkIndex}">\n${escapeContextText(text)}\n</source>`
     })
     .join('\n\n')
 }
@@ -98,7 +101,12 @@ function formatRead(output: KnowledgeBaseReadOutput): string {
   const last = output.chunks[output.chunks.length - 1]?.chunkIndex
   const header = `File: ${output.filename} (ID ${output.fileId}, ${describeFile(output.file)})`
   if (first === undefined || last === undefined) return `${header}\nNo chunks found in the requested range.`
-  const body = output.chunks.map((chunk) => `[Chunk ${chunk.chunkIndex}]\n${chunk.text}`).join('\n\n')
+  const body = output.chunks
+    .map(
+      (chunk) =>
+        `<source id="knowledge-base:file:${output.fileId}:chunk:${chunk.chunkIndex}">\n${escapeContextText(`[Chunk ${chunk.chunkIndex}]\n${chunk.text}`)}\n</source>`
+    )
+    .join('\n\n')
   const next =
     last < output.file.indexedChunks - 1
       ? `\n\n[Next chunk: ${last + 1}]`
@@ -220,7 +228,16 @@ export async function getToolSet(knowledgeBaseId: number, knowledgeBaseName: str
       return search(knowledgeBaseId, input.query)
     },
     toModelOutput: (options: { toolCallId: string; input: unknown; output: unknown }) =>
-      toTextModelOutput((output) => formatOutput(knowledgeBaseCommandOf(options.input), output))(options),
+      toTextModelOutput((output) => {
+        const input = options.input as KnowledgeBaseToolInput
+        const formatted = formatOutput(knowledgeBaseCommandOf(input), output)
+        const results = asRecord(output)?.results
+        const chunks = asRecord(output)?.chunks
+        return (input.command === 'search' && Array.isArray(results) && results.length > 0) ||
+          (input.command === 'read' && Array.isArray(chunks) && chunks.length > 0)
+          ? renderRagContext(settingsStore.getState().rag, formatted, input.query ?? '')
+          : formatted
+      })(options),
   }
   return { tools: { [KNOWLEDGE_BASE_TOOL_NAME]: tool } }
 }

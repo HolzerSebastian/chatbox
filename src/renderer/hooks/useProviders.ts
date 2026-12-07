@@ -4,7 +4,9 @@ import { ModelProviderEnum, type ProviderInfo } from '@shared/types'
 import { useCallback, useMemo } from 'react'
 import { enrichModelsFromRegistry, useModelRegistryVersion } from '@/packages/model-registry'
 import platform from '@/platform'
+import { useAuthInfoStore } from '@/stores/authInfoStore'
 import { useSettingsStore } from '@/stores/settingsStore'
+import { isChatboxAIConfigured } from '@/utils/chatbox-ai-configured'
 import useChatboxAIModels from './useChatboxAIModels'
 
 export const useProviders = () => {
@@ -15,6 +17,7 @@ export const useProviders = () => {
   const customProviders = useSettingsStore((state) => state.customProviders)
   const favoritedModelsSetting = useSettingsStore((state) => state.favoritedModels)
   const licenseKey = useSettingsStore((state) => state.licenseKey)
+  const accessToken = useAuthInfoStore((state) => state.accessToken)
   const providerSettingsMap = useSettingsStore((state) => state.providers)
 
   const allProviderBaseInfos = useMemo(() => [...SystemProviders(), ...(customProviders || [])], [customProviders])
@@ -23,7 +26,8 @@ export const useProviders = () => {
       allProviderBaseInfos
         .map((p) => {
           const providerSettings = mergeSharedOAuthProviderSettings(p.id, providerSettingsMap)
-          if (p.id === ModelProviderEnum.ChatboxAI && licenseKey) {
+          if (p.id === ModelProviderEnum.ChatboxAI) {
+            if (!isChatboxAIConfigured(licenseKey, accessToken)) return null
             return {
               ...p,
               ...providerSettings,
@@ -49,7 +53,7 @@ export const useProviders = () => {
           }
         })
         .filter((p) => !!p),
-    [providerSettingsMap, allProviderBaseInfos, chatboxAIModels, licenseKey]
+    [providerSettingsMap, allProviderBaseInfos, chatboxAIModels, licenseKey, accessToken]
   )
 
   const favoritedModels = useMemo(

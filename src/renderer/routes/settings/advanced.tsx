@@ -5,6 +5,7 @@ import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { isValidProxyAddress } from '@/components/settings/proxy-address'
+import { AdminSettingsExport } from '@/components/settings/AdminSettingsExport'
 import { SettingRow, SettingsPage, SettingsSection } from '@/components/settings/SettingsLayout'
 import { useFieldDraft } from '@/hooks/useFieldDraft'
 import platform from '@/platform'
@@ -146,6 +147,9 @@ export function RouteComponent() {
     <SettingsPage title={t('Advanced')} description={t('Network, diagnostics and privacy.')}>
       <SettingsSection title={t('Network')}>
         <ProxyRow />
+      </SettingsSection>
+      <SettingsSection title={t('Administration')}>
+        <SettingRow id="admin-settings-export" label={t('Admin Settings Export')} control={<AdminSettingsExport />} />
       </SettingsSection>
     </SettingsPage>
   )

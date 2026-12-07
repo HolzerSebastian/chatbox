@@ -1,9 +1,9 @@
-import { Box, Flex } from '@mantine/core'
+import { Box, FileButton, Flex } from '@mantine/core'
 import { SystemProviders } from '@shared/defaults'
 import type { ModelProviderEnum, ProviderInfo, ProviderSettings } from '@shared/types'
 import { createFileRoute, Outlet, useNavigate, useRouterState } from '@tanstack/react-router'
 import { zodValidator } from '@tanstack/zod-adapter'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { z } from 'zod'
 import { AddProviderModal } from '@/components/settings/provider/AddProviderModal'
@@ -55,6 +55,7 @@ export function RouteComponent() {
   }, [providers])
 
   const [newProviderModalOpened, setNewProviderModalOpened] = useState(false)
+  const resetFileInput = useRef<() => void>(null)
 
   const handleOpenSpotlight = useCallback(() => {
     providerSpotlight.open()
@@ -86,6 +87,7 @@ export function RouteComponent() {
     existingProvider,
     checkExistingProvider,
     handleClipboardImport,
+    handleFileImport,
     handleCancelImport,
   } = useProviderImport(providers)
 
@@ -163,13 +165,25 @@ export function RouteComponent() {
         existingProvider={existingProvider}
       />
 
-      <ProviderSpotlight
-        allSystemProviders={allSystemProviders}
-        onSelectProvider={handleSelectProvider}
-        onAddCustomProvider={handleAddCustomProvider}
-        onImportProvider={handleClipboardImport}
-        isImporting={isImporting}
-      />
+      <FileButton
+        accept=".json,application/json"
+        resetRef={resetFileInput}
+        onChange={(file) => {
+          void handleFileImport(file)
+          resetFileInput.current?.()
+        }}
+      >
+        {({ onClick }) => (
+          <ProviderSpotlight
+            allSystemProviders={allSystemProviders}
+            onSelectProvider={handleSelectProvider}
+            onAddCustomProvider={handleAddCustomProvider}
+            onImportProvider={handleClipboardImport}
+            onImportFile={onClick}
+            isImporting={isImporting}
+          />
+        )}
+      </FileButton>
     </Flex>
   )
 }

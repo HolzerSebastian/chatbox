@@ -40,13 +40,28 @@ export function subscribeSkillsChanged(listener: () => void): () => void {
 }
 
 export const skillsController = {
-  discoverSkills(): Promise<SkillInfo[]> {
-    return window.electronAPI.invoke('skills:discover')
+  async discoverSkills(directories?: string[]): Promise<SkillInfo[]> {
+    const global: SkillInfo[] = await window.electronAPI.invoke('skills:discover')
+    if (!directories?.length) return global
+    const workspace: SkillInfo[] = await window.electronAPI.invoke('skills:discover-workspace', directories)
+    return [...global, ...workspace.filter((skill) => !global.some((candidate) => candidate.name === skill.name))]
   },
 
   loadSkill(
-    name: string
-  ): Promise<{ metadata: SkillMetadata; body: string; skillRoot?: string; files?: string[] } | null> {
+    name: string,
+    directories?: string[]
+  ): Promise<{
+    metadata: SkillMetadata
+    body: string
+    skillRoot?: string
+    files?: string[]
+    workspaceDirectory?: string
+  } | null> {
+    if (directories?.length) {
+      return window.electronAPI
+        .invoke('skills:load-workspace', name, directories)
+        .then((result) => result ?? window.electronAPI.invoke('skills:load', name))
+    }
     return window.electronAPI.invoke('skills:load', name)
   },
 

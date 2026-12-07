@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { StorageKeyGenerator } from '@/storage/StoreStorage'
 import type { PreConstructedMessageState } from '../../types/input-box'
-import { cleanupFile, onFileProcessed } from './preprocessState'
+import { afterAttachmentPaint, cleanupFile, onFileProcessed } from './preprocessState'
 
 vi.mock('@/platform', () => ({
   default: {
@@ -62,6 +62,31 @@ describe('cleanupFile', () => {
     expect(next.preprocessingStatus.files[originalFileKey]).toBeUndefined()
     expect(fileKeyAfterPathLookup).toBe(originalFileKey)
     expect(next.preprocessingPromises.files.has(originalFileKey)).toBe(false)
+  })
+})
+
+describe('attachment preparation scheduling', () => {
+  it('waits for a paint opportunity before starting preparation', async () => {
+    vi.useFakeTimers()
+    let paint: FrameRequestCallback | undefined
+    vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => {
+      paint = callback
+    })
+    try {
+      const prepare = vi.fn(async () => 'prepared')
+      const promise = afterAttachmentPaint(prepare)
+      await Promise.resolve()
+      expect(prepare).not.toHaveBeenCalled()
+      paint?.(0)
+      await Promise.resolve()
+      expect(prepare).not.toHaveBeenCalled()
+      await vi.runAllTimersAsync()
+      expect(await promise).toBe('prepared')
+      expect(prepare).toHaveBeenCalledOnce()
+    } finally {
+      vi.useRealTimers()
+      vi.unstubAllGlobals()
+    }
   })
 })
 

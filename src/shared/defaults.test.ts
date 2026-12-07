@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { chatSessionSettings, getDefaultPrompt, newConfigs, pictureSessionSettings, settings } from './defaults'
+import { DEFAULT_USER_SYSTEM_PROMPT } from './kid-defaults'
 import { CLAUDE_CLASSIC_INTERFACE_COLORS, DEFAULT_INTERFACE_COLORS } from './theme-colors'
 import { ModelProviderEnum, type SessionSettings, type Settings, SettingsSchema, Theme } from './types'
 
@@ -125,7 +126,7 @@ describe('defaults', () => {
   })
 
   it('getDefaultPrompt() returns expected string', () => {
-    expect(getDefaultPrompt()).toBe('You are a helpful assistant.')
+    expect(getDefaultPrompt()).toBe(DEFAULT_USER_SYSTEM_PROMPT)
   })
 
   it('chatSessionSettings() returns provider and modelId', () => {

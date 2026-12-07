@@ -103,6 +103,8 @@ win:
 
 nsis:
   shortcutName: KID-Chat Desktop
+  # Administrator configuration is installed in ProgramData; installation requires elevation.
+  perMachine: true
   oneClick: false
   allowToChangeInstallationDirectory: true
   include: assets/installer.nsh

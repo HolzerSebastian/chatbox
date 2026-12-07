@@ -1,6 +1,6 @@
 import deepmerge from 'deepmerge'
 import { createDefaultSettings } from './settings-defaults'
-import { type Settings, SettingsSchema } from './settings-schema'
+import { resolveRagSettings, type Settings, SettingsSchema } from './settings-schema'
 
 export function mergeSettingsWithDefaults(persisted: unknown): Settings {
   const persistedSettings =
@@ -8,6 +8,7 @@ export function mergeSettingsWithDefaults(persisted: unknown): Settings {
   const mergedSettings = deepmerge<Settings, Partial<Settings>>(createDefaultSettings(), persistedSettings, {
     arrayMerge: (_target, source) => source,
   })
+  mergedSettings.rag = resolveRagSettings(persistedSettings.rag)
   const parsedSettings = SettingsSchema.safeParse(mergedSettings)
   return parsedSettings.success ? parsedSettings.data : mergedSettings
 }

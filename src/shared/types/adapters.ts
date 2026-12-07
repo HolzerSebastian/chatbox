@@ -1,5 +1,5 @@
-import type { SentryAdapter } from '../utils/sentry_adapter'
 import type { OAuthCredentials } from '../oauth/types'
+import type { SentryAdapter } from '../utils/sentry_adapter'
 
 /** Minimal cross-host shape used when a signal is only forwarded or inspected. */
 export interface AbortSignalLike {
@@ -37,6 +37,8 @@ export interface RequestAdapter {
 }
 
 export interface ModelDependencies {
+  /** Desktop host loads fixed-path persistent instructions fresh for every request. */
+  readPersistentInstructions?(): Promise<import('./kid-instructions').PersistentInstructions>
   request: RequestAdapter
   storage: StorageAdapter
   sentry: SentryAdapter

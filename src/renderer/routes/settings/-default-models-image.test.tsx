@@ -10,6 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 const mocks = vi.hoisted(() => ({
   models: undefined as unknown as LastUsedModelStore,
   chatbox: false,
+  hash: '',
   settings: {
     providers: {},
     customProviders: [],
@@ -104,6 +105,7 @@ vi.mock('@/utils/model-tester', () => ({ pingModel: vi.fn() }))
 vi.mock('@/platform', () => ({ default: { type: 'desktop', isDesktopLike: true } }))
 vi.mock('@tanstack/react-router', () => ({
   createFileRoute: () => (options: unknown) => options,
+  useLocation: () => ({ hash: mocks.hash }),
   Link: ({ children }: { children: ReactNode }) => <a>{children}</a>,
 }))
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }))
@@ -113,6 +115,7 @@ import { RouteComponent } from './default-models'
 describe('Default image models', () => {
   beforeEach(() => {
     mocks.chatbox = false
+    mocks.hash = ''
     mocks.settings.licenseKey = undefined
     mocks.models.setState({ picture: { provider: 'custom', modelId: 'generate' }, pictureEditing: undefined })
     vi.stubGlobal(
@@ -121,6 +124,26 @@ describe('Default image models', () => {
     )
   })
   afterEach(() => vi.unstubAllGlobals())
+
+  it('jumps to the embedding model when opened from Documents / RAG', () => {
+    mocks.hash = 'model-slot-embedding'
+    const scroll = vi.fn()
+    Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', { configurable: true, value: scroll })
+    vi.useFakeTimers()
+    try {
+      render(
+        <MantineProvider>
+          <RouteComponent />
+        </MantineProvider>
+      )
+      vi.advanceTimersByTime(100)
+      expect(scroll).toHaveBeenCalledWith({ block: 'start' })
+      expect(scroll.mock.instances.at(-1)).toBe(document.getElementById('model-slot-embedding'))
+      expect(document.getElementById('model-slot-rerank')).toBeTruthy()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
 
   it('shows Image Editing below Image generation and saves the two choices independently', () => {
     render(

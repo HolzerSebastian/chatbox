@@ -1,4 +1,5 @@
 import { buildCompactionHandoff, getCompactionHandoffMode } from '@shared/context/compaction-handoff'
+import { isPersistentInstructionMessage } from '@shared/services/kid-instructions'
 import type { TokenizerType } from '@shared/token-estimation/tokenizer'
 import { VIEW_IMAGE_FOLLOW_UP_LABEL_PREFIX } from '@shared/tools/view-image'
 import type { MessageContentParts } from '@shared/types'
@@ -224,7 +225,9 @@ export function rewriteModelMessagesWithSummary(
   keepStartIndex: number,
   language?: string
 ): ModelMessage[] {
-  const leadingSystem = messages.slice(0, keepStartIndex).filter((message) => message.role === 'system')
+  const leadingSystem = messages
+    .slice(0, keepStartIndex)
+    .filter((message) => message.role === 'system' || isPersistentInstructionMessage(message))
   const [next, ...rest] = messages.slice(keepStartIndex)
   const { text } = buildCompactionHandoff(summary, getCompactionHandoffMode(next?.role), language)
   if (next?.role === 'user') {

@@ -1,8 +1,10 @@
+import { DEFAULT_USER_SYSTEM_PROMPT } from '@shared/kid-defaults'
 import { CLAUDE_CLASSIC_INTERFACE_COLORS } from '../../theme-colors'
 import { DEFAULT_ENABLED_BUILTIN_SKILL_NAMES } from '../../types/skills'
 import { type DocumentParserConfig, type Settings, Theme } from './settings-schema'
+import { DEFAULT_RAG_SETTINGS } from './rag-settings'
 
-export const DEFAULT_SYSTEM_PROMPT = 'You are a helpful assistant.'
+export const DEFAULT_SYSTEM_PROMPT = DEFAULT_USER_SYSTEM_PROMPT
 
 export interface SettingsHostDefaults {
   isDesktopLike: boolean
@@ -60,6 +62,7 @@ export function createDefaultSettings(): Settings {
     autoUpdate: false,
     betaUpdate: false,
     defaultEmbeddingModel: undefined,
+    rag: { ...DEFAULT_RAG_SETTINGS },
     defaultRerankModel: undefined,
     shortcuts: {
       quickToggle: 'Alt+`',

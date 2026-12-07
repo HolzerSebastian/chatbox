@@ -1,33 +1,21 @@
 import type { EmbeddingModel } from 'ai'
-import { CohereClient } from 'cohere-ai'
+import { createRerankClient, getTextEmbeddingModel } from '../../shared/models/rag-inference'
+import { createFetchWithProxy } from '../../shared/models/utils/fetch-proxy'
+import { resolveEffectiveApiKey } from '../../shared/oauth'
 import { getProviderSettings } from '../../shared/models'
-import { DashScopeRerankClient, isDashScopeHost } from './dashscope-rerank-client'
-import type { CallChatCompletionOptions, ModelInterface } from '../../shared/models/types'
 import { getChatboxAPIOrigin } from '../../shared/request/chatboxai_pool'
 import { SessionSettingsSchema } from '../../shared/types'
 import { parseKnowledgeBaseModelString } from '../../shared/utils/knowledge-base-model-parser'
-import { createModel } from '../adapters'
+import { createModelDependencies, createModel } from '../adapters'
 
 import { cache } from '../cache'
+import { configureIndexingModel } from '../rag-indexing'
 import { getDefaultEmbeddingModelString, getDefaultRerankModelString } from '../rag-default-models'
 import { getSettings, store } from '../store-node'
 import { getLogger } from '../util'
 import { getDatabase } from './db'
 
 const log = getLogger('knowledge-base:model-providers')
-
-interface EmbeddingCapableModel {
-  getTextEmbeddingModel(options: CallChatCompletionOptions): EmbeddingModel
-}
-
-function getTextEmbeddingModel(model: ModelInterface): EmbeddingModel {
-  const maybeGetTextEmbeddingModel = (model as unknown as Partial<EmbeddingCapableModel>).getTextEmbeddingModel
-  if (typeof maybeGetTextEmbeddingModel !== 'function') {
-    throw new Error(`Model ${model.modelId} does not support text embeddings`)
-  }
-
-  return maybeGetTextEmbeddingModel.call(model, {})
-}
 
 export async function createEmbeddingProviderFromModelString(modelString: string): Promise<EmbeddingModel> {
   const parsed = parseKnowledgeBaseModelString(modelString)
@@ -38,7 +26,28 @@ export async function createEmbeddingProviderFromModelString(modelString: string
   const { providerId, modelId } = parsed
   const modelSettings = getMergedSettings(providerId, modelId)
   const model = await createModel(modelSettings)
-  return getTextEmbeddingModel(model)
+  const embedding = getTextEmbeddingModel(model)
+  const apiHost = (model as unknown as { options?: { apiHost?: string } }).options?.apiHost
+  configureIndexingModel(embedding, {
+    ragSettings: () => getSettings().rag,
+    providerId,
+    apiHost,
+    settings: {
+      settings: modelSettings,
+      modelOptions: (model as unknown as { options?: unknown }).options,
+    },
+  })
+  let endpoint: string | undefined
+  try {
+    if (apiHost) {
+      const url = new URL(`${apiHost.replace(/\/+$/, '')}/embeddings`)
+      endpoint = `${url.origin}${url.pathname}`
+    }
+  } catch {
+    // Request construction will report invalid URLs; never log raw URLs with credentials.
+  }
+  console.info('[RAG] Embedding provider resolved', { providerId, modelId, endpoint })
+  return embedding
 }
 
 function getMergedSettings(providerId: string, modelId: string) {
@@ -76,59 +85,51 @@ function getMergedSettings(providerId: string, modelId: string) {
 }
 
 export async function getEmbeddingProvider(kbId: number) {
-  return cache(
-    `kb:embedding:${kbId}`,
-    async () => {
-      try {
-        const db = getDatabase()
-        const rs = await db.execute('SELECT * FROM knowledge_base WHERE id = ?', [kbId])
+  try {
+    const db = getDatabase()
+    const rs = await db.execute('SELECT * FROM knowledge_base WHERE id = ?', [kbId])
 
-        if (!rs.rows[0]) {
-          const error = new Error(`Knowledge base ${kbId} not found`)
-          log.error(`[MODEL] Knowledge base not found: ${kbId}`)
+    if (!rs.rows[0]) {
+      const error = new Error(`Knowledge base ${kbId} not found`)
+      log.error(`[MODEL] Knowledge base not found: ${kbId}`)
 
-          throw error
-        }
-
-        const embeddingModel =
-          (rs.rows[0].embedding_model as string | undefined) || getDefaultEmbeddingModelString(getSettings())
-        if (!embeddingModel) {
-          log.error(`kb:embedding:${kbId} embeddingModel not set`)
-          const error = new Error('embeddingModel not set')
-
-          throw error
-        }
-
-        const parsed = parseKnowledgeBaseModelString(embeddingModel)
-        if (!parsed) {
-          const error = new Error(`Invalid embedding model format: ${embeddingModel}`)
-          log.error(`[MODEL] Invalid embedding model format: ${embeddingModel}`)
-
-          throw error
-        }
-        return createEmbeddingProviderFromModelString(embeddingModel)
-      } catch (error: unknown) {
-        const errMsg =
-          error instanceof Error
-            ? error.message
-            : typeof error === 'object' &&
-                error !== null &&
-                'message' in error &&
-                typeof (error as Record<string, unknown>).message === 'string'
-              ? ((error as Record<string, unknown>).message as string)
-              : String(error)
-        log.error(`[MODEL] Failed to get embedding provider for kb ${kbId}:`, error)
-
-        // Only report unexpected errors to Sentry (not configuration errors)
-        if (!errMsg.includes('not set') && !errMsg.includes('not found')) {
-        }
-        throw error
-      }
-    },
-    {
-      ttl: 1000 * 60, // 1 minute
+      throw error
     }
-  )
+
+    const embeddingModel =
+      (rs.rows[0].embedding_model as string | undefined) || getDefaultEmbeddingModelString(getSettings())
+    if (!embeddingModel) {
+      log.error(`kb:embedding:${kbId} embeddingModel not set`)
+      const error = new Error('embeddingModel not set')
+
+      throw error
+    }
+
+    const parsed = parseKnowledgeBaseModelString(embeddingModel)
+    if (!parsed) {
+      const error = new Error(`Invalid embedding model format: ${embeddingModel}`)
+      log.error(`[MODEL] Invalid embedding model format: ${embeddingModel}`)
+
+      throw error
+    }
+    return createEmbeddingProviderFromModelString(embeddingModel)
+  } catch (error: unknown) {
+    const errMsg =
+      error instanceof Error
+        ? error.message
+        : typeof error === 'object' &&
+            error !== null &&
+            'message' in error &&
+            typeof (error as Record<string, unknown>).message === 'string'
+          ? ((error as Record<string, unknown>).message as string)
+          : String(error)
+    log.error(`[MODEL] Failed to get embedding provider for kb ${kbId}:`, error)
+
+    // Only report unexpected errors to Sentry (not configuration errors)
+    if (!errMsg.includes('not set') && !errMsg.includes('not found')) {
+    }
+    throw error
+  }
 }
 
 // Return vision model, constructed with createModel
@@ -186,70 +187,60 @@ export async function getVisionProvider(kbId: number) {
 }
 
 export async function getRerankProvider(kbId: number) {
-  return cache(
-    `kb:rerank:${kbId}`,
-    async () => {
-      try {
-        const db = getDatabase()
-        const rs = await db.execute('SELECT * FROM knowledge_base WHERE id = ?', [kbId])
+  try {
+    const db = getDatabase()
+    const rs = await db.execute('SELECT * FROM knowledge_base WHERE id = ?', [kbId])
 
-        if (!rs.rows[0]) {
-          const error = new Error(`Knowledge base ${kbId} not found`)
-          log.error(`[MODEL] Knowledge base not found: ${kbId}`)
-          throw error
-        }
-
-        const rerankModel =
-          (rs.rows[0].rerank_model as string | undefined) || getDefaultRerankModelString(getSettings())
-        if (!rerankModel) {
-          return null
-        }
-
-        const parsed = parseKnowledgeBaseModelString(rerankModel)
-        if (!parsed) {
-          const error = new Error(`Invalid rerank model format: ${rerankModel}`)
-          log.error(`[MODEL] Invalid rerank model format: ${rerankModel}`)
-
-          throw error
-        }
-
-        const { providerId, modelId } = parsed
-        const sessionSettings = getMergedSettings(providerId, modelId)
-        const { providerSetting, formattedApiHost } = getProviderSettings(sessionSettings, getSettings())
-
-        let apiHost = formattedApiHost
-        let token = providerSetting.apiKey
-        if (providerId === 'chatbox-ai') {
-          apiHost = getChatboxAPIOrigin()
-          token = store.get('settings.licenseKey')
-        }
-
-        const client = isDashScopeHost(apiHost)
-          ? new DashScopeRerankClient({ apiHost, token })
-          : new CohereClient({
-              environment: apiHost,
-              token,
-            })
-        return { client, modelId }
-      } catch (error: unknown) {
-        const errMsg =
-          error instanceof Error
-            ? error.message
-            : typeof error === 'object' &&
-                error !== null &&
-                'message' in error &&
-                typeof (error as Record<string, unknown>).message === 'string'
-              ? ((error as Record<string, unknown>).message as string)
-              : String(error)
-        log.error(`[MODEL] Failed to get rerank provider for kb ${kbId}:`, error)
-
-        if (!errMsg.includes('not set') && !errMsg.includes('not found')) {
-        }
-        throw error
-      }
-    },
-    {
-      ttl: 1000 * 60, // 1 minute
+    if (!rs.rows[0]) {
+      const error = new Error(`Knowledge base ${kbId} not found`)
+      log.error(`[MODEL] Knowledge base not found: ${kbId}`)
+      throw error
     }
-  )
+
+    const rerankModel = (rs.rows[0].rerank_model as string | undefined) || getDefaultRerankModelString(getSettings())
+    if (!rerankModel) {
+      return null
+    }
+
+    const parsed = parseKnowledgeBaseModelString(rerankModel)
+    if (!parsed) {
+      const error = new Error(`Invalid rerank model format: ${rerankModel}`)
+      log.error(`[MODEL] Invalid rerank model format: ${rerankModel}`)
+
+      throw error
+    }
+
+    const { providerId, modelId } = parsed
+    const sessionSettings = getMergedSettings(providerId, modelId)
+    const { providerSetting, formattedApiHost } = getProviderSettings(sessionSettings, getSettings())
+
+    let apiHost = formattedApiHost
+    let token = resolveEffectiveApiKey(providerSetting, 'desktop')
+    if (providerId === 'chatbox-ai') {
+      apiHost = getChatboxAPIOrigin()
+      token = store.get('settings.licenseKey')
+    }
+
+    const client = createRerankClient({
+      apiHost,
+      token,
+      fetch: createFetchWithProxy(providerSetting.useProxy, await createModelDependencies()),
+    })
+    return { client, modelId }
+  } catch (error: unknown) {
+    const errMsg =
+      error instanceof Error
+        ? error.message
+        : typeof error === 'object' &&
+            error !== null &&
+            'message' in error &&
+            typeof (error as Record<string, unknown>).message === 'string'
+          ? ((error as Record<string, unknown>).message as string)
+          : String(error)
+    log.error(`[MODEL] Failed to get rerank provider for kb ${kbId}:`, error)
+
+    if (!errMsg.includes('not set') && !errMsg.includes('not found')) {
+    }
+    throw error
+  }
 }

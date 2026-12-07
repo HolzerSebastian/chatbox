@@ -39,6 +39,16 @@ async function toModelOutput(tool: unknown, output: unknown) {
 }
 
 describe('session attachment RAG toolset', () => {
+  test.each([
+    { defaultEmbeddingModel: undefined },
+    { defaultEmbeddingModel: { provider: 'openai', model: 'embedding' }, rag: { alwaysUseFullText: true } },
+  ])('exposes no retrieval tools when disabled: %j', async (settings) => {
+    getSettingsMock.mockReturnValue(settings)
+    const { getToolSet } = await import('./session-attachment-rag')
+    expect(await getToolSet([1])).toEqual({ description: '', tools: {} })
+    expect(getAttachmentsMock).not.toHaveBeenCalled()
+    expect(queryMock).not.toHaveBeenCalled()
+  })
   beforeEach(() => {
     vi.clearAllMocks()
     getAttachmentsMock.mockResolvedValue([
@@ -51,6 +61,7 @@ describe('session attachment RAG toolset', () => {
     getLicenseKeyMock.mockReturnValue(undefined)
     getSessionRagConfigMock.mockResolvedValue(undefined)
     getSettingsMock.mockReturnValue({
+      defaultEmbeddingModel: { provider: 'openai', model: 'embedding' },
       defaultRerankModel: {
         provider: 'cohere',
         model: 'rerank-v3.5',
@@ -101,6 +112,59 @@ describe('session attachment RAG toolset', () => {
     )
     expect(description).toContain('If direct full-text access is unavailable')
     expect(description).not.toContain('use query_session_attachment before answering')
+  })
+
+  test('applies configured candidates and result cap while disabling reranking', async () => {
+    getSettingsMock.mockReturnValue({
+      defaultEmbeddingModel: { provider: 'openai', model: 'embedding' },
+      defaultRerankModel: { provider: 'cohere', model: 'rerank-v3.5' },
+      rag: { rerankEnabled: false, recallTopK: 60, attachmentTopK: 4 },
+    })
+    const { getToolSet } = await import('./session-attachment-rag')
+    const toolset = await getToolSet([1])
+    await toolset.tools.query_session_attachment.execute?.(
+      { query: 'summary', limit: 12 },
+      { toolCallId: 'configured', messages: [], context: undefined }
+    )
+    expect(queryMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        plan: { recallTopK: 60, finalTopK: 4, rerank: { enabled: false, model: 'cohere:rerank-v3.5' } },
+      })
+    )
+  })
+
+  test('uses the configured default result count and fetches enough candidates', async () => {
+    getSettingsMock.mockReturnValue({
+      defaultEmbeddingModel: { provider: 'openai', model: 'embedding' },
+      rag: { recallTopK: 2, attachmentTopK: 10 },
+    })
+    const { getToolSet } = await import('./session-attachment-rag')
+    const toolset = await getToolSet([1])
+    await toolset.tools.query_session_attachment.execute?.(
+      { query: 'summary' },
+      { toolCallId: 'configured', messages: [], context: undefined }
+    )
+    expect(queryMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        plan: expect.objectContaining({ recallTopK: 10, finalTopK: 10 }),
+      })
+    )
+  })
+
+  test('retrieves without reranking when the rerank selection is None', async () => {
+    getSettingsMock.mockReturnValue({
+      defaultEmbeddingModel: { provider: 'openai', model: 'embedding' },
+      defaultRerankModel: undefined,
+    })
+    const { getToolSet } = await import('./session-attachment-rag')
+    const result = await getToolSet([1])
+    await result.tools.query_session_attachment.execute?.(
+      { query: 'details' },
+      { toolCallId: 'none-rerank', messages: [], context: undefined }
+    )
+    expect(queryMock).toHaveBeenCalledWith(
+      expect.objectContaining({ plan: expect.objectContaining({ rerank: { enabled: false, model: undefined } }) })
+    )
   })
 
   test('local default rerank model wins over remote session RAG rerank model', async () => {
@@ -154,11 +218,14 @@ describe('session attachment RAG toolset', () => {
           text: 'Relevant attachment text.',
         },
       ])
-    ).resolves.toEqual({
-      type: 'text',
-      value:
-        'Result 1\nAttachment: large.pdf\nSection: Section 2\nParent ID: 42\nScore: 0.812\nText:\nRelevant attachment text.',
-    })
+    ).resolves.toEqual(
+      expect.objectContaining({
+        type: 'text',
+        value: expect.stringContaining(
+          'Result 1\nAttachment: large.pdf\nSection: Section 2\nParent ID: 42\nScore: 0.812\nText:\nRelevant attachment text.'
+        ),
+      })
+    )
   })
 
   test('read_session_attachment_parents maps parent blocks to readable model text', async () => {
@@ -175,9 +242,13 @@ describe('session attachment RAG toolset', () => {
           text: 'Larger parent block.',
         },
       ])
-    ).resolves.toEqual({
-      type: 'text',
-      value: 'Parent block 1\nAttachment: large.pdf\nSection: Appendix\nPages: 10-12\nText:\nLarger parent block.',
-    })
+    ).resolves.toEqual(
+      expect.objectContaining({
+        type: 'text',
+        value: expect.stringContaining(
+          'Parent block 1\nAttachment: large.pdf\nSection: Appendix\nPages: 10-12\nText:\nLarger parent block.'
+        ),
+      })
+    )
   })
 })

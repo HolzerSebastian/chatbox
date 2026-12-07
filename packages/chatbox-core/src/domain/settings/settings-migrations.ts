@@ -1,6 +1,6 @@
 import deepmerge from 'deepmerge'
 import { createDefaultSettings, getDefaultDocumentParser, type SettingsHostDefaults } from './settings-defaults'
-import { type Settings, SettingsSchema } from './settings-schema'
+import { resolveRagSettings, type Settings, SettingsSchema } from './settings-schema'
 
 export const SETTINGS_PERSIST_VERSION = 9
 
@@ -36,6 +36,9 @@ export function migrateSettings(persisted: unknown, version: number, host: Setti
   const settings = deepmerge<Record<string, unknown>>(createDefaultSettings(), persisted ?? {}, {
     arrayMerge: (_target, source) => source,
   })
+  settings.rag = resolveRagSettings(
+    persisted && typeof persisted === 'object' && 'rag' in persisted ? persisted.rag : undefined
+  )
 
   const shouldRunMigration = (migrationVersion: number) =>
     Number.isInteger(version) && version >= 0 && version <= migrationVersion

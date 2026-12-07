@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, test, vi } from 'vitest'
+import { applyPersistentInstructions } from '@shared/services/kid-instructions'
 
 const { discoverSkillsMock, getSettingsMock, mcpToolsMock, sandboxProviderMock, skillsChangedListeners } = vi.hoisted(
   () => ({
@@ -266,6 +267,70 @@ describe('refreshSessionAttachmentStatuses', () => {
 })
 
 describe('prepareAgentGenerationHarness', () => {
+  test.each(['off', 'on'] as const)(
+    'keeps administrator, personal, workspace and configured prompt sources distinct in %s mode',
+    async (mode) => {
+      const persistent = vi.fn().mockResolvedValue({ administrator: 'ADMIN-MARKER', personal: 'PERSONAL-MARKER' })
+      const readWorkspace = vi
+        .fn()
+        .mockResolvedValue({
+          directories: ['D:/Project'],
+          files: [{ filePath: 'D:/Project/AGENTS.md', content: 'WORKSPACE-MARKER', truncated: false }],
+          skippedDirectoryCount: 0,
+          budgetExhausted: false,
+        })
+      const buildTools = vi
+        .spyOn(toolsBuilder, 'buildToolsForSession')
+        .mockResolvedValue({ tools: {}, instructions: 'NATIVE-TOOLS', skillCatalog: 'LOWER-TRUST-SKILLS' })
+      Object.assign(platform, { readPersistentInstructions: persistent, readWorkspaceInstructions: readWorkspace })
+      try {
+        const prepared = await prepareAgentGenerationHarness({
+          session: createSession(),
+          settings: {
+            provider: ModelProviderEnum.ChatboxAI,
+            modelId: 'test-model',
+            workingDirectories: ['D:/Project'],
+          } as SessionSettings,
+          globalSettings: { injectDefaultMetadata: false, memoryEnabled: false } as Settings,
+          configs: { uuid: 'config-1' } as Config,
+          messages: [
+            { id: 'system', role: 'system', contentParts: [{ type: 'text', text: 'USER-PROMPT-MARKER' }] },
+            { id: 'question', role: 'user', contentParts: [{ type: 'text', text: 'Request' }] },
+          ],
+          targetMsgIx: 2,
+          model: createMockModel({
+            preparePersistentInstructions: async (messages, options) =>
+              applyPersistentInstructions(messages, await persistent(), await options?.workspaceInstructions?.()),
+          }),
+          dependencies: createModelDependencies(),
+          webBrowsing: false,
+          agentModeValue: mode,
+          agentModeLocked: true,
+          agentModeSupported: true,
+          signal: new AbortController().signal,
+          sandboxProviderFactory: () => sandboxProviderMock as unknown as SandboxProvider,
+        })
+        const system = prepared.coreMessages
+          .filter((message) => message.role === 'system')
+          .map((message) => message.content)
+          .join('\n')
+        expect(system).toContain('ADMIN-MARKER')
+        expect(system).toContain('NATIVE-TOOLS')
+        for (const marker of ['PERSONAL-MARKER', 'WORKSPACE-MARKER', 'USER-PROMPT-MARKER', 'LOWER-TRUST-SKILLS']) {
+          expect(system).not.toContain(marker)
+          expect(JSON.stringify(prepared.coreMessages).split(marker)).toHaveLength(2)
+        }
+        expect(buildTools).toHaveBeenCalledWith(
+          expect.anything(),
+          expect.objectContaining({ workspaceInstructionsOverride: '' })
+        )
+        expect(await prepared.chatOptions.workspaceInstructions?.()).toContain('WORKSPACE-MARKER')
+      } finally {
+        Object.assign(platform, { readPersistentInstructions: undefined, readWorkspaceInstructions: undefined })
+        buildTools.mockRestore()
+      }
+    }
+  )
   test('builds compacted prompts while retaining sandbox seeds from the original path', async () => {
     const buildTools = vi.spyOn(toolsBuilder, 'buildToolsForSession')
     const seed = { id: 'old-file', name: 'history.csv', storageKey: 'parsed-history', rawStorageKey: 'raw-history' }

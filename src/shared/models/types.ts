@@ -1,4 +1,4 @@
-import type { JSONValue, ModelMessage, PrepareStepFunction, TextStreamPart, ToolSet } from 'ai'
+import type { EmbeddingModel, JSONValue, ModelMessage, PrepareStepFunction, TextStreamPart, ToolSet } from 'ai'
 import {
   type MessageContentParts,
   type MessageStatus,
@@ -13,6 +13,7 @@ import { z } from 'zod'
 export interface ModelInterface {
   name: string
   modelId: string
+  getTextEmbeddingModel?(options: CallChatCompletionOptions): EmbeddingModel | null
   /**
    * Resolved API family of this model instance. getModel() stamps it from the provider
    * type (builtin/custom providers) or the per-model remote config (ChatboxAI).
@@ -23,6 +24,7 @@ export interface ModelInterface {
   isSupportVision(): boolean
   isSupportToolUse(scope?: ToolUseScope): boolean
   isSupportSystemMessage(): boolean
+  preparePersistentInstructions?(messages: ModelMessage[], options?: ChatStreamOptions): Promise<ModelMessage[]>
   chat: (messages: ModelMessage[], options: CallChatCompletionOptions) => Promise<StreamTextResult>
   chatStream: (messages: ModelMessage[], options: ChatStreamOptions) => AsyncGenerator<ModelStreamPart>
   /** Apply model-specific normalization after a streamed response has completed. */
@@ -94,6 +96,8 @@ export type OnStatusChange = (status: MessageStatus | null) => void
 
 // New types for chatStream() API
 export interface ChatStreamOptions {
+  /** Scoped host loader, reapplied after tool iterations and compaction. */
+  workspaceInstructions?: () => Promise<string>
   sessionId?: string
   /** Whether Agent/Work Mode capabilities are active for this request. */
   agentMode?: boolean

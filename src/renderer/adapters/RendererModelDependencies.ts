@@ -81,6 +81,10 @@ export async function createModelDependencies(
 
   return {
     storage: createStorageAdapter(options),
+    readPersistentInstructions:
+      platformType === 'desktop' && platform.readPersistentInstructions
+        ? () => platform.readPersistentInstructions!()
+        : undefined,
     request: options.request ?? createRequestAdapter(platformInfo, options.apiRequestClient),
     sentry: options.sentry ?? new RendererSentryAdapter(),
     getRemoteConfig: options.getRemoteConfig ?? settingActions.getRemoteConfig,

@@ -30,6 +30,8 @@ export function useRowTokenHistory(options: RowTokenHistoryOptions) {
     request.additionalInstructions,
     request.modelSupportToolUseForFile === true,
     request.sandboxMode === true,
+    request.sessionRetrievalEnabled !== false,
+    request.alwaysUseFullText === true,
     request.language,
     instructionVersion,
   ])

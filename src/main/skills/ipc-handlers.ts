@@ -25,6 +25,7 @@ import {
   type UserExecParams,
 } from './user-exec-runner'
 import { isValidSkillName } from './validation'
+import { discoverWorkspaceSkills } from './workspace'
 
 const log = getLogger('skills:ipc-handlers')
 
@@ -72,6 +73,27 @@ function getOrBuildSkillCache(): Map<string, string> {
 }
 
 export function registerSkillsHandlers() {
+  ipcMain.handle('skills:discover-workspace', (_event, directories: string[]) =>
+    discoverWorkspaceSkills(directories, new Set(buildSkillCache().keys()))
+  )
+  ipcMain.handle('skills:load-workspace', (_event, name: string, directories: string[]) => {
+    if (typeof name !== 'string' || !isValidSkillName(name)) return null
+    // Revalidate scope and rediscover on activation; no shared workspace cache.
+    const skill = discoverWorkspaceSkills(directories, new Set(buildSkillCache().keys())).find(
+      (candidate) => candidate.name === name
+    )
+    if (!skill) return null
+    const parsed = parseSkillFile(path.join(skill.path, 'SKILL.md'), undefined, skill.workspaceDirectory)
+    if (!parsed) return null
+    const { files } = collectSkillFiles(skill.path)
+    return {
+      body: parsed.body,
+      metadata: parsed.metadata,
+      skillRoot: skill.path,
+      files,
+      workspaceDirectory: skill.workspaceDirectory,
+    }
+  })
   // 确保打包种子已落地，保证内置 skill 立即可用（含离线）
   ensureBuiltinSeeded()
   ipcMain.handle('skills:sync-builtin', async (_event, lang?: string) => {

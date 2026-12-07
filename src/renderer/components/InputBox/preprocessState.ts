@@ -101,6 +101,13 @@ export function cleanupLink(prev: PreConstructedMessageState, url: string): PreC
 
 // ----- File helpers -----
 
+// Let the queued attachment render and paint before preparation can do synchronous work.
+export function afterAttachmentPaint<T>(prepare: () => Promise<T>): Promise<T> {
+  return new Promise<void>((resolve) => {
+    requestAnimationFrame(() => setTimeout(resolve, 0))
+  }).then(prepare)
+}
+
 export function markFileProcessing(prev: PreConstructedMessageState, file: File): PreConstructedMessageState {
   const key = StorageKeyGenerator.fileUniqKey(file)
   return {

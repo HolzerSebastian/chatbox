@@ -1,6 +1,6 @@
 import { isBuiltinProviderId } from '@shared/providers'
 import type { CustomProviderBaseInfo, ModelProviderEnum, ProviderInfo, ProviderSettings, Settings } from '@shared/types'
-import { ModelProviderType } from '@shared/types'
+import { ModelProviderType, ProviderSettingsSchema } from '@shared/types'
 
 type ImportedProviderConfig = ProviderInfo | (ProviderSettings & { id: ModelProviderEnum })
 
@@ -24,37 +24,22 @@ export function buildImportedProviderSettingsUpdate(params: {
     (existingProvider && 'name' in existingProvider ? existingProvider.name : '') ||
     ''
   const providerId = importedConfig.id
-  const apiHost = importedConfig.apiHost || existingProvider?.apiHost || ''
-  const apiPath = importedConfig.apiPath || ''
-  const apiKey = importedConfig.apiKey || ''
   const urls = 'urls' in importedConfig ? importedConfig.urls : existingProvider?.urls || {}
   const providerType =
     ('type' in importedConfig ? importedConfig.type : undefined) ||
     (existingProvider && 'type' in existingProvider ? existingProvider.type : undefined) ||
     ModelProviderType.OpenAI
-  const uniqueModels = dedupeModels(importedConfig, existingProvider)
 
-  const credentialFields: Record<string, string> = {}
-  if ('accessKey' in importedConfig && importedConfig.accessKey) {
-    credentialFields.accessKey = importedConfig.accessKey as string
-  }
-  if ('secretKey' in importedConfig && importedConfig.secretKey) {
-    credentialFields.secretKey = importedConfig.secretKey as string
-  }
-  if ('sessionToken' in importedConfig && importedConfig.sessionToken) {
-    credentialFields.sessionToken = importedConfig.sessionToken as string
-  }
-  if ('region' in importedConfig && importedConfig.region) {
-    credentialFields.region = importedConfig.region as string
-  }
+  const importedSettings = Object.fromEntries(
+    Object.keys(ProviderSettingsSchema.shape)
+      .filter((key) => importedConfig[key as keyof ProviderSettings] !== undefined)
+      .map((key) => [key, importedConfig[key as keyof ProviderSettings]])
+  )
 
   const providerSettings = {
     ...providers?.[providerId],
-    apiHost,
-    apiPath,
-    apiKey,
-    ...credentialFields,
-    models: uniqueModels,
+    ...importedSettings,
+    ...(importedConfig.models === undefined ? {} : { models: dedupeModels(importedConfig, existingProvider) }),
   }
 
   if ('isCustom' in importedConfig && importedConfig.isCustom && isBuiltinProviderId(providerId)) {

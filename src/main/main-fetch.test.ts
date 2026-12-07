@@ -23,7 +23,10 @@ describe('mainFetch', () => {
     electronRequest.mockReset()
   })
 
-  it('uses Electron net.request for HarmonyOS builds', async () => {
+  it.each([
+    ['mainFetch', mainFetch],
+    ['desktopSessionFetch', desktopSessionFetch],
+  ] as const)('uses Electron net.request for HarmonyOS through %s', async (_label, fetch) => {
     vi.stubEnv('CHATBOX_BUILD_TARGET', 'harmony_app')
 
     const request = new EventEmitter() as EventEmitter & {
@@ -34,7 +37,7 @@ describe('mainFetch', () => {
     request.abort = vi.fn()
     electronRequest.mockReturnValue(request)
 
-    const responsePromise = mainFetch('https://example.com', {
+    const responsePromise = fetch('https://example.com', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: '{"test":true}',

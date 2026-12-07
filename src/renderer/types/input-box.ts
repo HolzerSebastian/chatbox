@@ -14,6 +14,7 @@ export type AttachmentPreparationResult = {
   rawStorageKey?: string
   localPath?: string
   ragMode?: 'inline' | 'session-retrieval'
+  fullText?: boolean
   parserType?: string
   sessionAttachmentAvailability?: SessionAttachmentAvailability
   sessionAttachmentBlockedReason?: string

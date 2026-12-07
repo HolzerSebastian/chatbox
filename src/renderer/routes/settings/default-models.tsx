@@ -27,8 +27,8 @@ import {
   IconVolume,
   IconWorldWww,
 } from '@tabler/icons-react'
-import { createFileRoute, Link } from '@tanstack/react-router'
-import { forwardRef, useCallback, useMemo, useRef, useState } from 'react'
+import { createFileRoute, Link, useLocation } from '@tanstack/react-router'
+import { forwardRef, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { createModelDependencies } from '@/adapters'
 import { AdaptiveSelect } from '@/components/AdaptiveSelect'
@@ -154,6 +154,12 @@ function idleResults(): Record<ModelRigSlotId, SlotUiState> {
 }
 
 export function RouteComponent() {
+  const { hash } = useLocation()
+  useEffect(() => {
+    if (hash !== 'model-slot-embedding') return
+    const timer = window.setTimeout(() => document.getElementById(hash)?.scrollIntoView({ block: 'start' }), 100)
+    return () => window.clearTimeout(timer)
+  }, [hash])
   const { t } = useTranslation()
   const settings = useSettingsStore((state) => state)
   const setSettings = settings.setSettings
@@ -503,6 +509,7 @@ function SlotCard(props: {
 
   return (
     <Stack
+      id={`model-slot-${props.slotId}`}
       gap="sm"
       p="md"
       className="border border-solid border-chatbox-border-primary rounded-xl bg-chatbox-background-raised"

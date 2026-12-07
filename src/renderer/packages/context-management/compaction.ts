@@ -55,6 +55,8 @@ const compactionService = new CompactionService({
           maxContextMessageCount: sessionSettings.maxContextMessageCount,
           modelSupportToolUseForFile: policy.modelSupportToolUseForFile ?? false,
           sandboxMode: policy.sandboxMode,
+          sessionRetrievalEnabled: policy.sessionRetrievalEnabled,
+          alwaysUseFullText: policy.alwaysUseFullText,
           language: globalSettings.language,
         })
         const budget = resolveCompactionBudget(

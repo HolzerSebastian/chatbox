@@ -2,6 +2,8 @@ import * as chardet from 'chardet'
 import Epub from 'epub'
 import * as fs from 'fs-extra'
 import * as iconv from 'iconv-lite'
+import { performance } from 'node:perf_hooks'
+import path from 'node:path'
 import { isEpubFilePath, isOfficeFilePath, isPdfFilePath } from '../shared/file-extensions'
 import {
   LOCAL_PARSER_FILE_TOO_LARGE_ERROR,
@@ -72,6 +74,25 @@ async function concurrentMap<T, R>(
 }
 
 export async function parseFile(filePath: string) {
+  const start = performance.now()
+  let parsedBytes = 0
+  let outcome = 'failed'
+  try {
+    const content = await parseFileContent(filePath)
+    parsedBytes = Buffer.byteLength(content, 'utf8')
+    outcome = 'done'
+    return content
+  } finally {
+    log.info('[RAG] Document parsing performance', {
+      extension: path.extname(filePath),
+      parsedBytes,
+      outcome,
+      totalMs: performance.now() - start,
+    })
+  }
+}
+
+async function parseFileContent(filePath: string) {
   if (isPdfFilePath(filePath)) {
     try {
       return await parsePdf(filePath)

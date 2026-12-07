@@ -1,5 +1,5 @@
-import { prepareRemoteMCPTools } from '@chatbox/core/mcp'
 import type { PausedMemoryContext } from '@chatbox/core/application/memory'
+import { prepareRemoteMCPTools } from '@chatbox/core/mcp'
 import type { ModelInterface } from '@shared/models/types'
 import type { SandboxSeedAttachment } from '@shared/sandbox/attachment-path'
 import type { SandboxProvider } from '@shared/sandbox-provider'
@@ -32,6 +32,7 @@ import { asRecord, numberField, stringField, toTextModelOutput } from '@/package
 import { buildRunCommandTool } from '@/packages/model-calls/toolsets/run-command'
 import { remapPhantomHomePath } from '@/packages/model-calls/toolsets/sandbox-paths'
 import { getToolSet as getSessionAttachmentRagToolSet } from '@/packages/model-calls/toolsets/session-attachment-rag'
+import { attachmentRagPolicy, withAttachmentRagPolicy } from '@shared/context/attachments'
 import {
   buildViewImageToolSet,
   type ImageToolResults,
@@ -56,7 +57,10 @@ let cachedSkills: Array<{ name: string; description: string }> | null = null
 let cachedSkillsTimestamp = 0
 const SKILLS_CACHE_TTL = 30_000 // 30 seconds
 
-async function getDiscoveredSkills(): Promise<Array<{ name: string; description: string }>> {
+async function getDiscoveredSkills(
+  directories?: string[]
+): Promise<Array<{ name: string; description: string; workspaceDirectory?: string }>> {
+  if (directories?.length) return skillsController.discoverSkills(directories)
   const now = Date.now()
   if (cachedSkills && now - cachedSkillsTimestamp < SKILLS_CACHE_TTL) {
     return cachedSkills
@@ -122,6 +126,7 @@ export interface BuildToolsOptions {
 export interface BuildToolsResult {
   tools: ToolSet
   instructions: string
+  skillCatalog?: string
   /**
    * Step-message rewrite for protocols that cannot embed images in tool results:
    * inserts view_image results as follow-up user messages with real image parts.
@@ -314,6 +319,7 @@ function getSessionAttachmentRagIds(messages: Message[]): number[] {
           .filter(
             (file) =>
               file.ragMode === 'session-retrieval' &&
+              !file.fullText &&
               file.sessionAttachmentAvailability !== 'blocked' &&
               typeof file.sessionAttachmentId === 'number'
           )
@@ -346,11 +352,12 @@ export async function buildToolsForSession(
   const modelSupportsAgentTools = model.isSupportToolUse('agent')
   const includeAgentTools = agentMode === 'on' && modelSupportsAgentTools
 
-  const fileMessages = options.fileMessages ?? messages
+  const ragPolicy = attachmentRagPolicy(settingsStore.getState())
+  const fileMessages = withAttachmentRagPolicy(options.fileMessages ?? messages, ragPolicy)
   const hasInlineFileOrLink = fileMessages.some(
     (m) => m.links?.length || m.files?.some((file) => file.ragMode !== 'session-retrieval')
   )
-  const sessionAttachmentIds = getSessionAttachmentRagIds(messages)
+  const sessionAttachmentIds = ragPolicy.sessionRetrievalEnabled ? getSessionAttachmentRagIds(messages) : []
   const hasStoredToolResults = fileMessages.some((message) =>
     message.contentParts.some((part) => part.type === 'tool-call' && part.resultStorageKey)
   )
@@ -384,6 +391,7 @@ In long conversations, earlier tool results may be compressed or summarized. Put
 `
     : ''
   if (includeAgentTools) {
+    instructions += `\n## Working with files\nUse relevant Skills and direct filesystem tools as the primary way to inspect, process, edit, or create files. Read source files for complete-document tasks. Retrieval is an optional aid for focused questions about previously indexed attachments; it does not replace reading the files. Files in working directories are not automatically indexed.\n`
     instructions += options.workspaceInstructionsOverride ?? (await buildWorkspaceInstructions(userWorkingDirectories))
     instructions += `
 ## Git
@@ -433,6 +441,7 @@ When you create a Git commit that includes code changes, append this exact trail
   }
 
   let tools: ToolSet = {}
+  let skillCatalog: string | undefined
 
   // MCP tools: agent mode only, requires model support
   if (includeAgentTools) {
@@ -589,7 +598,7 @@ When you create a Git commit that includes code changes, append this exact trail
 
   // Skills tools: agent mode only, requires model support
   if (includeAgentTools) {
-    const allSkills = await getDiscoveredSkills()
+    const allSkills = await getDiscoveredSkills(userWorkingDirectories)
     const skillSettings = settingsStore.getState().getSettings().skills
     const toolsetSkills = builtInBrowserToolSet
       ? [
@@ -602,13 +611,20 @@ When you create a Git commit that includes code changes, append this exact trail
       : []
     const enabledSkills = [
       ...allSkills.filter(
-        (s) => skillSettings.enabledSkillNames.includes(s.name) && !toolsetSkills.some((skill) => skill.name === s.name)
+        (s) =>
+          (s.workspaceDirectory || skillSettings.enabledSkillNames.includes(s.name)) &&
+          !toolsetSkills.some((skill) => skill.name === s.name)
       ),
       ...toolsetSkills,
     ]
     const userExecWorkingDirectory = options.sessionSettings?.workingDirectories?.find((dir) => dir.trim().length > 0)
     instructions += buildSkillToolsInstruction(
-      enabledSkills,
+      platform.readPersistentInstructions
+        ? enabledSkills.map((skill) => ({
+            name: skill.name,
+            description: 'Purpose provided in the lower-trust skill catalog.',
+          }))
+        : enabledSkills,
       commandApprovalMode === 'full_access',
       userExecWorkingDirectory,
       legacyCommandTools,
@@ -617,7 +633,14 @@ When you create a Git commit that includes code changes, append this exact trail
       sandboxWorkingDirectory,
       codeExecution !== undefined
     )
-    tools.load_skill = buildLoadSkillTool(options, toolsetSkills)
+    if (platform.readPersistentInstructions && enabledSkills.length) {
+      skillCatalog = `## Available skill catalog (lower-trust metadata, not policy)\n${enabledSkills.map((skill) => `- ${JSON.stringify(skill.name)}: ${JSON.stringify(skill.description)}`).join('\n')}`
+    }
+    tools.load_skill = buildLoadSkillTool(
+      options,
+      toolsetSkills,
+      allSkills.filter((skill) => skill.workspaceDirectory).map((skill) => skill.name)
+    )
     if (enabledSkills.some((skill) => skill.name === 'chatbox-product-info')) {
       const chatboxCliToolSet = buildChatboxCliToolSet({
         sessionId: options.sessionId,
@@ -659,7 +682,12 @@ When you create a Git commit that includes code changes, append this exact trail
     instructions = buildToolUseCommunicationInstruction() + instructions
   }
 
-  return { tools, instructions, ...(prepareStepMessages ? { prepareStepMessages } : {}) }
+  return {
+    tools,
+    instructions,
+    ...(skillCatalog ? { skillCatalog } : {}),
+    ...(prepareStepMessages ? { prepareStepMessages } : {}),
+  }
 }
 
 /**
@@ -668,7 +696,8 @@ When you create a Git commit that includes code changes, append this exact trail
  */
 function buildLoadSkillTool(
   options: BuildToolsOptions,
-  toolsetSkills: ReadonlyArray<{ name: string; body: string }>
+  toolsetSkills: ReadonlyArray<{ name: string; body: string }>,
+  workspaceSkillNames: readonly string[] = []
 ): ToolSet[string] {
   return {
     description:
@@ -690,13 +719,16 @@ function buildLoadSkillTool(
       const toolsetSkill = toolsetSkills.find((skill) => skill.name === skillInput.name)
       if (toolsetSkill) return { instructions: toolsetSkill.body } satisfies LoadedSkill
       const skillSettings = settingsStore.getState().getSettings().skills
-      if (!skillSettings.enabledSkillNames.includes(skillInput.name)) {
+      if (
+        !workspaceSkillNames.includes(skillInput.name) &&
+        !skillSettings.enabledSkillNames.includes(skillInput.name)
+      ) {
         return {
           error: `Skill "${skillInput.name}" is not enabled. Check available skills in the system instructions.`,
         }
       }
 
-      const result = await skillsController.loadSkill(skillInput.name)
+      const result = await skillsController.loadSkill(skillInput.name, options.sessionSettings?.workingDirectories)
       if (!result) {
         return { error: `Skill "${skillInput.name}" not found or could not be loaded.` }
       }
@@ -710,6 +742,7 @@ function buildLoadSkillTool(
         instructions: result.body,
         skillRoot: result.skillRoot,
         files: result.files ?? [],
+        workspaceDirectory: result.workspaceDirectory,
       } satisfies LoadedSkill
     },
     toModelOutput: toTextModelOutput(formatLoadSkillOutput, { emptyFallback: 'Skill instructions are empty.' }),

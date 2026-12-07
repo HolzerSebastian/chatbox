@@ -10,6 +10,8 @@ export interface UseContextTokensOptions {
   model?: { provider: string; modelId: string }
   modelSupportToolUseForFile: boolean
   sandboxMode?: boolean
+  sessionRetrievalEnabled?: boolean
+  alwaysUseFullText?: boolean
   constructedMessage?: Message
   /** App language code for the wording the model-facing projection adds to the history. */
   language?: string

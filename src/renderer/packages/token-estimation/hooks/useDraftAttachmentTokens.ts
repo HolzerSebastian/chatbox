@@ -1,4 +1,5 @@
 import type { Message } from '@shared/types'
+import type { AttachmentPolicy } from '@shared/context/attachments'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { analyzeCurrentInputTokens } from '../analyzer'
 import { calculateAttachmentTokens } from '../attachment-computation'
@@ -10,10 +11,18 @@ export function useDraftAttachmentTokens(
   tokenizerType: TokenizerType,
   modelSupportToolUseForFile: boolean,
   sandboxMode = false,
-  enabled = true
+  enabled = true,
+  ragPolicy: Pick<AttachmentPolicy, 'sessionRetrievalEnabled' | 'alwaysUseFullText'> = {}
 ) {
   const key = enabled
-    ? JSON.stringify([message?.files, message?.links, tokenizerType, modelSupportToolUseForFile, sandboxMode])
+    ? JSON.stringify([
+        message?.files,
+        message?.links,
+        tokenizerType,
+        modelSupportToolUseForFile,
+        sandboxMode,
+        ragPolicy,
+      ])
     : ''
   const [resolved, setResolved] = useState<{ key: string; tokens: number; failed: boolean } | null>(null)
   const analysis = useMemo(
@@ -24,10 +33,11 @@ export function useDraftAttachmentTokens(
             tokenizerType,
             modelSupportToolUseForFile,
             sandboxMode,
+            ...ragPolicy,
             currentInputTextTokens: 0,
           })
         : { breakdown: { text: 0, attachments: 0, toolCalls: 0 }, pendingTasks: [], hasApproximateText: true },
-    [enabled, message, tokenizerType, modelSupportToolUseForFile, sandboxMode]
+    [enabled, message, tokenizerType, modelSupportToolUseForFile, sandboxMode, ragPolicy]
   )
   const matches = resolved?.key === key
   const inputRef = useRef({ message, analysis })

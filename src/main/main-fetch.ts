@@ -113,5 +113,6 @@ export const mainFetch: FetchImplementation = (input, init) => {
 
 /** Use the default Electron session so Desktop direct requests honor the app's proxy configuration. */
 export const desktopSessionFetch: FetchImplementation = (input, init) => {
+  if (isHarmonyBuild()) return mainFetch(input, init)
   return net.fetch(getRequestUrl(input), init)
 }

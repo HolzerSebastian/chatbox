@@ -4,6 +4,7 @@ import type { SessionHeader } from '@chatbox/core/ports'
 import { SessionActionBlockedError } from '@chatbox/core/session/action-gates'
 import { isActionAvailableInMode, resolveSessionMode } from '@chatbox/core/session/mode-policy'
 import { buildContext } from '@shared/context'
+import { attachmentRagPolicy } from '@shared/context/attachments'
 import type { AttachmentResolver } from '@shared/context/types'
 import { supportsSessionGeneration } from '@shared/session/capabilities'
 import { type CompactionPoint, createMessage, type Message, type SessionSettings } from '@shared/types'
@@ -300,6 +301,7 @@ export async function genMessageContext(
     : createAttachmentResolver()
 
   return buildContext(msgs, {
+    ...attachmentRagPolicy(settingsStore.getState()),
     attachmentResolver,
     compactionPoints,
     maxContextMessageCount: settings.maxContextMessageCount,

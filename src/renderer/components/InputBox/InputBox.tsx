@@ -1,6 +1,7 @@
 import { MAX_CHAT_IMAGE_ATTACHMENTS } from '@chatbox/core/application/attachments'
 
 import { getSubmitAvailability } from '@chatbox/core/session/action-gates'
+import { attachmentRagPolicy } from '@shared/context/attachments'
 import { isActionAvailableInMode, resolveSessionMode } from '@chatbox/core/session/mode-policy'
 import NiceModal from '@ebay/nice-modal-react'
 import { autoUpdate, computePosition, flip, offset, shift, size } from '@floating-ui/dom'
@@ -137,7 +138,13 @@ import {
 } from './inputSurface'
 import { MessageInputField, type MessageInputFieldRef } from './MessageInputField'
 import PendingActionBar from './PendingActionBar'
-import { cleanupFile, markFileProcessing, onFileProcessed, storeFilePromise } from './preprocessState'
+import {
+  afterAttachmentPaint,
+  cleanupFile,
+  markFileProcessing,
+  onFileProcessed,
+  storeFilePromise,
+} from './preprocessState'
 import { QueuedMessagesBar } from './QueuedMessagesBar'
 import ReasoningControlButton from './ReasoningControlButton'
 import { mergeSessionAttachmentStatesIntoFiles, shouldRefetchSessionAttachmentStates } from './sessionAttachmentState'
@@ -233,6 +240,8 @@ const InputBox = forwardRef<InputBoxRef, InputBoxProps>(
     const toolbarIconSize = isSmallScreen ? 22 : 18
     const { height: viewportHeight } = useViewportSize()
     const pasteLongTextAsAFile = useSettingsStore((state) => state.pasteLongTextAsAFile)
+    const retrievalEnabled = useSettingsStore((state) => attachmentRagPolicy(state).sessionRetrievalEnabled)
+    const alwaysUseFullText = useSettingsStore((state) => attachmentRagPolicy(state).alwaysUseFullText)
     const shortcuts = useSettingsStore((state) => state.shortcuts)
     const widthFull = useUIStore((s) => s.widthFull) || fullWidth
     const saveBlob = useSaveBlob()
@@ -547,25 +556,35 @@ const InputBox = forwardRef<InputBoxRef, InputBoxProps>(
 
     // Check if any preprocessing has errors
     const hasPreprocessErrors = useMemo(() => {
-      const hasErrorFiles = Object.values(preConstructedMessage.preprocessingStatus.files || {}).some(
-        (status) => status === 'error'
+      const hasErrorFiles = Object.entries(preConstructedMessage.preprocessingStatus.files || {}).some(
+        ([key, status]) =>
+          status === 'error' &&
+          (retrievalEnabled ||
+            !preConstructedMessage.preprocessedFiles.some(
+              (file) =>
+                StorageKeyGenerator.fileUniqKey(file.file) === key &&
+                file.ragMode === 'session-retrieval' &&
+                file.storageKey
+            ))
       )
       return hasErrorFiles
-    }, [preConstructedMessage.preprocessingStatus])
+    }, [preConstructedMessage.preprocessingStatus, preConstructedMessage.preprocessedFiles, retrievalEnabled])
 
     const hasBlockedSessionRagFiles = useMemo(
       () =>
+        retrievalEnabled &&
         preConstructedMessage.preprocessedFiles.some(
           (file) => file.ragMode === 'session-retrieval' && file.sessionAttachmentAvailability === 'blocked'
         ),
-      [preConstructedMessage.preprocessedFiles]
+      [preConstructedMessage.preprocessedFiles, retrievalEnabled]
     )
     const hasSessionRetrievalFiles = useMemo(
       () =>
+        retrievalEnabled &&
         preConstructedMessage.preprocessedFiles.some(
           (file) => file.ragMode === 'session-retrieval' && file.sessionAttachmentAvailability !== 'blocked'
         ),
-      [preConstructedMessage.preprocessedFiles]
+      [preConstructedMessage.preprocessedFiles, retrievalEnabled]
     )
     const hasLargeAttachmentWarning = useMemo(
       () =>
@@ -755,6 +774,8 @@ const InputBox = forwardRef<InputBoxRef, InputBoxProps>(
       messageCount,
       exactDraftTokens,
     } = useContextTokens({
+      sessionRetrievalEnabled: retrievalEnabled,
+      alwaysUseFullText,
       sessionId: currentSessionId || null,
       revision: headerRead?.revision,
       enabled: tokenEstimationEnabled,
@@ -966,12 +987,20 @@ const InputBox = forwardRef<InputBoxRef, InputBoxProps>(
       setIsSubmitting(true)
       try {
         let preprocessedFilesForSubmit = preConstructedMessage.preprocessedFiles
+        if (!retrievalEnabled) {
+          preprocessedFilesForSubmit = preprocessedFilesForSubmit.map((file) => ({
+            ...file,
+            ragMode: 'inline',
+            fullText: alwaysUseFullText || file.fullText,
+            error: file.ragMode === 'session-retrieval' ? undefined : file.error,
+          }))
+        }
         const submitSessionAttachmentIds = Array.from(
           new Set(
             preprocessedFilesForSubmit.flatMap((file) => (file.sessionAttachmentId ? [file.sessionAttachmentId] : []))
           )
         )
-        if (platform.isDesktopLike && submitSessionAttachmentIds.length > 0) {
+        if (retrievalEnabled && platform.isDesktopLike && submitSessionAttachmentIds.length > 0) {
           const latestAttachmentStates = await platform
             .getSessionAttachmentRagController()
             .getAttachments(submitSessionAttachmentIds)
@@ -1257,7 +1286,6 @@ const InputBox = forwardRef<InputBoxRef, InputBoxProps>(
 
     const startFilePreprocessing = (file: File, options: InsertFilesOptions = {}) => {
       const fileKey = StorageKeyGenerator.fileUniqKey(file)
-      activeFilePreprocessingKeysRef.current.add(fileKey)
 
       // 异步预处理文件，失败时标记为 error，并吞掉异常避免 Promise.all reject
       return sessionHelpers
@@ -1330,7 +1358,13 @@ const InputBox = forwardRef<InputBoxRef, InputBoxProps>(
       let droppedImages = 0
       let droppedAttachments = 0
 
-      for (const file of files) {
+      // Queue documents before image conversion or blob writes can delay their feedback.
+      const orderedFiles = [
+        ...files.filter((file) => !file.type.startsWith('image/')),
+        ...files.filter((file) => file.type.startsWith('image/')),
+      ]
+      const seenFileKeys = new Set(preConstructedMessageRef.current.attachments.map(StorageKeyGenerator.fileUniqKey))
+      for (const file of orderedFiles) {
         // 文件和图片插入方法复用，会导致 svg、gif 这类不支持的图片也被插入，但暂时没看到有什么问题
         if (file.type.startsWith('image/')) {
           // Skip excess images before transcoding or storing their blobs.
@@ -1392,14 +1426,28 @@ const InputBox = forwardRef<InputBoxRef, InputBoxProps>(
           }
 
           // 已存在的文件视为重复（不占新增名额），新文件超过上限时直接跳过：保留最先添加的前 20 个
-          const isDuplicate = (preConstructedMessageRef.current.attachments || []).some(
-            (f) => StorageKeyGenerator.fileUniqKey(f) === StorageKeyGenerator.fileUniqKey(file)
-          )
-          if (!isDuplicate && attachmentCount >= MAX_ATTACHMENTS) {
+          const fileKey = StorageKeyGenerator.fileUniqKey(file)
+          const isDuplicate = seenFileKeys.has(fileKey)
+          if (isDuplicate) continue
+          if (attachmentCount >= MAX_ATTACHMENTS) {
             droppedAttachments++
             continue
           }
 
+          seenFileKeys.add(fileKey)
+          activeFilePreprocessingKeysRef.current.add(fileKey)
+          const preprocessPromise = afterAttachmentPaint(async () => {
+            if (!activeFilePreprocessingKeysRef.current.has(fileKey)) return
+            if (
+              !preConstructedMessageRef.current.attachments.some(
+                (item) => StorageKeyGenerator.fileUniqKey(item) === fileKey
+              )
+            ) {
+              activeFilePreprocessingKeysRef.current.delete(fileKey)
+              return
+            }
+            await startFilePreprocessing(file, options)
+          })
           setPreConstructedMessage((prev) => {
             const draftMessageId = prev.draftMessageId || draftMessageIdRef.current || uuidv4()
             draftMessageIdRef.current = draftMessageId
@@ -1414,7 +1462,6 @@ const InputBox = forwardRef<InputBoxRef, InputBoxProps>(
               (f) => f.name === file.name && f.lastModified === file.lastModified
             )
             if (fileIndex >= 0 && fileIndex < MAX_ATTACHMENTS) {
-              const preprocessPromise = startFilePreprocessing(file, options)
               return {
                 ...storeFilePromise(markFileProcessing({ ...prev, draftMessageId }, file), file, preprocessPromise),
                 attachments: newAttachments,
@@ -1427,9 +1474,7 @@ const InputBox = forwardRef<InputBoxRef, InputBoxProps>(
               attachments: newAttachments,
             }
           })
-          if (!isDuplicate) {
-            attachmentCount++
-          }
+          attachmentCount++
         }
       }
 
@@ -1826,18 +1871,35 @@ const InputBox = forwardRef<InputBoxRef, InputBoxProps>(
                 {attachments?.map((file) => {
                   const fileKey = StorageKeyGenerator.fileUniqKey(file)
                   const status = preConstructedMessage.preprocessingStatus.files[fileKey]
-                  const preprocessedFile = preConstructedMessage.preprocessedFiles.find(
+                  const storedPreprocessedFile = preConstructedMessage.preprocessedFiles.find(
                     (f) => StorageKeyGenerator.fileUniqKey(f.file) === fileKey
                   )
-                  const effectiveIndexStatus = preprocessedFile?.sessionAttachmentId
-                    ? (preprocessedAttachmentIndexStatusMap.get(preprocessedFile.sessionAttachmentId) ??
-                      preprocessedFile.sessionAttachmentIndexStatus)
-                    : preprocessedFile?.sessionAttachmentIndexStatus
-                  const effectiveAttachmentError = preprocessedFile?.sessionAttachmentId
-                    ? preprocessedAttachmentErrorMap.has(preprocessedFile.sessionAttachmentId)
-                      ? preprocessedAttachmentErrorMap.get(preprocessedFile.sessionAttachmentId)
+                  const preprocessedFile =
+                    storedPreprocessedFile && !retrievalEnabled
+                      ? {
+                          ...storedPreprocessedFile,
+                          ragMode: 'inline' as const,
+                          fullText: alwaysUseFullText || storedPreprocessedFile.fullText,
+                          error:
+                            storedPreprocessedFile.ragMode === 'session-retrieval'
+                              ? undefined
+                              : storedPreprocessedFile.error,
+                        }
+                      : storedPreprocessedFile
+                  const effectiveIndexStatus =
+                    preprocessedFile?.ragMode !== 'session-retrieval'
+                      ? undefined
+                      : preprocessedFile?.sessionAttachmentId
+                        ? (preprocessedAttachmentIndexStatusMap.get(preprocessedFile.sessionAttachmentId) ??
+                          preprocessedFile.sessionAttachmentIndexStatus)
+                        : preprocessedFile?.sessionAttachmentIndexStatus
+                  const effectiveAttachmentError = preprocessedFile?.fullText
+                    ? undefined
+                    : preprocessedFile?.sessionAttachmentId
+                      ? preprocessedAttachmentErrorMap.has(preprocessedFile.sessionAttachmentId)
+                        ? preprocessedAttachmentErrorMap.get(preprocessedFile.sessionAttachmentId)
+                        : preprocessedFile?.error
                       : preprocessedFile?.error
-                    : preprocessedFile?.error
                   const attachmentResumable = preprocessedFile?.sessionAttachmentId
                     ? (preprocessedAttachmentResumableMap.get(preprocessedFile.sessionAttachmentId) ??
                       preprocessedFile.sessionAttachmentResumable)
@@ -1874,7 +1936,7 @@ const InputBox = forwardRef<InputBoxRef, InputBoxProps>(
                             ? t('Still indexing')
                             : getSessionAttachmentStageLabel(indexingStage, t)
                         : status === 'processing'
-                          ? t('Preparing')
+                          ? t('Queued...')
                           : undefined
                   return (
                     <FileMiniCard
@@ -1892,6 +1954,20 @@ const InputBox = forwardRef<InputBoxRef, InputBoxProps>(
                       }
                       statusText={statusText}
                       parserType={preprocessedFile?.parserType}
+                      fullText={preprocessedFile?.fullText}
+                      onUseFullText={
+                        preprocessedFile?.storageKey && !preprocessedFile.fullText
+                          ? () =>
+                              setPreConstructedMessage((previous) => ({
+                                ...previous,
+                                preprocessedFiles: previous.preprocessedFiles.map((item) =>
+                                  item.storageKey === preprocessedFile.storageKey
+                                    ? { ...item, fullText: true, ragMode: 'inline' as const, error: undefined }
+                                    : item
+                                ),
+                              }))
+                          : undefined
+                      }
                       progressValue={progressValue}
                       isTakingLong={isSessionAttachmentTakingLong}
                       errorMessage={effectiveAttachmentError}

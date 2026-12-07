@@ -8,6 +8,7 @@ const {
   sessionRagCapabilityState,
   parserState,
   defaultEmbeddingModelState,
+  ragSettingsState,
   mockParseFileLocally,
   mockParseFileWithMineru,
   mockGetSessionRagConfig,
@@ -46,6 +47,11 @@ const {
     sessionRagCapabilityState: sessionRagCapability,
     parserState: parser,
     defaultEmbeddingModelState: defaultEmbeddingModel,
+    ragSettingsState: {
+      attachmentThresholdKiB: 256,
+      attachmentThresholdChars: undefined as number | undefined,
+      alwaysUseFullText: false,
+    },
     mockParseFileLocally: vi.fn(),
     mockParseFileWithMineru: vi.fn(),
     mockGetSessionRagConfig: vi.fn(async () => ({
@@ -126,6 +132,7 @@ vi.mock('./settingsStore', () => ({
       licenseKey: licenseState.key,
       licenseActivationMethod: licenseActivationState.method,
       defaultEmbeddingModel: defaultEmbeddingModelState.value,
+      rag: ragSettingsState,
       extension: {
         documentParser: { type: parserState.type, mineru: { apiToken: 'mineru-token' } },
       },
@@ -246,6 +253,9 @@ describe('preprocessFile local parser fallback', () => {
     parserState.type = 'local'
     parserState.deepseekApiKey = 'ds-key'
     defaultEmbeddingModelState.value = undefined
+    ragSettingsState.attachmentThresholdKiB = 256
+    ragSettingsState.attachmentThresholdChars = undefined
+    ragSettingsState.alwaysUseFullText = false
     mockParseFileLocally.mockReset()
     mockParseFileWithMineru.mockReset()
     mockGetSessionRagConfig.mockClear()
@@ -926,6 +936,67 @@ describe('preprocessFile local parser fallback', () => {
     expect(result.sessionAttachmentAvailability).toBe('allowed')
     expect(result.tokenCountMap?.default).toBeUndefined()
     expect(result.tokenCountMap?.default_preview).toBeDefined()
+  })
+
+  it.each([
+    [32, 'session-retrieval'],
+    [512, 'inline'],
+  ])('uses configured attachment threshold %s KiB', async (threshold, expectedMode) => {
+    ragSettingsState.attachmentThresholdKiB = threshold as number
+    defaultEmbeddingModelState.value = { provider: 'openai', model: 'text-embedding-3-small' }
+    blobStore.set('local-key', 'a'.repeat(64 * 1024))
+    mockParseFileLocally.mockResolvedValueOnce({ isSupported: true, key: 'local-key' })
+    const result = await prepareFileAttachment(createFile('configured.pdf'), { provider: '', modelId: '' })
+    expect(result.ragMode).toBe(expectedMode)
+  })
+
+  it('uses characters instead of UTF-8 bytes and keeps the complete text below the threshold', async () => {
+    ragSettingsState.attachmentThresholdChars = 50000
+    defaultEmbeddingModelState.value = { provider: 'openai', model: 'text-embedding-3-small' }
+    blobStore.set('local-key', '字\n'.repeat(20000))
+    mockParseFileLocally.mockResolvedValueOnce({ isSupported: true, key: 'local-key' })
+    const result = await prepareFileAttachment(createFile('unicode.pdf'), { provider: '', modelId: '' })
+    expect(result.ragMode).toBe('inline')
+    expect(result.fullText).toBe(true)
+  })
+
+  it('keeps an explicitly selected full document inline even above the character threshold', async () => {
+    ragSettingsState.attachmentThresholdChars = 100
+    defaultEmbeddingModelState.value = { provider: 'openai', model: 'text-embedding-3-small' }
+    blobStore.set('local-key', 'text\n'.repeat(500))
+    mockParseFileLocally.mockResolvedValueOnce({ isSupported: true, key: 'local-key' })
+    const result = await prepareFileAttachment(
+      createFile('whole.pdf'),
+      { provider: '', modelId: '' },
+      { fullText: true }
+    )
+    expect(result.ragMode).toBe('inline')
+    expect(result.fullText).toBe(true)
+  })
+
+  it('Always Use Full Text overrides retrieval during attachment preparation', async () => {
+    ragSettingsState.alwaysUseFullText = true
+    ragSettingsState.attachmentThresholdChars = 10
+    defaultEmbeddingModelState.value = { provider: 'openai', model: 'embedding' }
+    blobStore.set('local-key', 'text\n'.repeat(500))
+    mockParseFileLocally.mockResolvedValueOnce({ isSupported: true, key: 'local-key' })
+    const result = await prepareFileAttachment(createFile('always.pdf'), { provider: '', modelId: '' })
+    expect(result.ragMode).toBe('inline')
+    expect(result.fullText).toBe(true)
+  })
+
+  it('uses direct file handling for Work Mode even with an embedding model selected', async () => {
+    ragSettingsState.attachmentThresholdChars = 10
+    defaultEmbeddingModelState.value = { provider: 'openai', model: 'embedding' }
+    blobStore.set('local-key', 'text\n'.repeat(500))
+    mockParseFileLocally.mockResolvedValueOnce({ isSupported: true, key: 'local-key' })
+    const result = await prepareFileAttachment(
+      createFile('work.pdf'),
+      { provider: '', modelId: '' },
+      { agentMode: true }
+    )
+    expect(result.ragMode).toBe('inline')
+    expect(result.fullText).toBe(false)
   })
 
   it('keeps very large BYOK attachments inline with a warning', async () => {

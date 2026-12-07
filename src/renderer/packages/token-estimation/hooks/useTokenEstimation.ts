@@ -26,6 +26,8 @@ export interface UseTokenEstimationOptions {
   model?: { provider: string; modelId: string }
   modelSupportToolUseForFile: boolean
   sandboxMode?: boolean
+  sessionRetrievalEnabled?: boolean
+  alwaysUseFullText?: boolean
   /** App language code for the wording the model-facing projection adds to the history. */
   language?: string
 }
@@ -108,6 +110,11 @@ export function useTokenEstimation(
   options: UseTokenEstimationOptions
 ): TokenEstimationResult & { contextMessageCount: number } {
   const { sessionId, constructedMessage, model, modelSupportToolUseForFile, sandboxMode } = options
+  const { sessionRetrievalEnabled, alwaysUseFullText } = options
+  const ragPolicy = useMemo(
+    () => ({ sessionRetrievalEnabled, alwaysUseFullText }),
+    [sessionRetrievalEnabled, alwaysUseFullText]
+  )
   const hasSession = Boolean(sessionId && sessionId !== 'new')
   const enabled = options.enabled ?? !hasSession
   const tokenizerType = getTokenizerType(model)
@@ -121,7 +128,8 @@ export function useTokenEstimation(
     tokenizerType,
     modelSupportToolUseForFile,
     sandboxMode,
-    enabled
+    enabled,
+    ragPolicy
   )
   const input = useMemo(
     () =>
@@ -131,10 +139,19 @@ export function useTokenEstimation(
             tokenizerType,
             modelSupportToolUseForFile,
             sandboxMode,
+            ...ragPolicy,
             currentInputTextTokens: draftTextTokens.tokens,
           })
         : { breakdown: { text: 0, attachments: 0, toolCalls: 0 }, pendingTasks: [], hasApproximateText: true },
-    [enabled, constructedMessage, tokenizerType, modelSupportToolUseForFile, sandboxMode, draftTextTokens.tokens]
+    [
+      enabled,
+      constructedMessage,
+      tokenizerType,
+      modelSupportToolUseForFile,
+      sandboxMode,
+      draftTextTokens.tokens,
+      ragPolicy,
+    ]
   )
   const history = useRowTokenHistory({
     service: historicalTokens,
@@ -146,6 +163,7 @@ export function useTokenEstimation(
       maxContextMessageCount: options.maxContextMessageCount,
       modelSupportToolUseForFile,
       sandboxMode,
+      ...ragPolicy,
       language: options.language,
     },
   })

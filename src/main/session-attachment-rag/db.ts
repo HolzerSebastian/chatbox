@@ -2,7 +2,7 @@ import { noopLogger } from '@mastra/core/logger'
 import fs from 'node:fs'
 import path from 'node:path'
 import { type Client, createClient } from '@libsql/client'
-import { LibSQLVector } from '@mastra/libsql'
+import { IndexingVectorStore as LibSQLVector } from '../rag-indexing-vector-store'
 import { app } from 'electron'
 import { SESSION_ATTACHMENT_RAG_LOG_PREFIX } from '../../shared/session-attachment-rag/logging'
 import { planOrphanCleanup } from '../../shared/session-attachment-rag/ownership'
@@ -893,6 +893,7 @@ export async function clearAllSessionAttachments(): Promise<number> {
   const ids = rs.rows.map((row) => Number(row.id)).filter((id) => Number.isFinite(id))
 
   await deleteAttachmentGraphsBatch(ids)
+  await client.execute('DROP TABLE IF EXISTS rag_embedding_cache')
 
   const orphanIndexNames = await getVectorStore()
     .listIndexes()
