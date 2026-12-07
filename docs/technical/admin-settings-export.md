@@ -49,8 +49,8 @@ Every argument first uses an explicitly supplied PowerShell value; if omitted, i
 | `ContentBase64` | Base64-encoded UTF-8 export; convenient for a standalone NinjaOne script variable. Mutually exclusive with JsonPath. |
 | `ConfigPath` | Exact existing config.json path. Recommended for redirected/offline profiles or QA profiles. |
 | `AllUsers` | Discover existing Windows user profiles from ProfileList; requires SYSTEM/elevation. Mutually exclusive with ConfigPath. |
-| `ProfileDirectory` | Application profile directory name. Defaults to this repository's `xyz.chatboxapp.ce`. |
-| `ProcessName` | Application process name, with or without .exe. Defaults to Chatbox. |
+| `ProfileDirectory` | Application profile directory name. Defaults to `KidChat`. |
+| `ProcessName` | Application process name, with or without .exe. Defaults to `KID-Chat-Desktop`. |
 | `WhatIf` | Validate and report the changes without writing. Boolean environment values: true/false/1/0. |
 
 With neither ConfigPath nor AllUsers, the script uses the executing user's roaming AppData profile. In NinjaOne's SYSTEM context, use **AllUsers** or an explicit ConfigPath so it does not target SYSTEM's own profile. AllUsers honours redirected AppData from loaded user registry hives; for an offline profile with redirected AppData, supply ConfigPath explicitly.
@@ -58,7 +58,7 @@ With neither ConfigPath nor AllUsers, the script uses the executing user's roami
 ```powershell
 # Exact profile, validate first:
 .\scripts\import-admin-settings.ps1 -JsonPath C:\IT\admin-settings.json `
-  -ConfigPath C:\Users\alice\AppData\Roaming\xyz.chatboxapp.ce\config.json -WhatIf
+  -ConfigPath C:\Users\alice\AppData\Roaming\KidChat\config.json -WhatIf
 
 # NinjaOne as SYSTEM, patch existing profiles:
 .\scripts\import-admin-settings.ps1 -JsonPath C:\IT\admin-settings.json -AllUsers
@@ -71,9 +71,9 @@ Each profile is validated and staged before atomic replacement. The original con
 
 ## Windows installation
 
-Before building an installer, place the desired export at **assets/admin-settings.json**. The NSIS compiler embeds it and the exact same importer script. During per-machine installation, after the existing application-close step and before first launch, the installer applies it to existing user profiles as AllUsers. The profile directory is read from release/app/package.json and the process name comes from electron-builder's application executable name.
+Before building an installer, place the desired export at **assets/admin-settings.json**. The NSIS compiler embeds it and the exact same importer script. During per-machine installation, after the existing application-close step and [first-install Chatbox migration](managed-configuration.md#first-install-chatbox-migration), the installer applies it to existing user profiles as AllUsers before first launch. The profile directory is `KidChat` and the process name comes from electron-builder's application executable name. Selected admin values therefore take precedence over migrated Chatbox values and filled KidChat defaults.
 
-No file at that path means no importer is invoked. A blank file, `{}`, or a valid export with no operations leaves configuration bytes unchanged. New profiles without config.json remain untouched. Invalid nonempty exports or importer failures abort installation with an error instead of reporting success.
+No file at that path means no admin import is invoked; Chatbox migration still runs. A blank file, `{}`, or a valid export with no operations makes no additional admin changes. Profiles without config.json after migration remain untouched. Invalid nonempty exports or importer failures abort installation with an error instead of reporting success.
 
 The installer scopes ExecutionPolicy Bypass to the child PowerShell process to run its embedded trusted script; it does not change machine/user execution policy. Enforced Group Policy still applies. For NinjaOne, use your approved signing/execution policy.
 

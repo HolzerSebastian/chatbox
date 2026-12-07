@@ -41,13 +41,26 @@
     Abort
   ${EndIf}
   kidAdministratorInstructionsPresent:
+  ; Migrate each user only when KidChat does not exist. This runs even without
+  ; an admin export, and before the export so administrator selections win.
+  InitPluginsDir
+  SetOutPath "$PLUGINSDIR"
+  File /oname=import-admin-settings.ps1 "${PROJECT_DIR}\scripts\import-admin-settings.ps1"
+  File /oname=migrate-chatbox-profile.ps1 "${PROJECT_DIR}\scripts\migrate-chatbox-profile.ps1"
+  File /oname=installer-default-settings.json "${PROJECT_DIR}\release\build\installer-default-settings.json"
+  nsExec::ExecToLog '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$PLUGINSDIR\migrate-chatbox-profile.ps1" -DefaultsPath "$PLUGINSDIR\installer-default-settings.json" -AllUsers'
+  Pop $R8
+  ${If} $R8 != 0
+    DetailPrint "Chatbox migration failed (exit $R8). Close Chatbox and retry; existing source profiles were retained."
+    SetErrorLevel 2
+    Abort
+  ${EndIf}
   !ifdef KID_HAS_ADMIN_SETTINGS
     ; This per-machine installer patches existing user profiles, including when
     ; NinjaOne runs it as SYSTEM. It never seeds an absent personal config.json.
     InitPluginsDir
     SetOutPath "$PLUGINSDIR"
     File /oname=admin-settings.json "${KID_ADMIN_SETTINGS_FILE}"
-    File /oname=import-admin-settings.ps1 "${PROJECT_DIR}\scripts\import-admin-settings.ps1"
     ; ExecutionPolicy is scoped to this child process, never changed on the machine.
     ; Enforced Group Policy still applies and failures are reported to the installer.
     nsExec::ExecToLog '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$PLUGINSDIR\import-admin-settings.ps1" -JsonPath "$PLUGINSDIR\admin-settings.json" -AllUsers -ProfileDirectory "${KID_PROFILE_DIRECTORY}" -ProcessName "${APP_EXECUTABLE_FILENAME}"'

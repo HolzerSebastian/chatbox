@@ -20,6 +20,9 @@ const fs = require('fs')
 const { verifyInstalledRuntimeDeps } = require('./runtime-deps.cjs')
 
 exports.default = async function ensureAppDeps(context) {
+  if (context.electronPlatformName === 'win32') {
+    await require('../../scripts/build-installer-default-settings.cjs').buildInstallerDefaultSettings()
+  }
   const appDir = path.join(__dirname, '..', '..', 'release', 'app')
   const projectDir = path.join(appDir, '..', '..')
   // Keep packaging tools in the checkout, away from incomplete or locked

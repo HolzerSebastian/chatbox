@@ -28,6 +28,15 @@ describe('managed configuration paths and deployment', () => {
     expect(builder.win.executableName).toBe('KID-Chat-Desktop')
     expect(builder.nsis.shortcutName).toBe('KID-Chat-Desktop')
   })
+  it('migrates profiles before applying optional administrator settings', () => {
+    const installer = readFileSync('assets/installer.nsh', 'utf8')
+    const migration = installer.indexOf('-File "$PLUGINSDIR\\migrate-chatbox-profile.ps1"')
+    const adminImport = installer.indexOf('-File "$PLUGINSDIR\\import-admin-settings.ps1"')
+    expect(migration).toBeGreaterThan(0)
+    expect(adminImport).toBeGreaterThan(migration)
+    expect(installer.indexOf('!ifdef KID_HAS_ADMIN_SETTINGS', migration)).toBeLessThan(adminImport)
+    expect(installer).toContain('-DefaultsPath "$PLUGINSDIR\\installer-default-settings.json" -AllUsers')
+  })
   it('isolates development administrator files from production', () => {
     const programData = path.resolve('fixtures', 'programData')
     expect(administratorConfigurationDirectory(programData, 'win32', false)).toBe(path.join(programData, 'KidChatDev'))
