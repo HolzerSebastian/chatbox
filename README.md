@@ -161,6 +161,8 @@ Before you begin, ensure you have the following installed:
 | `pnpm run dev` | Start development server with hot-reload |
 | `pnpm run package` | Build and package for current platform |
 | `pnpm run package:all` | Build and package for all platforms |
+| `pnpm exec electron-packager . "KID-Chat" --platform=darwin --arch=arm64 --out=release/mac --overwrite --asar` | Package for Mac/Silicon platform (Requires Admin) |
+| `pnpm exec electron-packager . "KID-Chat" --platform=darwin --arch=x64 --out=release/mac --overwrite --asar` | Package for Mac/Silicon platform (Requires Admin) |
 | `pnpm run build` | Build for production without packaging |
 | `pnpm run lint` | Run Biome to check code quality |
 | `pnpm run test` | Run Vitest test suite |
