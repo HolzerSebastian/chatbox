@@ -18,6 +18,12 @@ Docling receives the contents of PDFs, DOCX, PPTX, XLSX and supported images (PN
 
 **Test Connection** checks OpenAPI compatibility, readiness and the protected conversion endpoint with a deliberately incomplete multipart request. **Test Document Processing** also converts a generated Markdown sample. To exercise actual image recognition, use the test for the OCR slot in **Default Models**. A Chatbox account or subscription is unnecessary for conversion.
 
+## Conversion options and server defaults
+
+Chatbox sends its OCR mode, engine, table-structure setting and timeout with each conversion. It sends any selected recognition languages when OCR is enabled. **Server default** in the engine selector delegates OCR engine selection to Docling. The other Chatbox settings still apply. **Table structure** is on by default and can be changed in Chatbox.
+
+Picture description, picture classification and chart extraction use the API defaults. All three default to off in Docling Serve 1.43.0. The checkboxes in Docling's web UI apply to jobs submitted from that UI, and its saved options live in browser storage. Server administrators configure which models and presets are available. To enable these features for Chatbox uploads, Chatbox would need to request them for each conversion and preserve the resulting descriptions, classifications or chart data in the content it passes to the LLM. [Docling web UI saved options](https://github.com/docling-project/docling-serve/blob/v1.43.0/ui/src/components/SavedOptions.tsx) · [Docling Serve settings](https://github.com/docling-project/docling-serve/blob/v1.43.0/docling_serve/settings.py)
+
 ## Administration
 
 Place `managed-settings.json` in the installed application's `resources/assets` directory, or `Contents/Resources/assets` on macOS, and restart Chatbox. The top-level `docling` setting controls the endpoint and processing options while users retain provider and OCR mode selection.
@@ -55,7 +61,11 @@ Enter any API key from each desktop profile through Settings. Managed JSON and n
 
 ## API and deployment
 
-Verified against Docling Serve **1.16.1** with Docling **2.89.0**. The client checks compatible 1.x deployments against the published OpenAPI schema at the configured base URL. Expose `/openapi.json`, `/ready`, and `/version` when declared. Configure the Docling server's model assets, OCR engines, language packs, request size limits, page limits and result retention on the server. The desktop application bundles only the client integration.
+The integration was originally verified with Docling Serve **1.16.1** and Docling **2.89.0**. Live verification with Docling Serve **1.43.0** and Docling **2.159.1** passed using **Server default** through Electron. The generated fixtures covered asynchronous conversion of digital, scanned and mixed PDFs, synchronous image OCR and Markdown table output. [Docling Serve 1.43.0 release](https://github.com/docling-project/docling-serve/releases/tag/v1.43.0)
+
+The explicit **Tesseract** engine returned a server-side OCR error of `'text'` on the Windows test deployment with 1.43.0. Direct API calls reproduced the failure. If you encounter it, choose **Settings → Document Parser → Server OCR engine → Server default**. The underlying cause on the server remains unverified. The built-in desktop Tesseract provider uses its own runtime.
+
+The client checks compatible 1.x deployments against the published OpenAPI schema at the configured base URL. Expose `/openapi.json`, `/ready`, and `/version` when declared. Configure the Docling server's model assets, OCR engines, language packs, request size limits, page limits and result retention on the server. The desktop application bundles only the client integration.
 
 - Synchronous conversion uses `POST /v1/convert/file`. Asynchronous conversion uses `POST /v1/convert/file/async`, `GET /v1/status/poll/{task_id}`, and `GET /v1/result/{task_id}`. PDFs and other files of at least 1 MiB prefer asynchronous conversion when available.
 - Requests use multipart `files`, format, OCR, table, image export and timeout fields. Chatbox reads `document.md_content` and strips image placeholders. For PDFs up to 8 MiB, Chatbox also requests structured layout to restore headers, footers and footnotes omitted from Markdown when page mapping is available. Partial results surface an error so an incomplete document is visible to the user.
