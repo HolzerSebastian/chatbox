@@ -10,6 +10,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type { ReactElement } from 'react'
 import { afterEach, expect, test, vi } from 'vitest'
 import i18n from '@/i18n'
+import { chatboxAccountQueryKeys } from '@/packages/chatbox-account-queries'
 import { settingsStore } from '@/stores/settingsStore'
 import { act, fireEvent, render as renderWithProviders, screen, waitFor } from '@/test-utils'
 import MessageErrTips from './MessageErrTips'
@@ -202,6 +203,7 @@ test('shows the Free plan downgrade and license refresh guidance for a backend d
 })
 
 test.each([
+  { name: 'paid quota for Lite', errorCode: 10004, plan: 'lite', agentMode: false, action: 'upgrade' },
   { name: 'paid quota for Pro', errorCode: 10004, plan: 'pro', agentMode: false, action: 'upgrade' },
   { name: 'paid quota for Pro+', errorCode: 10004, plan: 'pro_plus', agentMode: false, action: 'buy_token' },
   { name: 'Free quota', errorCode: 20039, plan: 'free', agentMode: false, action: 'upgrade' },

@@ -1,6 +1,7 @@
 import { inferenceErrorMessage } from '../../shared/models/inference-diagnostics'
 import { validateEmbeddingBatch } from '../../shared/models/rag-inference'
 import { setTimeout } from 'node:timers/promises'
+import type { Client } from '@libsql/client'
 import { MDocument } from '@mastra/rag'
 import { embedMany } from 'ai'
 import {
@@ -8,6 +9,7 @@ import {
   KNOWLEDGE_BASE_PARSED_CONTENT_TOO_LARGE_ERROR,
 } from '../../shared/knowledge-base'
 import { rerank } from '../../shared/models/rerank'
+import { EMBEDDING_QUERY_PROVIDER_OPTIONS } from '../../shared/on-device-embedding'
 import type { DocumentParserConfig } from '../../shared/types/settings'
 import { resolveRagSettings } from '../../shared/types/settings'
 import { getSettings } from '../store-node'
@@ -326,7 +328,7 @@ async function processPendingFiles() {
           file.kb_id as number,
           effectiveParserConfig
         )
-      } catch (err: any) {
+      } catch (err: unknown) {
         log.error(`[FILE] File processing failed: ${file.filename} (id=${file.id})`, err)
         // Mark as failed - parse error message to extract user-friendly message
         const rawErrorMessage = err instanceof Error ? err.message : String(err)
@@ -370,6 +372,7 @@ export async function searchKnowledgeBase(kbId: number, query: string) {
     const embedding = await embedMany({
       model: embeddingInstance,
       values: [query],
+      providerOptions: EMBEDDING_QUERY_PROVIDER_OPTIONS,
       // Embeddings are billable; network-error retries could double-charge.
       maxRetries: 0,
     })
@@ -438,7 +441,7 @@ export async function readChunks(kbId: number, chunks: { fileId: number; chunkIn
     }
 
     const indexName = `kb_${kbId}`
-    const results: any[] = []
+    const results: { fileId: number; filename: string; chunkIndex: number; text: string }[] = []
 
     // Use single SQL query to get all chunks at once
     log.debug(`[FILE] Using single SQL query via vectorStore.turso for ${chunks.length} chunks`)
@@ -455,7 +458,7 @@ export async function readChunks(kbId: number, chunks: { fileId: number; chunkIn
     log.debug(`[FILE] Executing SQL: ${sql}`)
     log.debug(`[FILE] With args:`, args)
 
-    const queryResult = await (vectorStore as any).turso.execute({
+    const queryResult = await (vectorStore as unknown as { turso: Client }).turso.execute({
       sql,
       args,
     })
@@ -463,7 +466,7 @@ export async function readChunks(kbId: number, chunks: { fileId: number; chunkIn
     log.debug(`[FILE] Single SQL query returned ${queryResult.rows.length} results`)
 
     // Parse results and maintain the order requested by chunks array
-    const foundChunks = queryResult.rows.map((row: any) => {
+    const foundChunks = queryResult.rows.map((row) => {
       const metadata = JSON.parse(row.metadata as string)
       return {
         fileId: metadata.fileId,
@@ -476,7 +479,7 @@ export async function readChunks(kbId: number, chunks: { fileId: number; chunkIn
     // Maintain the order of the requested chunks
     for (const chunk of chunks) {
       const found = foundChunks.find(
-        (fc: any) => Number(fc.fileId) === Number(chunk.fileId) && Number(fc.chunkIndex) === Number(chunk.chunkIndex)
+        (fc) => Number(fc.fileId) === Number(chunk.fileId) && Number(fc.chunkIndex) === Number(chunk.chunkIndex)
       )
       if (found) {
         results.push(found)
@@ -484,7 +487,7 @@ export async function readChunks(kbId: number, chunks: { fileId: number; chunkIn
     }
 
     return results
-  } catch (sqlErr: any) {
+  } catch (sqlErr: unknown) {
     log.error(`[FILE] Single SQL query failed:`, sqlErr)
 
     throw sqlErr

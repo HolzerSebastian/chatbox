@@ -6,17 +6,15 @@ import type { ReactNode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import ConfirmModal from '@/modals/ConfirmModal'
 import platform from '@/platform'
-import { RouteComponent } from './about'
+import { RouteComponent } from './settings/about'
 
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }))
 vi.mock('@/hooks/useScreenChange', () => ({ useIsSmallScreen: () => false }))
 vi.mock('@/hooks/useVersion', () => ({ default: () => ({ version: '1.0', needCheckUpdate: false }) }))
-vi.mock('@/stores/settingsStore', () => ({ useLanguage: () => 'en' }))
+vi.mock('@/stores/settingsStore', () => ({ useLanguage: () => 'en', useSettingsStore: () => undefined }))
 vi.mock('@/packages/remote', () => ({ buildChatboxUrl: (path: string) => `https://chatboxai.app${path}` }))
 vi.mock('@/platform', () => ({ default: { openLink: vi.fn() } }))
-vi.mock('@/components/layout/Page', () => ({
-  default: ({ children }: { children: ReactNode }) => <main>{children}</main>,
-}))
+vi.mock('@/components/settings/UpdateStatus', () => ({ AppVersionHeader: () => null }))
 vi.mock('@/components/common/AdaptiveModal', () => {
   const Modal = ({
     opened,
@@ -70,7 +68,7 @@ describe('upstream About links', () => {
     ['FAQs', 'https://chatboxai.app/en/help-center/chatbox-ai-service-faqs'],
   ])('opens %s only from the confirmation button', async (title, url) => {
     showAbout()
-    fireEvent.click(screen.getByRole('button', { name: title }))
+    fireEvent.click(screen.getByRole('button', { name: new RegExp(title) }))
     expect(await screen.findByRole('dialog')).toBeTruthy()
     expect(
       screen.getByText("You are about to visit the upstream project 'Chatbox' website. Do you want to continue?")
@@ -90,7 +88,7 @@ describe('upstream About links', () => {
 
   it('opens the fork repository directly', () => {
     showAbout()
-    fireEvent.click(screen.getByRole('button', { name: /Github/ }))
+    fireEvent.click(screen.getByRole('button', { name: /github/i }))
     expect(platform.openLink).toHaveBeenCalledExactlyOnceWith('https://github.com/HolzerSebastian/chatbox')
     expect(screen.queryByRole('dialog')).toBeNull()
   })

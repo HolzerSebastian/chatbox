@@ -1,3 +1,5 @@
+import { parsePageDirect } from '@/packages/direct-page-parser'
+import { StorageKeyGenerator } from '@/storage/StoreStorage'
 import {
   type AttachmentAnalysis,
   type AttachmentPreparationOptions,
@@ -20,13 +22,7 @@ import {
   isDeepSeekOcrFile,
   recognizeDocumentWithDeepSeek,
 } from '@shared/services/deepseek-ocr'
-import {
-  ModelProviderEnum,
-  type SessionHeader,
-  type SessionMeta,
-  type SessionSettings,
-  type Settings,
-} from '@shared/types'
+import { ModelProviderEnum, type SessionHeader, type SessionMeta, type SessionSettings } from '@shared/types'
 import type { DocumentParserConfig } from '@shared/types/settings'
 import { resolveRagSettings } from '@shared/types/settings'
 import { BrowserAttachmentAdapter } from '@/adapters/BrowserAttachmentAdapter'
@@ -34,21 +30,19 @@ import { CapacitorAttachmentAdapter } from '@/adapters/CapacitorAttachmentAdapte
 import { DesktopAttachmentAdapter } from '@/adapters/DesktopAttachmentAdapter'
 import { rendererApplication } from '@/app/renderer-application'
 import { getLogger } from '@/lib/utils'
-import { PREVIEW_LINES } from '@/packages/context-management/attachment-payload'
-import * as localParser from '@/packages/local-parser'
+import { PREVIEW_LINES } from '@shared/context/attachments'
 import { prepareLocalWorkAttachment } from '@/packages/mobile-work-mode/attachments'
 import * as remote from '@/packages/remote'
 import { estimateTokens } from '@/packages/token'
 import platform from '@/platform'
 import storage from '@/storage'
 import { nonSessionStorageKey } from '@/storage/non-session-key'
-import { StorageKeyGenerator } from '@/storage/StoreStorage'
 import { authInfoStore } from '@/stores/authInfoStore'
 import { getChatboxAIParserAccountError } from '@/utils/file-parse-error'
 
 import * as defaults from '../../shared/defaults'
 import { SESSION_ATTACHMENT_RAG_LOG_PREFIX } from '../../shared/session-attachment-rag/logging'
-import { createMessage, type Message, SessionSettingsSchema, TOKEN_CACHE_KEYS } from '../../shared/types'
+import { createMessage, type Message, TOKEN_CACHE_KEYS } from '../../shared/types'
 import type { AttachmentPreparationResult, PreprocessedFile } from '../types/input-box'
 import { resolveChatboxLicenseDefaultModel } from './defaultChatModel'
 import { lastUsedModelStore } from './lastUsedModelStore'
@@ -66,12 +60,6 @@ export {
   SESSION_ATTACHMENT_RAG_REQUIRES_KNOWLEDGE_BASE_ERROR,
   SESSION_ATTACHMENT_RAG_REQUIRES_TOOL_USE_MODEL_ERROR,
 } from './sessionAttachmentRagErrors'
-
-/** Session meta repository access for maintenance/setup flows (initializes the service first). */
-export async function getMetaStorage() {
-  await rendererApplication.sessions.initialize()
-  return rendererApplication.sessions.repository.meta
-}
 
 const log = getLogger('session-helpers')
 const FILE_STORAGE_QUOTA_EXCEEDED_ERROR = 'file_storage_quota_exceeded'
@@ -851,8 +839,7 @@ async function preprocessLinkAccepted(
 
     {
       // Attaching a URL requests that page, never a Chatbox upload based on saved account state.
-      const { key, title } = await localParser.parseUrl(url)
-      const content = (await storage.getBlob(key).catch(() => '')) || ''
+      const { title, text: content } = await parsePageDirect(url)
 
       // 将内容存储到唯一键下
       if (content) {
@@ -972,28 +959,6 @@ export function constructUserMessage(
   }
 
   return msg
-}
-
-export function mergeSettings(
-  globalSettings: Settings,
-  sessionSetting?: SessionSettings,
-  sessionType?: 'picture' | 'chat' | 'guide'
-): SessionSettings {
-  if (!sessionSetting) {
-    return SessionSettingsSchema.parse(globalSettings)
-  }
-  return SessionSettingsSchema.parse({
-    ...globalSettings,
-    ...(sessionType === 'picture'
-      ? {
-          imageGenerateNum: defaults.pictureSessionSettings().imageGenerateNum,
-          dalleStyle: defaults.pictureSessionSettings().dalleStyle,
-        }
-      : {
-          maxContextMessageCount: defaults.chatSessionSettings().maxContextMessageCount,
-        }),
-    ...sessionSetting,
-  })
 }
 
 export function initEmptyChatSession(): Omit<SessionHeader, 'id'> & { messages: Message[] } {

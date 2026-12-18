@@ -44,15 +44,16 @@ import useVersion from '@/hooks/useVersion'
 import { getLogger } from '@/lib/utils'
 import { resumeImageGenerationWithFollowUp } from '@/packages/chatbox-cli/image-task-follow-up'
 import { useAuthInfoStore } from '@/stores/authInfoStore'
-import { cancelGeneration, createAndGenerate, retryGeneration } from '@/stores/imageGenerationActions'
 import {
+  cancelGeneration,
+  createAndGenerate,
   deleteRecord,
-  imageGenerationStore,
+  retryGeneration,
   useCurrentGeneratingId,
-  useCurrentRecordId,
   useImageGenerationConversationRecords,
   useImageGenerationRecord,
-} from '@/stores/imageGenerationStore'
+} from '@/stores/imageGenerationActions'
+import { imageGenerationStore, useCurrentRecordId } from '@/stores/imageGenerationStore'
 import { lastUsedModelStore, useLastUsedModelStore } from '@/stores/lastUsedModelStore'
 import { settingsStore, useSettingsStore } from '@/stores/settingsStore'
 import * as toastActions from '@/stores/toastActions'
@@ -73,6 +74,7 @@ import {
   resolveImageRatioSelection,
 } from './-components/model-selection'
 import { ReferenceImagesPreview } from './-components/ReferenceImagesPreview'
+import { restoreRecordDraft } from './-hooks/recordDraft'
 import { useReferenceImageDraft } from './-hooks/useReferenceImageDraft'
 
 const log = getLogger('image-creator')
@@ -281,6 +283,7 @@ export function ImageCreatorPage() {
   const [showRatioDrawer, setShowRatioDrawer] = useState(false)
 
   const currentGeneratingId = useCurrentGeneratingId()
+  const enableGame = useSettingsStore((state) => state.enableImageGenerationGame)
   const currentRecordId = useCurrentRecordId()
   const { data: currentRecord } = useImageGenerationRecord(currentRecordId)
 
@@ -438,7 +441,38 @@ export function ImageCreatorPage() {
     ]
   )
 
-  const handleQuickPromptSubmit = useCallback((quickPrompt: string) => handleSubmit(quickPrompt), [handleSubmit])
+  const handleEditPrompt = useCallback(
+    async (record: ImageGeneration) => {
+      textareaRef.current?.focus()
+      await restoreRecordDraft(record, { setPrompt, replaceReferenceImages })
+    },
+    [replaceReferenceImages]
+  )
+
+  const handleRegenerate = useCallback(
+    async (record: ImageGeneration) => {
+      if (isCurrentlyGenerating) return
+      try {
+        await createAndGenerate({
+          prompt: record.prompt,
+          model: record.model,
+          aspectRatio: record.aspectRatio,
+          referenceImages: record.referenceImages,
+          imageGenerateNum: record.imageGenerateNum,
+          conversationId: currentConversation?.id ?? uuid(),
+        })
+        followLatest.current = true
+      } catch (error) {
+        toastActions.add(error instanceof Error ? error.message : String(error))
+      }
+    },
+    [currentConversation?.id, isCurrentlyGenerating]
+  )
+
+  const handleQuickPromptSubmit = useCallback((quickPrompt: string) => {
+    setPrompt(quickPrompt)
+    textareaRef.current?.focus()
+  }, [])
 
   const handleHistoryClick = useCallback(
     async (record: ImageGeneration) => {
@@ -548,6 +582,11 @@ export function ImageCreatorPage() {
                 <ConversationTimeline
                   records={currentConversation.records}
                   generating={isCurrentlyGenerating}
+                  generatingRecordId={currentGeneratingId}
+                  enableGame={enableGame}
+                  onLeaveGame={() => textareaRef.current?.focus()}
+                  onEdit={(record) => void handleEditPrompt(record)}
+                  onRegenerate={(record) => void handleRegenerate(record)}
                   getModelDisplayName={(record) => getImageModelDisplayName(record.model)}
                   onUseAsReference={handleUseAsReference}
                   onResume={(id) => void resumeImageGenerationWithFollowUp(id)}
@@ -627,7 +666,7 @@ export function ImageCreatorPage() {
                         },
                       }}
                       onKeyDown={(e) => {
-                        if (e.key === 'Enter' && !e.shiftKey) {
+                        if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
                           e.preventDefault()
                           void handleSubmit()
                         }
@@ -694,8 +733,6 @@ export function ImageCreatorPage() {
             isFetchingNextPage={isFetchingNextPage}
             onItemClick={handleHistoryClick}
             onLoadMore={handleLoadMoreHistory}
-            onNewCreation={handleNewCreation}
-            onClose={() => setShowHistory(false)}
             onDelete={handleDelete}
           />
         )}
@@ -714,7 +751,6 @@ export function ImageCreatorPage() {
               isFetchingNextPage={isFetchingNextPage}
               onItemClick={handleHistoryClick}
               onLoadMore={handleLoadMoreHistory}
-              onNewCreation={handleNewCreation}
               onDelete={handleDelete}
             />
 

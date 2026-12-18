@@ -1,4 +1,4 @@
-import { isTextFilePath } from '../../file-extensions'
+import { isHtmlFilePath, isTextFilePath } from '../../file-extensions'
 import type { BlobStoragePort, KeyValueStoragePort, LoggerPort } from '../../ports'
 import type {
   AttachmentAnalysisPort,
@@ -70,7 +70,7 @@ export class AttachmentService {
   async prepareOrThrow(asset: PickedAsset, options: AttachmentPreparationOptions = {}): Promise<PreparedAttachment> {
     const storageKey = asset.id
     const rawStorageKey = `${storageKey}_raw`
-    const isText = isTextFilePath(asset.name)
+    const storesRaw = !isTextFilePath(asset.name) || isHtmlFilePath(asset.name)
 
     const existingContent = await this.dependencies.blobs.get(storageKey).catch(() => null)
     if (existingContent?.trim()) {
@@ -88,7 +88,7 @@ export class AttachmentService {
       })
       await this.dependencies.metadata.set(`${storageKey}_tokenMap`, analysis.tokenCountMap)
 
-      const hasRaw = !isText
+      const hasRaw = storesRaw
         ? Boolean(
             (await this.dependencies.blobs.get(rawStorageKey).catch(() => null)) ??
               (await this.storeRawAsset(asset, rawStorageKey))
@@ -105,7 +105,7 @@ export class AttachmentService {
       }
     }
 
-    if (!isText) {
+    if (storesRaw) {
       await this.storeRawAsset(asset, rawStorageKey)
     }
 
@@ -118,7 +118,7 @@ export class AttachmentService {
         asset,
         content: parsed.content,
         storageKey,
-        rawStorageKey: isText ? undefined : rawStorageKey,
+        rawStorageKey: storesRaw ? rawStorageKey : undefined,
         ragMode: 'inline',
         parserType: parsed.parserType,
       }
@@ -138,7 +138,7 @@ export class AttachmentService {
       asset,
       content: parsed.content,
       storageKey,
-      rawStorageKey: isText ? undefined : rawStorageKey,
+      rawStorageKey: storesRaw ? rawStorageKey : undefined,
       parserType: parsed.parserType,
       ...analysis,
     }

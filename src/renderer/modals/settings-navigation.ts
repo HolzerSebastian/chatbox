@@ -1,5 +1,5 @@
 import { getThemeDesign } from '@/hooks/useAppTheme'
-import { navigateToDynamicPath, router } from '@/router'
+import { getRouter, navigateToDynamicPath } from '@/navigation'
 import { uiStore } from '@/stores/uiStore'
 
 export function navigateToSettings(path?: string) {
@@ -12,7 +12,7 @@ export function navigateToSettings(path?: string) {
     })
   } else {
     navigateToDynamicPath({
-      to: router.state.location.pathname,
+      to: getRouter().state.location.pathname,
       search: {
         settings: settingsPath,
       },

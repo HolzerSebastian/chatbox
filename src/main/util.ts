@@ -1,13 +1,6 @@
 import { disabledLogger } from '../shared/utils/disabled-logger'
 import path from 'path'
 
-export function resolveHtmlPath(htmlFileName: string) {
-  if (process.env.NODE_ENV === 'development') {
-    return process.env['ELECTRON_RENDERER_URL']
-  }
-  return `file://${path.resolve(__dirname, '../renderer/', htmlFileName)}`
-}
-
 export function sliceTextWithEllipsis(text: string, maxLength: number) {
   if (text.length <= maxLength) {
     return text

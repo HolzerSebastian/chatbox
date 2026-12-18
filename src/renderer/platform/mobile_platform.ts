@@ -5,6 +5,7 @@ import type { SessionRowStorePort } from '@chatbox/core/ports'
 import { type AnalyticsEventParams } from '@shared/analytics'
 import * as defaults from '@shared/defaults'
 import type { Config, Settings, ShortcutSetting } from '@shared/types'
+import { bytesToBase64 } from '@shared/utils/base64'
 import localforage from 'localforage'
 import { v4 as uuidv4 } from 'uuid'
 import { parseLocale } from '@/i18n/parser'
@@ -18,6 +19,7 @@ import { getBrowser, getOS } from '../packages/navigator'
 import type { Platform, PlatformType } from './interfaces'
 import type { KnowledgeBaseController } from './knowledge-base/interface'
 import MobileExporter from './mobile_exporter'
+import { createMobileSystemSpeech, requestRecordingAccess } from './mobile_system_speech'
 import type { SessionAttachmentRagController } from './session-attachment-rag/interface'
 import { MobileSQLiteStorage } from './storages'
 import { parseFileLocallyInBrowser } from './web_platform_utils'
@@ -27,6 +29,8 @@ export default class MobilePlatform extends MobileSQLiteStorage implements Platf
   public readonly isDesktopLike = false
 
   public exporter = new MobileExporter()
+  public systemSpeech = createMobileSystemSpeech()
+  public requestMicrophoneAccess = CHATBOX_BUILD_PLATFORM === 'android' ? requestRecordingAccess : undefined
 
   private navigationCallback: ((path: string) => void) | null = null
   private _imageGenerationStorage: ImageGenerationStorage | null = null
@@ -142,9 +146,6 @@ export default class MobilePlatform extends MobileSQLiteStorage implements Platf
       return document.visibilityState === 'visible'
     }
   }
-  public onUpdateDownloaded(callback: () => void): () => void {
-    return () => null
-  }
   public async openLink(url: string): Promise<void> {
     try {
       // 使用 Browser.open 打开
@@ -255,10 +256,11 @@ export default class MobilePlatform extends MobileSQLiteStorage implements Platf
       const { capacitorExecution } = await import('@/packages/mobile-work-mode/execution-service')
       if (file.size > 10 * 1024 * 1024) return { isSupported: false, errorCode: 'local_parser_file_too_large' }
       const bytes = new Uint8Array(await file.arrayBuffer())
-      let binary = ''
-      for (let offset = 0; offset < bytes.length; offset += 8192)
-        binary += String.fromCharCode(...bytes.subarray(offset, offset + 8192))
-      const parsed = await capacitorExecution.parseDocument(file.name, btoa(binary), new AbortController().signal)
+      const parsed = await capacitorExecution.parseDocument(
+        file.name,
+        bytesToBase64(bytes),
+        new AbortController().signal
+      )
       const key = `parseFile-${uuidv4()}`
       await this.setStoreBlob(
         key,
@@ -277,10 +279,6 @@ export default class MobilePlatform extends MobileSQLiteStorage implements Platf
 
   getLocalFilePath(file: File): string {
     return 'path' in file && typeof file.path === 'string' ? file.path : ''
-  }
-
-  public async parseUrl(url: string): Promise<{ key: string; title: string }> {
-    throw new Error('Not implemented')
   }
 
   public async isFullscreen() {

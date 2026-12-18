@@ -22,8 +22,8 @@ import { AppTooltip as Tooltip } from '@/components/ui/tooltip'
 import { useIsSmallScreen } from '@/hooks/useScreenChange'
 import { useTouchLayout } from '@/hooks/useTouchLayout'
 import { navigateToSettings } from '@/modals/settings-navigation'
+import { getRouter } from '@/navigation'
 import { showSessionArchiveUndo } from '@/presentation/session/session-archive-notification'
-import { router } from '@/router'
 import { switchCurrentSession } from '@/stores/session/crud'
 import { useSessionActivity } from '@/stores/sessionActivityStore'
 import * as toastActions from '@/stores/toastActions'
@@ -166,7 +166,11 @@ function SessionItem(props: Props) {
     })
 
     if (selected) {
-      await router.navigate({ to: '/', replace: true }).catch((error) => {})
+      await getRouter()
+        .navigate({ to: '/', replace: true })
+        .catch((error) => {
+          console.error('Failed to navigate after archiving session:', error)
+        })
     }
 
     try {
@@ -195,6 +199,7 @@ function SessionItem(props: Props) {
   const menuItems: ActionMenuItemProps[] = [
     {
       text: pinActionLabel || '',
+      testId: touchLayout ? TestId.sidebar.sessionPin : undefined,
       icon: session.starred ? IconPinnedFilled : IconPinned,
       onClick: () => {
         void rendererApplication.sessions.updateSessionHeader(session.id, { starred: !session.starred })
@@ -231,6 +236,7 @@ function SessionItem(props: Props) {
       : []),
     {
       text: archiveActionLabel || '',
+      testId: touchLayout ? TestId.sidebar.sessionArchive : undefined,
       icon: IconArchive,
       disabled: archiving,
       onClick: () => {

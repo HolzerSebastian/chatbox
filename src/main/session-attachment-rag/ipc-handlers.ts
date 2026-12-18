@@ -1,9 +1,11 @@
+import { embedMany } from 'ai'
 import type { SessionAttachmentQueryPlan, SessionAttachmentRagMaintenanceScope } from '@shared/types'
 import { validateEmbeddingBatch } from '../../shared/models/rag-inference'
 import { inferenceErrorMessage } from '../../shared/models/inference-diagnostics'
 import { createEmbeddingProviderFromModelString } from '../knowledge-base/model-providers'
 import { ipcMain } from 'electron'
 import { rerank } from '../../shared/models/rerank'
+import { EMBEDDING_QUERY_PROVIDER_OPTIONS } from '../../shared/on-device-embedding'
 import { SESSION_ATTACHMENT_RAG_LOG_PREFIX } from '../../shared/session-attachment-rag/logging'
 import { resolveRagSettings } from '../../shared/types/settings'
 import { getSettings } from '../store-node'
@@ -26,7 +28,7 @@ import {
   retrySessionAttachment,
   type SessionAttachmentRecord,
 } from './db'
-import { embedManyWithRetry, isSessionAttachmentCheckpointResumable } from './file-loaders'
+import { isSessionAttachmentCheckpointResumable } from './file-loaders'
 import { getSessionAttachmentEmbeddingModelString, getSessionAttachmentRerankProvider } from './model-providers'
 
 const log = getLogger('session-attachment-rag:ipc-handlers')
@@ -234,7 +236,12 @@ export function registerSessionAttachmentRagHandlers() {
         if (!modelString) throw new Error('Session attachment embedding model not set')
         if (!queryVectors.has(modelString)) {
           const model = await createEmbeddingProviderFromModelString(modelString)
-          const embedding = await embedManyWithRetry(model, [params.query])
+          const embedding = await embedMany({
+            model,
+            values: [params.query],
+            providerOptions: EMBEDDING_QUERY_PROVIDER_OPTIONS,
+            maxRetries: 0,
+          })
           validateEmbeddingBatch(embedding.embeddings, 1)
           queryVectors.set(modelString, embedding.embeddings[0])
         }

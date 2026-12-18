@@ -54,13 +54,17 @@ export const ImageInStorage = memo(
 export function Img(props: {
   src: string
   className?: string
+  style?: React.CSSProperties
   onClick?: (e: React.MouseEvent<HTMLImageElement>) => void
+  onLoad?: (e: React.SyntheticEvent<HTMLImageElement>) => void
 }) {
   return (
     <OnDemandImage
       src={props.src}
       className={`max-w-full max-h-full ${props.className || ''}`}
+      style={props.style}
       onClick={props.onClick}
+      onLoad={props.onLoad}
     />
   )
 }

@@ -2,12 +2,12 @@ import type { EmbeddingModel } from 'ai'
 import { createRerankClient } from '../../shared/models/rag-inference'
 import { createFetchWithProxy } from '../../shared/models/utils/fetch-proxy'
 import { resolveEffectiveApiKey } from '../../shared/oauth'
-import { getProviderSettings } from '../../shared/models'
+import { getProviderSettings } from '../../shared/providers'
 import { getChatboxAPIOrigin } from '../../shared/request/chatboxai_pool'
 import { parseKnowledgeBaseModelString } from '../../shared/utils/knowledge-base-model-parser'
 
 import { createEmbeddingProviderFromModelString } from '../knowledge-base/model-providers'
-import { getDefaultEmbeddingModelString, getDefaultRerankModelString } from '../rag-default-models'
+import { getDefaultEmbeddingModelString } from '../rag-default-models'
 import { getSettings, store } from '../store-node'
 import { getLogger } from '../util'
 
@@ -49,12 +49,6 @@ export async function getSessionAttachmentEmbeddingProviderWithResolution(): Pro
 
 export async function getSessionAttachmentEmbeddingProvider(): Promise<EmbeddingModel> {
   return (await getSessionAttachmentEmbeddingProviderWithResolution()).provider
-}
-
-export function getDefaultSessionAttachmentRerankModelString(): string | undefined {
-  const rerankModel = getDefaultRerankModelString(getSettings())
-  log.debug(`[MODEL] Default session attachment rerank model: ${rerankModel ?? 'none'}`)
-  return rerankModel
 }
 
 export async function getSessionAttachmentRerankProvider(modelString?: string | null) {

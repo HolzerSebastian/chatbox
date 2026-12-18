@@ -38,10 +38,7 @@ test('online account/catalog actions cannot be triggered by merely opening local
   assert.match(read('src/renderer/components/ModelSelectorV2/index.tsx'), /onClick=\{\(\) => void refetchChatboxAIModels\(\)\}/)
   assert.match(read('src/renderer/stores/premiumActions.ts'), /instanceName: 'KID-Chat'/)
   const installer = read('assets/installer.nsh')
-  const initialization = installer.slice(installer.indexOf('!macro customInit'))
-  assert.match(initialization, /\$\{If\} \$\{Silent\}[\s\S]*?SetErrorLevel 2[\s\S]*?Quit[\s\S]*?\$\{EndIf\}/)
-  assert.doesNotMatch(initialization, /inetc::get \/SILENT/)
-  assert.match(initialization, /Would you like to download and install it now/)
+  assert.doesNotMatch(installer, /inetc::get|vc_redist/)
 })
 
 test('reporting SDKs and update/logging transports are absent from direct dependencies', () => {

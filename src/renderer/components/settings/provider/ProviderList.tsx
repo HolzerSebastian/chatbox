@@ -1,5 +1,6 @@
 import { Button, Flex, Image, Indicator, Menu, ScrollArea, Stack, Text } from '@mantine/core'
 import { AutomationAdjacentAttr, TestId } from '@shared/automation/testids'
+import { getVisibleSettingsProviders } from '@shared/provider-settings-presentation'
 import { ModelProviderEnum, type ProviderBaseInfo, type ProviderInfo } from '@shared/types'
 import { IconChevronRight, IconPlus } from '@tabler/icons-react'
 import { Link, useRouterState } from '@tanstack/react-router'
@@ -60,23 +61,10 @@ export function ProviderList({ providers, onAddProvider }: ProviderListProps) {
   const activatedProviderIds = useMemo(() => new Set(availableProviders.map((p) => p.id)), [availableProviders])
 
   // Sort providers: ChatboxAI first, then activated/custom providers, then featured presets
-  const sortedProviders = useMemo(() => {
-    const chatboxAI = providers.filter((p) => p.id === ModelProviderEnum.ChatboxAI)
-    const activated: ProviderBaseInfo[] = []
-    const featured: ProviderBaseInfo[] = []
-
-    for (const p of providers) {
-      if (p.id === ModelProviderEnum.ChatboxAI) continue
-
-      if (activatedProviderIds.has(p.id) || p.isCustom) {
-        activated.push(p)
-      } else if (FEATURED_PROVIDER_IDS.includes(p.id)) {
-        featured.push(p)
-      }
-    }
-
-    return [...chatboxAI, ...activated, ...featured]
-  }, [providers, activatedProviderIds])
+  const sortedProviders = useMemo(
+    () => getVisibleSettingsProviders(providers, activatedProviderIds),
+    [providers, activatedProviderIds]
+  )
 
   return (
     <Stack

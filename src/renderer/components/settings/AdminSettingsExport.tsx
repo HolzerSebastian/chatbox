@@ -4,7 +4,7 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { AdaptiveModal } from '@/components/common/AdaptiveModal'
 import { authInfoStore } from '@/stores/authInfoStore'
-import { settingsService } from '@/stores/settingsStore'
+import { rendererApplication } from '@/app/renderer-application'
 import { add as addToast } from '@/stores/toastActions'
 import {
   type AdminSettingNode,
@@ -102,7 +102,7 @@ function ExportNode({
 function ExportDialog({ onClose }: { onClose: () => void }) {
   const { t } = useTranslation()
   const [tree] = useState(() =>
-    buildAdminSettingsTree(settingsService.getSettings(), authInfoStore.getState().accessToken)
+    buildAdminSettingsTree(rendererApplication.settings.getSettings(), authInfoStore.getState().accessToken)
   )
   const [selected, setSelected] = useState<Set<string>>(() => new Set())
   const branchIds = (nodes: AdminSettingNode[]): string[] =>

@@ -10,7 +10,7 @@ import { AdminSettingsExport } from './AdminSettingsExport'
 
 const mocks = vi.hoisted(() => ({ save: vi.fn().mockResolvedValue(undefined), getSettings: vi.fn() }))
 vi.mock('@/utils/export-json', () => ({ exportJsonFile: mocks.save }))
-vi.mock('@/stores/settingsStore', () => ({ settingsService: { getSettings: mocks.getSettings } }))
+vi.mock('@/app/renderer-application', () => ({ rendererApplication: { settings: { getSettings: mocks.getSettings } } }))
 vi.mock('@/stores/authInfoStore', () => ({ authInfoStore: { getState: () => ({ accessToken: null }) } }))
 vi.mock('@/stores/toastActions', () => ({ add: vi.fn() }))
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (text: string) => text }) }))

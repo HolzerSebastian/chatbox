@@ -110,7 +110,7 @@ vi.mock('@/packages/remote', () => ({
   parseUserLinkPro: mockParseUserLinkPro,
 }))
 
-vi.mock('@/packages/local-parser', () => ({ parseUrl: mockParseUrl }))
+vi.mock('@/packages/direct-page-parser', () => ({ parsePageDirect: mockParseUrl }))
 
 vi.mock('./settingActions', () => ({
   getLicenseKey: () => licenseState.key,
@@ -225,7 +225,7 @@ describe('URL attachment privacy', () => {
   it.each(['licensed-key', undefined])('fetches only the attached page with license %s', async (key) => {
     licenseState.key = key
     blobStore.set('direct-page', 'Page content')
-    mockParseUrl.mockResolvedValue({ key: 'direct-page', title: 'Page title' })
+    mockParseUrl.mockResolvedValue({ text: 'Page content', title: 'Page title' })
     const { preprocessLink } = await import('./sessionHelpers')
     const result = await preprocessLink('https://private.example/document', { provider: 'openai', modelId: 'model' })
     expect(result.content).toBe('Page content')

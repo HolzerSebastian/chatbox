@@ -157,7 +157,7 @@ vi.mock('./authInfoStore', () => ({
 
 import {
   activate,
-  useAutoValidate,
+  useHasValidatedLicense,
   initLoginLicenseStateReconciliation,
   reconcileLoginLicenseState,
 } from './premiumActions'
@@ -310,7 +310,7 @@ describe('license activation commit', () => {
 afterEach(cleanup)
 it('does not validate saved licenses merely because a component mounts', async () => {
   resetSettings({ licenseKey: 'old', licenseInstances: { old: 'old-instance' } })
-  const { result } = renderHook(() => useAutoValidate())
+  const { result } = renderHook(() => useHasValidatedLicense())
   expect(result.current).toBe(true)
   expect(remoteMocks.validateLicense).not.toHaveBeenCalled()
 })

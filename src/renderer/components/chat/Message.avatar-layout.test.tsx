@@ -115,7 +115,7 @@ function replyLayout({ row, column, content }: ReturnType<typeof renderReply>) {
   }
 }
 
-/** The model and time line below the reply. */
+/** The provider, model and time line below the reply. */
 function details() {
   return { model: screen.getByText('· gpt-test-model'), time: screen.getByText('2001-03-04 07:08') }
 }
@@ -153,7 +153,7 @@ describe.each([true, false])('assistant reply layout, small screen: %s', (smallS
       h.settings.messageLayout = layout
     })
 
-    test.each([true, false])('shows the model and time below the reply, avatars shown: %s', (showAvatar) => {
+    test.each([true, false])('shows the provider, model and time below the reply, avatars shown: %s', (showAvatar) => {
       h.settings.showAvatar = showAvatar
       const { content, column } = renderReply()
       const { model, time } = details()
@@ -170,7 +170,7 @@ describe.each([true, false])('assistant reply layout, small screen: %s', (smallS
       h.settings.showModelName = false
       h.settings.showMessageTimestamp = false
       renderReply()
-      expect(screen.queryByText('gpt-test-model')).toBeNull()
+      expect(screen.queryByText(/gpt-test-model/)).toBeNull()
       expect(screen.queryByText(/2001-03-04/)).toBeNull()
     })
   })

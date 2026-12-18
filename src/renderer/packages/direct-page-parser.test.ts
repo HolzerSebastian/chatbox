@@ -1,12 +1,13 @@
 // @vitest-environment jsdom
-import { afterEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { parsePageDirect } from './direct-page-parser'
 
 const request = vi.hoisted(() => vi.fn())
-vi.mock('@/utils/request', () => ({ fetchWithProxy: request }))
+beforeEach(() => vi.stubGlobal('fetch', request))
 afterEach(() => {
   vi.clearAllMocks()
   vi.restoreAllMocks()
+  vi.unstubAllGlobals()
 })
 
 it('retrieves only the requested page and removes resources before parsing HTML', async () => {

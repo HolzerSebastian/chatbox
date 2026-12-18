@@ -1,9 +1,6 @@
 import { type ClassValue, clsx } from 'clsx'
 import { twMerge } from 'tailwind-merge'
 
-// Re-export from shared layer for backward compatibility
-export { parseJsonOrEmpty } from '../../shared/utils/json_utils'
-
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs))
 }

@@ -10,4 +10,4 @@ export interface ReportErrorContext {
 }
 
 /** Compatibility entry point; failures remain available to the calling UI. */
-export function reportError(error: unknown, context: ReportErrorContext): void {}
+export function reportError(_error: unknown, _context: ReportErrorContext): void {}

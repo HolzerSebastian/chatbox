@@ -1,5 +1,6 @@
 import { Box, Button, Flex, Progress, Text } from '@mantine/core'
 import { useTranslation } from 'react-i18next'
+import { licenseDetailQueryOptions } from '@/packages/chatbox-account-queries'
 import {
   formatComputePointsRemainingRatio,
   getComputePointsRemainingRatio,
@@ -8,6 +9,7 @@ import { buildChatboxUrl } from '@/packages/remote'
 import platform from '@/platform'
 import { useLanguage, useSettingsStore } from '@/stores/settingsStore'
 import { uiStore, useUIStore } from '@/stores/uiStore'
+import { isRendererCleanScreenshotMode } from '@/utils/dev-launch'
 
 const LOW_QUOTA_RATIO = 0.05
 

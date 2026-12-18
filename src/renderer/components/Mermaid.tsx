@@ -8,15 +8,19 @@ import { Gallery, Item } from 'react-photoswipe-gallery'
 import { cn } from '@/lib/utils'
 import { copyToClipboard } from '@/packages/navigator'
 import * as picUtils from '@/packages/pic_utils'
+import { getMinStripScale } from '@/packages/strip-image-layout'
 import platform from '@/platform'
 import { useUIStore } from '@/stores/uiStore'
 import * as toastActions from '../stores/toastActions'
+import diagramStyles from './mermaid-diagram.css?raw'
+import './mermaid-diagram.css'
 
-export function MessageMermaid(props: { source: string; theme: 'light' | 'dark'; generating?: boolean }) {
-  const { source, theme, generating } = props
+const MIN_LEGIBLE_RASTER_SCALE = 0.5
 
-  const [svgId, setSvgId] = useState('')
-  const [svgCode, setSvgCode] = useState('')
+export function MessageMermaid(props: { source: string; generating?: boolean }) {
+  const { source, generating } = props
+
+  const [diagram, setDiagram] = useState({ svg: '', width: 0, height: 0 })
   const [renderError, setRenderError] = useState<string | null>(null)
   useEffect(() => {
     if (generating) {
@@ -25,16 +29,14 @@ export function MessageMermaid(props: { source: string; theme: 'light' | 'dark';
 
     let cancelled = false
     setRenderError(null)
-    setSvgCode('')
-    setSvgId('')
+    setDiagram({ svg: '', width: 0, height: 0 })
     void (async () => {
       try {
-        const { id, svg } = await mermaidCodeToSvgCode(source, theme)
+        const result = await renderMermaid(source)
         if (cancelled) {
           return
         }
-        setSvgCode(svg)
-        setSvgId(id)
+        setDiagram(result)
       } catch (error) {
         if (cancelled) {
           return
@@ -48,7 +50,7 @@ export function MessageMermaid(props: { source: string; theme: 'light' | 'dark';
     return () => {
       cancelled = true
     }
-  }, [source, theme, generating])
+  }, [source, generating])
 
   if (generating) {
     // 测试下来，发现这种方法是视觉效果最好的。
@@ -62,7 +64,7 @@ export function MessageMermaid(props: { source: string; theme: 'light' | 'dark';
 
   return (
     // <SVGPreview xmlCode={svgCode} />
-    <MermaidSVGPreviewDangerous svgId={svgId} svgCode={svgCode} mermaidCode={source} />
+    <MermaidSVGPreview svgCode={diagram.svg} width={diagram.width} height={diagram.height} mermaidCode={source} />
   )
 }
 
@@ -96,25 +98,29 @@ export function Loading() {
   )
 }
 
-/**
- * 直接将 svg 代码注入到页面中，通过浏览器自身的修复能力处理 svg 代码，再通过 serializeToString 得到规范的 svg 代码。
- * 经过各种测试，发现有时候 mermaid 生成的 svg 代码并不规范，直接转化 base64 将无法完整显示。
- * 这里的做法是直接将 svg 代码注入到页面中，通过浏览器自身的修复能力处理 svg 代码，再通过 serializeToString 得到规范的 svg 代码。
- */
-export function MermaidSVGPreviewDangerous(props: {
+export function MermaidSVGPreview(props: {
   svgCode: string
-  svgId: string
+  width: number
+  height: number
   mermaidCode: string
   className?: string
   generating?: boolean
 }) {
-  const { svgId, svgCode, mermaidCode, className, generating } = props
+  const { svgCode, width, height, mermaidCode, className, generating } = props
+  const colorScheme = useUIStore((state) => state.realTheme) === 'dark' ? 'dark' : 'light'
   const svgImage = useMemo(() => {
     const template = document.createElement('template')
     template.innerHTML = svgCode
     const svg = template.content.querySelector('svg')
-    return svg ? picUtils.svgCodeToBase64(svg.outerHTML) : ''
-  }, [svgCode])
+    if (!svg) return ''
+    const styles = document.createElementNS('http://www.w3.org/2000/svg', 'style')
+    styles.textContent = diagramStyles
+      .replaceAll(':root[data-mantine-color-scheme="dark"] .chatbox-mermaid', 'svg[data-color-scheme="dark"]')
+      .replaceAll('.chatbox-mermaid', 'svg')
+    svg.setAttribute('data-color-scheme', colorScheme)
+    svg.append(styles)
+    return picUtils.svgCodeToBase64(svg.outerHTML)
+  }, [svgCode, colorScheme])
   const { t } = useTranslation()
   const setPictureShow = useUIStore((s) => s.setPictureShow)
   if (!svgCode.includes('</svg') && generating) {
@@ -122,16 +128,30 @@ export function MermaidSVGPreviewDangerous(props: {
   }
   return (
     <div
-      className={cn('cursor-pointer my-2', className)}
+      // 配色见 mermaid-diagram.css；图表自带底色，放在任何背景的气泡里都保持对比
+      className={cn('chatbox-mermaid cursor-pointer my-2 rounded-md p-3 bg-[var(--pele-bg)]', className)}
       onClick={async () => {
         if (!svgImage) {
           return
         }
-        const pngBase64 = await picUtils.svgToPngBase64(svgImage)
+        let pngBase64: string
+        try {
+          pngBase64 = await picUtils.svgToPngBase64(svgImage)
+        } catch {
+          toastActions.add(t('Unable to open the diagram preview. The diagram may be too large.'))
+          return
+        }
+        const rasterScale = width > 0 ? picUtils.calculateSvgRasterSize(width, height).width / width : 1
         setPictureShow({
           picture: {
             url: pngBase64,
           },
+          notice:
+            rasterScale < MIN_LEGIBLE_RASTER_SCALE
+              ? t(
+                  'This diagram is too large to show at full size. Text may be hard to read in the preview and the saved image.'
+                ) || undefined
+              : undefined,
           extraButtons: [
             {
               onClick: () => {
@@ -144,7 +164,16 @@ export function MermaidSVGPreviewDangerous(props: {
         })
       }}
     >
-      {svgImage && <img id={svgId} src={svgImage} alt="Mermaid diagram" className="max-w-full" />}
+      <div className="overflow-x-auto">
+        {svgImage && (
+          <img
+            src={svgImage}
+            alt="Mermaid diagram"
+            className="max-w-full"
+            style={{ minWidth: width * getMinStripScale({ width, height }) }}
+          />
+        )}
+      </div>
     </div>
   )
 }
@@ -253,18 +282,12 @@ export function SVGPreview(props: { xmlCode: string; className?: string; generat
   )
 }
 
-async function mermaidCodeToSvgCode(source: string, theme: 'light' | 'dark') {
-  if (typeof structuredClone !== 'function') {
-    await import('core-js/actual/structured-clone.js')
-  }
-  const { default: mermaid } = await import('mermaid')
-  mermaid.initialize({
-    theme: theme === 'light' ? 'default' : 'dark',
-    suppressErrorRendering: true,
-    securityLevel: 'strict',
-    flowchart: { htmlLabels: false },
+async function renderMermaid(source: string) {
+  const { renderAsync } = await import('pele/lazy')
+  return renderAsync(source, {
+    links: false,
+    images: false,
+    idPrefix: 'mermaid' + Math.random().toString(36).substring(2, 15),
+    fontFamily: getComputedStyle(document.body).fontFamily,
   })
-  const id = `mermaidtmp${Math.random().toString(36).substring(2, 15)}`
-  const result = await mermaid.render(id, source)
-  return { id, svg: result.svg }
 }

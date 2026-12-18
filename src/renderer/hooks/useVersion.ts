@@ -1,5 +1,5 @@
 import dayjs from 'dayjs'
-import { useEffect, useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
 import platform from '../platform'
 
 function getInitialTime() {
@@ -24,15 +24,10 @@ export function isFirstDay(): boolean {
 }
 
 export default function useVersion() {
-  const [version, setVersion] = useState('')
-  useEffect(() => {
-    let active = true
-    void platform.getVersion().then((value) => {
-      if (active) setVersion(value)
-    })
-    return () => {
-      active = false
-    }
-  }, [])
+  const { data: version = '' } = useQuery({
+    queryKey: ['app-version'],
+    queryFn: () => platform.getVersion(),
+    staleTime: Infinity,
+  })
   return { version, versionLoaded: !!version, isExceeded: false, isExceededResolved: true, needCheckUpdate: false }
 }

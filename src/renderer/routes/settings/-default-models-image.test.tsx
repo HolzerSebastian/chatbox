@@ -37,6 +37,7 @@ vi.mock('@/stores/settingsStore', () => ({
   settingsStore: { getState: () => mocks.settings },
   getPlatformDefaultDocumentParser: () => ({ type: 'local' }),
 }))
+vi.mock('@/packages/voice-input/useSystemSpeechStatus', () => ({ useSystemSpeechStatus: () => ({}) }))
 vi.mock('@/hooks/useProviders', () => ({ useProviders: () => ({ providers: [{ id: 'custom', name: 'Local' }] }) }))
 vi.mock('@/hooks/useImageModelGroups', () => ({
   useImageModelGroups: () => [

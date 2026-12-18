@@ -1,25 +1,23 @@
 /// <reference types="vite/client" />
 
 import type { Settings } from '@shared/types'
-import { getDefaultStore } from 'jotai'
 import i18n from '@/i18n'
 import { getLogger } from '@/lib/utils'
+import { getRouteSessionId } from '@/navigation'
 import { sessionStartupRecovery } from '@/packages/session-startup-recovery'
+import { initMainProcessTokenUsage } from '@/packages/token-usage'
 import platform from '@/platform'
-
 import { initSessionPresentationBindings } from '@/session-bootstrap'
 import { initSessionAttachmentRagMaintenance } from '@/setup/session_attachment_rag_maintenance'
 import { type SessionMigrationTrickleHandle, startSessionMigrationTrickle } from '@/setup/session-migration-trickle'
-import { currentSessionIdAtom } from '@/stores/atoms/sessionAtoms'
 import { initLastUsedModelStore } from '@/stores/lastUsedModelStore'
 import * as migration from '@/stores/migration'
-import { getMigrationErrorContext } from '@/stores/migration-error'
 import { initOnboardingStore } from '@/stores/onboardingStore'
 import { initLoginLicenseStateReconciliation } from '@/stores/premiumActions'
 import { initRecentDirectoriesStore } from '@/stores/recentDirectoriesStore'
 import { isSessionGenerating } from '@/stores/sessionActivityStore'
 import { initSettingsStore } from '@/stores/settingsStore'
-
+import { applyAutomationSeedIfPresent } from './automation-seed'
 import type { RendererApplication } from './createRendererApplication'
 import { sessionRepository } from './renderer-application'
 
@@ -30,7 +28,7 @@ let stopStartupStorageCleanup: (() => void) | null = null
 
 /** Foreground row reads, commands and generation take priority over background migration. */
 function isSessionWorkInFlight(): boolean {
-  const currentSessionId = getDefaultStore().get(currentSessionIdAtom)
+  const currentSessionId = getRouteSessionId()
   return (
     sessionRepository.hasForegroundSessionWork() || (currentSessionId !== null && isSessionGenerating(currentSessionId))
   )
@@ -41,18 +39,14 @@ export async function initializeRenderer(): Promise<void> {
   log.info('initializeApp')
   await (await import('./renderer-backup')).rendererBackupService.cleanupBeforeBootstrap()
 
-  let migrationError: unknown
   try {
     await migration.migrate()
     log.info('migrate done')
   } catch (error) {
     log.error('migrate error', error)
-    migrationError = error
   }
 
-  if (migrationError !== undefined) {
-    const migrationErrorContext = getMigrationErrorContext(migrationError)
-  }
+  initMainProcessTokenUsage()
 
   // Preserve the non-blocking timing of MCP startup.
   void import('@/setup/mcp_bootstrap')
@@ -60,6 +54,7 @@ export async function initializeRenderer(): Promise<void> {
 
 /** Hydrates the application graph and registers post-migration host bindings before React renders. */
 export async function bootstrapRenderer(application: RendererApplication): Promise<Settings> {
+  await applyAutomationSeedIfPresent()
   const [, settings] = await Promise.all([
     application.bootstrap(),
     initSettingsStore(),

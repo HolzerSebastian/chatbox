@@ -3,6 +3,7 @@
 import type { GenerateImageParams, StartImageGenerationOptions } from '@chatbox/core/application/image-generation'
 import type { LastUsedModelStore, LastUsedModelStoreState } from '@chatbox/react/stores'
 import { MantineProvider } from '@mantine/core'
+import { TooltipProvider } from '@/components/ui/tooltip'
 import type { ImageGeneration } from '@shared/types'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import type { ReactNode } from 'react'
@@ -34,25 +35,28 @@ vi.mock('@/stores/imageGenerationStore', async () => {
   mocks.store = store
   return {
     imageGenerationStore: store,
-    useCurrentGeneratingId: () => null,
     useCurrentRecordId: () => useStore(store, (state) => state.currentRecordId),
+  }
+})
+vi.mock('@/stores/imageGenerationActions', async () => {
+  const { useStore } = await import('zustand')
+  return {
+    useCurrentGeneratingId: () => null,
     useImageGenerationRecord: (id: string | null) => ({
-      data: useStore(store, (state) => state.records.find((record) => record.id === id)),
+      data: useStore(mocks.store, (state) => state.records.find((record) => record.id === id)),
     }),
     useImageGenerationConversationRecords: () => ({
-      data: useStore(store, (state) => state.records),
+      data: useStore(mocks.store, (state) => state.records),
       isLoading: false,
       error: null,
       refetch: vi.fn(),
     }),
     deleteRecord: mocks.remove,
+    createAndGenerate: mocks.generate,
+    cancelGeneration: vi.fn(),
+    retryGeneration: vi.fn(),
   }
 })
-vi.mock('@/stores/imageGenerationActions', () => ({
-  createAndGenerate: mocks.generate,
-  cancelGeneration: vi.fn(),
-  retryGeneration: vi.fn(),
-}))
 vi.mock('@/stores/lastUsedModelStore', async () => {
   const { createLastUsedModelStore, useLastUsedModelStore } = await import('@chatbox/react/stores')
   const store = createLastUsedModelStore({
@@ -96,7 +100,10 @@ vi.mock('@/components/layout/Page', () => ({
 vi.mock('@/components/ImageModelSelect', () => ({
   ImageModelSelect: ({ children }: { children: ReactNode }) => <>{children}</>,
 }))
-vi.mock('@/lib/utils', () => ({ getLogger: () => ({ error: vi.fn() }) }))
+vi.mock('@/lib/utils', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/utils')>()),
+  getLogger: () => ({ error: vi.fn() }),
+}))
 vi.mock('@/stores/toastActions', () => ({ add: vi.fn() }))
 vi.mock('@/packages/chatbox-cli/image-task-follow-up', () => ({ resumeImageGenerationWithFollowUp: vi.fn() }))
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }))
@@ -212,7 +219,9 @@ describe('Image Creator conversation workflow', () => {
   it('retains iterations, opens a separate New Creation, and reopens a chat using its latest image', async () => {
     render(
       <MantineProvider>
-        <ImageCreatorPage />
+        <TooltipProvider>
+          <ImageCreatorPage />
+        </TooltipProvider>
       </MantineProvider>
     )
     await send('Original image')
@@ -251,7 +260,9 @@ describe('Image Creator conversation workflow', () => {
     mocks.models.getState().setPictureEditingModel('custom', 'edit-model')
     render(
       <MantineProvider>
-        <ImageCreatorPage />
+        <TooltipProvider>
+          <ImageCreatorPage />
+        </TooltipProvider>
       </MantineProvider>
     )
     await send('Original image')
@@ -268,7 +279,9 @@ describe('Image Creator conversation workflow', () => {
     mocks.references = ['uploaded-image']
     render(
       <MantineProvider>
-        <ImageCreatorPage />
+        <TooltipProvider>
+          <ImageCreatorPage />
+        </TooltipProvider>
       </MantineProvider>
     )
     await send('Remove the background')
@@ -282,7 +295,9 @@ describe('Image Creator conversation workflow', () => {
     mocks.editingEnabled = false
     render(
       <MantineProvider>
-        <ImageCreatorPage />
+        <TooltipProvider>
+          <ImageCreatorPage />
+        </TooltipProvider>
       </MantineProvider>
     )
     await send('Original image')
@@ -296,7 +311,9 @@ describe('Image Creator conversation workflow', () => {
   it('deletes an entire chat while retaining other chats', async () => {
     render(
       <MantineProvider>
-        <ImageCreatorPage />
+        <TooltipProvider>
+          <ImageCreatorPage />
+        </TooltipProvider>
       </MantineProvider>
     )
     await send('Original image')

@@ -1,22 +1,17 @@
 import { isBuiltinProviderId } from '@shared/providers'
 import type { ProviderInfo, ProviderSettings } from '@shared/types'
-import { type ModelProviderEnum, ModelProviderType, ProviderSettingsSchema } from '@shared/types'
+import {
+  type ModelProviderEnum,
+  ModelProviderType,
+  ProviderModelInfoSchema,
+  ProviderSettingsSchema,
+} from '@shared/types'
 import { z } from 'zod'
 
 export const CUSTOM_PROVIDER_ID_CONFLICT = 'builtin-provider-id-conflict'
 
-const modelInfoSchema = z.object({
-  modelId: z.string(),
-  providerId: z.string().optional(),
-  nickname: z.string().optional(),
-  type: z.enum(['chat', 'embedding', 'rerank', 'image']).optional().default('chat'),
-  imageGeneration: z.boolean().optional(),
-  imageEditing: z.boolean().optional(),
-  capabilities: z.array(z.enum(['vision', 'reasoning', 'tool_use', 'web_search'])).optional(),
-  apiStyle: z.enum(['google', 'openai', 'openai-responses', 'anthropic']).optional(),
-  labels: z.array(z.string()).optional(),
-  contextWindow: z.number().optional(),
-  maxOutput: z.number().optional(),
+const modelInfoSchema = ProviderModelInfoSchema.extend({
+  type: ProviderModelInfoSchema.shape.type.default('chat'),
 })
 
 const importSettingsSchema = ProviderSettingsSchema.extend({ models: z.array(modelInfoSchema).optional() })

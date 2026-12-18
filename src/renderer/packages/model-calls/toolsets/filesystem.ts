@@ -16,7 +16,7 @@ import {
   isWindowsPathInside,
   normalizeWindowsAbsolutePath,
 } from '@shared/utils/windows-path'
-import { validatedToolSchema } from '@shared/validated-tool-schema'
+import { validatedToolSchema } from '@chatbox/core/mcp/schema'
 import type { ToolSet } from 'ai'
 
 import { getLogger } from '@/lib/utils'

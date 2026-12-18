@@ -193,7 +193,8 @@ CREATE TABLE IF NOT EXISTS image_generation (
   task_id TEXT,
   aspect_ratio TEXT,
   source TEXT,
-  conversation_id TEXT
+  conversation_id TEXT,
+  task_finished INTEGER
 );
 
 CREATE INDEX IF NOT EXISTS idx_image_generation_created_at
