@@ -1,12 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { DEFAULT_BUILT_IN_OCR } from '../../../shared/built-in-ocr'
 import { parseFile } from '../../file-parser'
+import { runDocling } from '../../ocr/docling-service'
 import { getOcrSettings, parseFileWithBuiltInOcr } from '../../ocr/local-parser'
 import { runBuiltInOcr } from '../../ocr/process'
 import { getVisionProvider } from '../model-providers'
 import { LocalParser } from './local-parser'
 
 vi.mock('../../file-parser', () => ({ parseFile: vi.fn() }))
+vi.mock('../../ocr/docling-service', () => ({ runDocling: vi.fn() }))
 vi.mock('../../ocr/local-parser', () => ({ getOcrSettings: vi.fn(), parseFileWithBuiltInOcr: vi.fn() }))
 vi.mock('../../ocr/process', () => ({ runBuiltInOcr: vi.fn() }))
 vi.mock('../model-providers', () => ({ getVisionProvider: vi.fn() }))
@@ -42,5 +44,29 @@ describe('knowledge-base Local parser', () => {
     await expect(new LocalParser(1).parse(image.filename, image, {})).rejects.toThrow('OCR is disabled')
     expect(runBuiltInOcr).toHaveBeenCalledTimes(1)
     expect(getVisionProvider).not.toHaveBeenCalled()
+  })
+
+  it('converts the original PDF and image through Docling and surfaces failures', async () => {
+    const remote = { ...config, provider: 'docling' as const }
+    vi.mocked(getOcrSettings).mockReturnValue(remote)
+    vi.mocked(runDocling)
+      .mockResolvedValueOnce({ text: '# Heading\n\n| Table |', lines: [] })
+      .mockRejectedValueOnce(new Error('docling_unavailable'))
+    const options = { signal: new AbortController().signal, onProgress: vi.fn() }
+    await expect(new LocalParser(1).parse(pdf.filename, pdf, options)).resolves.toBe('# Heading\n\n| Table |')
+    await expect(new LocalParser(1).parse(image.filename, image, options)).rejects.toThrow('docling_unavailable')
+    expect(runDocling).toHaveBeenNthCalledWith(1, { filePath: pdf.filename }, remote, options)
+    expect(runDocling).toHaveBeenNthCalledWith(2, { filePath: image.filename }, remote, options)
+    expect(parseFileWithBuiltInOcr).not.toHaveBeenCalled()
+    expect(getVisionProvider).not.toHaveBeenCalled()
+  })
+
+  it('still converts digital documents when Docling OCR is disabled', async () => {
+    const remote = { ...config, provider: 'docling' as const, mode: 'disabled' as const }
+    vi.mocked(getOcrSettings).mockReturnValue(remote)
+    vi.mocked(runDocling).mockResolvedValue({ text: 'Digital text layer', lines: [] })
+    await expect(new LocalParser(1).parse(pdf.filename, pdf, {})).resolves.toBe('Digital text layer')
+    await expect(new LocalParser(1).parse(image.filename, image, {})).rejects.toThrow('OCR is disabled')
+    expect(runDocling).toHaveBeenCalledTimes(1)
   })
 })

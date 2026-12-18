@@ -1,6 +1,6 @@
 import fs from 'node:fs'
 import type { ModelMessage } from 'ai'
-import { isLocalOcrConfig, type OcrOperation } from '../../../shared/built-in-ocr'
+import { isDoclingDocument, isLocalOcrConfig, type OcrOperation } from '../../../shared/built-in-ocr'
 import {
   isEpubFilePath,
   isLegacyOfficeFilePath,
@@ -10,6 +10,7 @@ import {
 } from '../../../shared/file-extensions'
 import type { DocumentParserType } from '../../../shared/types/settings'
 import { parseFile } from '../../file-parser'
+import { runDocling } from '../../ocr/docling-service'
 import { getOcrSettings, parseFileWithBuiltInOcr } from '../../ocr/local-parser'
 import { runBuiltInOcr } from '../../ocr/process'
 import { getVisionProvider } from '../model-providers'
@@ -26,6 +27,15 @@ export class LocalParser implements DocumentParser {
   constructor(private kbId?: number) {}
 
   async parse(filePath: string, meta: ParserFileMeta, options?: OcrOperation): Promise<string> {
+    const image = meta.mimeType.startsWith('image/')
+    const config = options || image ? getOcrSettings() : undefined
+    if (
+      options &&
+      config?.provider === 'docling' &&
+      (isDoclingDocument(filePath) || (image && config.mode !== 'disabled'))
+    ) {
+      return (await runDocling({ filePath }, config, options)).text
+    }
     if (isLegacyOfficeFilePath(filePath)) {
       throw new Error(
         'Legacy Office formats (.doc/.xls/.ppt) are not supported by local parser. Please convert to .docx/.xlsx/.pptx or switch document parser to Chatbox AI.'
@@ -40,9 +50,9 @@ export class LocalParser implements DocumentParser {
       return await parseFile(filePath)
     }
 
-    if (meta.mimeType.startsWith('image/')) {
-      const config = getOcrSettings()
-      if (config.mode === 'disabled') throw new Error('OCR is disabled in Document Parser settings')
+    if (image) {
+      if (config?.mode === 'disabled') throw new Error('OCR is disabled in Document Parser settings')
+      if (config?.provider === 'docling') throw new Error('Docling requires reindexing this image from the beginning')
       if (isLocalOcrConfig(config) && options) {
         return (await runBuiltInOcr({ kind: 'image', filePath }, config, options)).text
       }

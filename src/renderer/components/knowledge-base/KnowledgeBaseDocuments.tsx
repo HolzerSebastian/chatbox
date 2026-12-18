@@ -50,7 +50,7 @@ import { useChunksPreview } from '@/hooks/useChunksPreview'
 import { toastError } from '@/packages/toast'
 import platform from '@/platform'
 import { useSettingsStore } from '@/stores/settingsStore'
-import { isLocalOcrConfig, resolveBuiltInOcr } from '@shared/built-in-ocr'
+import { isDesktopOcrConfig, resolveBuiltInOcr } from '@shared/built-in-ocr'
 import { trackEvent } from '@/utils/track'
 import ChunksPreviewModal from './ChunksPreviewModal'
 import { KnowledgeBaseFileErrorButton } from './KnowledgeBaseFileErrorButton'
@@ -85,7 +85,7 @@ const KnowledgeBaseDocuments: React.FC<KnowledgeBaseDocumentsProps> = ({ knowled
   const ocrModel = useSettingsStore((state) => state.ocrModel)
   const builtInOcr = resolveBuiltInOcr({ builtInOcr: ocrSettings, ocrModel })
   const builtInImages = Boolean(
-    platform.getOcrSettings && isLocalOcrConfig(builtInOcr) && builtInOcr.mode !== 'disabled'
+    platform.getOcrSettings && isDesktopOcrConfig(builtInOcr) && builtInOcr.mode !== 'disabled'
   )
 
   // Chunks preview hook

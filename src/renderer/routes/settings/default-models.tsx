@@ -10,7 +10,7 @@ import {
 import NiceModal from '@ebay/nice-modal-react'
 import { Anchor, Button, Flex, Stack, Text, Title } from '@mantine/core'
 import { TestId } from '@shared/automation/testids'
-import { isLocalOcrConfig, LOCAL_OCR_NAMES, resolveBuiltInOcr } from '@shared/built-in-ocr'
+import { DESKTOP_OCR_NAMES, isDesktopOcrConfig, resolveBuiltInOcr } from '@shared/built-in-ocr'
 import { SystemProviders } from '@shared/defaults'
 import { supportsModelVision } from '@shared/models/capabilities'
 import type { ProviderModelInfo } from '@shared/types'
@@ -215,6 +215,11 @@ export function RouteComponent() {
       pingChat,
       testLocalOcr: platform.recognizeImage
         ? async () => {
+            const signal = AbortSignal.timeout(30_000)
+            const doclingCacheKey =
+              resolveBuiltInOcr(settingsStore.getState()).provider === 'docling'
+                ? await platform.getDoclingCacheKey!({ signal })
+                : undefined
             const sample = document.createElement('canvas')
             sample.width = 480
             sample.height = 100
@@ -224,8 +229,8 @@ export function RouteComponent() {
             context.fillStyle = '#000'
             context.font = '36px sans-serif'
             context.fillText('Sample text 123', 25, 62)
-            const { text } = await platform.recognizeImage!(sample.toDataURL(), { signal: AbortSignal.timeout(30_000) })
-            if (!text.includes('123')) throw new Error('Built-in OCR did not read the test image')
+            const { text } = await platform.recognizeImage!(sample.toDataURL(), { signal, doclingCacheKey })
+            if (!text.includes('123')) throw new Error('The selected OCR provider could not read the test image')
           }
         : undefined,
       testMineru: async (token: string) => {
@@ -496,7 +501,7 @@ function SlotCard(props: {
   const selection = modelSlot ? getSlotModelRef(modelSlot, settings) : undefined
   const ocr = props.slotId === 'ocr' && platform.getOcrSettings ? resolveBuiltInOcr(settings) : undefined
   const localOcrLabel =
-    ocr?.mode === 'disabled' ? t('Disabled') : isLocalOcrConfig(ocr) ? t(LOCAL_OCR_NAMES[ocr.provider]) : undefined
+    ocr?.mode === 'disabled' ? t('Disabled') : isDesktopOcrConfig(ocr) ? t(DESKTOP_OCR_NAMES[ocr.provider]) : undefined
   const autoText = ocr ? t('None') : autoTextForSlot(props.slotId, props.licenseKey, t, props.chatboxAIAutoText)
   const modelText = displayTextForSlot(props, autoText, t)
 

@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const {
+  ocrState,
   blobStore,
   licenseState,
   licenseActivationState,
@@ -37,6 +38,7 @@ const {
   }
 
   return {
+    ocrState: { value: undefined as import('@shared/types/settings').BuiltInOcrConfig | undefined },
     blobStore: blobs,
     licenseState: license,
     licenseActivationState: licenseActivation,
@@ -119,6 +121,7 @@ vi.mock('./settingsStore', () => ({
       licenseKey: licenseState.key,
       licenseActivationMethod: licenseActivationState.method,
       defaultEmbeddingModel: defaultEmbeddingModelState.value,
+      builtInOcr: ocrState.value,
       extension: {
         documentParser: { type: parserState.type, mineru: { apiToken: 'mineru-token' } },
       },
@@ -180,6 +183,7 @@ vi.mock('./session/agent-mode', () => ({ getSessionAgentModeEntry: mockGetSessio
 
 import type { SessionSearchResult } from '@chatbox/core/application/session'
 import { InMemorySessionRepository } from '@chatbox/core/testing'
+import { DEFAULT_BUILT_IN_OCR } from '@shared/built-in-ocr'
 import { ChatboxAIAPIError } from '@shared/models/errors'
 import type { Session } from '@shared/types'
 import {
@@ -211,6 +215,7 @@ describe('preprocessFile local parser fallback', () => {
     parserState.type = 'local'
     parserState.deepseekApiKey = 'ds-key'
     defaultEmbeddingModelState.value = undefined
+    ocrState.value = undefined
     mockParseFileLocally.mockReset()
     mockParseFileWithMineru.mockReset()
     mockGetSessionRagConfig.mockClear()
@@ -253,6 +258,48 @@ describe('preprocessFile local parser fallback', () => {
       expect(mockUploadAndCreateUserFile).not.toHaveBeenCalled()
     } finally {
       platform.getOcrSettings = old
+    }
+  })
+
+  it('routes Docling results through attachment caching and retrieval without a Chatbox AI fallback', async () => {
+    const platform = (await import('@/platform')).default
+    const previous = { getOcrSettings: platform.getOcrSettings, getDoclingCacheKey: platform.getDoclingCacheKey }
+    const cacheKey = 'docling-v1-' + 'a'.repeat(64)
+    Object.assign(platform, { getOcrSettings: vi.fn(), getDoclingCacheKey: vi.fn().mockResolvedValue(cacheKey) })
+    try {
+      const file = createFile('report.pdf')
+      const model = { provider: '', modelId: '' }
+      const markdown = '# Report\n\n| Name | Wert |\n| --- | --- |\n| Table | eins |\n\n'.repeat(6000)
+      ocrState.value = { ...DEFAULT_BUILT_IN_OCR, provider: 'docling' }
+      mockParseFileLocally.mockResolvedValueOnce({ isSupported: false, errorCode: 'docling_unavailable' })
+      expect((await prepareFileAttachment(file, model)).error).toBe('docling_unavailable')
+      blobStore.set('docling-result', markdown)
+      mockParseFileLocally.mockResolvedValueOnce({ isSupported: true, key: 'docling-result' })
+      const remote = await prepareFileAttachment(file, model)
+      expect(remote).toMatchObject({ parserType: 'docling', content: markdown, ragMode: 'inline' })
+      expect(remote.storageKey).toContain(cacheKey)
+      expect(mockParseFileLocally).toHaveBeenLastCalledWith(
+        expect.anything(),
+        expect.objectContaining({
+          doclingCacheKey: cacheKey,
+        })
+      )
+      defaultEmbeddingModelState.value = { provider: 'on-device', model: 'bge-m3' }
+      expect(await prepareFileAttachment(file, model)).toMatchObject({
+        parserType: 'docling',
+        ragMode: 'session-retrieval',
+      })
+
+      ocrState.value = { ...DEFAULT_BUILT_IN_OCR, provider: 'tesseract' }
+      blobStore.set('tesseract-result', 'Local OCR')
+      mockParseFileLocally.mockResolvedValueOnce({ isSupported: true, key: 'tesseract-result' })
+      const local = await prepareFileAttachment(file, model)
+      expect(local).toMatchObject({ parserType: 'local', content: 'Local OCR' })
+      expect(local.storageKey).not.toBe(remote.storageKey)
+      expect(mockGetSessionRagConfig).not.toHaveBeenCalled()
+      expect(mockUploadAndCreateUserFile).not.toHaveBeenCalled()
+    } finally {
+      Object.assign(platform, previous)
     }
   })
 

@@ -9,6 +9,7 @@
 | 文档 | 描述 |
 |------|------|
 | [Built-in desktop OCR](./built-in-ocr.md) | Offline recognition, parser integration, deployment settings and packaging |
+| [Docling Serve on desktop](./docling-serve.md) | Self-hosted conversion, OCR settings, authentication and deployment |
 | [AI 供应商系统](./ai-providers.md) | 模型供应商注册表、OAuth 登录集成、模型类层级、能力声明、自建供应商 |
 | [Provider 网络兼容性请求](./provider-networking.md) | 改善网络兼容性的跨平台传输矩阵、Desktop 主进程直连、relay 与取消边界 |
 | [Cursor / OpenCode 订阅登录](./subscription-oauth-research.md) | 两个订阅产品的官方登录机制、Cursor 无私有 API 接入、OpenCode Zen / Go API Key 网关 |

@@ -78,7 +78,9 @@ export class AttachmentService {
       const existingTokenCountMap =
         (await this.dependencies.metadata.get<Record<string, number>>(`${storageKey}_tokenMap`).catch(() => null)) ?? {}
       const parserType =
-        (await this.dependencies.metadata.get<string>(`${storageKey}_parserType`).catch(() => null)) ?? undefined
+        options.parsedCacheParserType ??
+        (await this.dependencies.metadata.get<string>(`${storageKey}_parserType`).catch(() => null)) ??
+        undefined
       const analysis = await this.dependencies.analysis.analyze({
         asset,
         content: existingContent,

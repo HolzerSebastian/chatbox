@@ -1,6 +1,8 @@
 # Built-in desktop OCR
 
-Choose **Settings → Document Parser → OCR provider** to select **RapidOCR (built-in)** or **Tesseract (built-in)**. Both read PDFs through the Local parser and supply text for image attachments independently of the selected document parser. Both run offline without an OCR server, account or separately installed software.
+Choose **Settings → Document Parser → OCR provider** to select **RapidOCR (local)** or **Tesseract (local)**. Both read PDFs through the Local parser and supply text for image attachments independently of the selected document parser. Both run offline without an OCR server, account or separately installed software.
+
+Desktop users can also select [Docling (remote)](./docling-serve.md) to convert documents and images with a self-hosted Docling Serve instance.
 
 | Setting | Default | Behavior |
 | --- | --- | --- |

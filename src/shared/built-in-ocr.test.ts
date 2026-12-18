@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import {
   DEFAULT_BUILT_IN_OCR,
+  DEFAULT_DOCLING_SETTINGS,
+  doclingBaseUrl,
   hasReusableImageOcr,
   imageOcrCacheKey,
+  isLocalOcrConfig,
   pdfOcrCacheKey,
   resolveBuiltInOcr,
 } from './built-in-ocr'
@@ -32,5 +35,19 @@ describe('desktop OCR configuration', () => {
     expect(hasReusableImageOcr({ ocrResult: 'Saved before the upgrade' }, 'new-key')).toBe(true)
     expect(hasReusableImageOcr({ ocrResult: 'Saved', ocrResultCacheKey: 'old-key' }, 'new-key')).toBe(false)
     expect(hasReusableImageOcr({ ocrResult: '', ocrResultCacheKey: 'new-key' }, 'new-key')).toBe(true)
+  })
+
+  it('requires an explicit server address and treats Docling as remote', () => {
+    expect(DEFAULT_DOCLING_SETTINGS.baseUrl).toBe('')
+    expect(isLocalOcrConfig({ ...DEFAULT_BUILT_IN_OCR, provider: 'docling' })).toBe(false)
+    expect(doclingBaseUrl('https://example.org/service/ui/')).toBe('https://example.org/service/')
+    for (const invalid of [
+      '',
+      'file:///tmp/server',
+      'https://user:secret@example.org',
+      'https://example.org/?secret=1',
+    ]) {
+      expect(() => doclingBaseUrl(invalid)).toThrow()
+    }
   })
 })

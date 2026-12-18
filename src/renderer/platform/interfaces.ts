@@ -225,7 +225,19 @@ export interface Platform extends Storage {
     dataUrl: string,
     options?: import('@shared/built-in-ocr').OcrOperation
   ): Promise<import('@shared/built-in-ocr').OcrImageResult>
-  getOcrSettings?(): Promise<{ config: import('@shared/types/settings').BuiltInOcrConfig; managed: boolean }>
+  getOcrSettings?(): Promise<{
+    config: import('@shared/types/settings').BuiltInOcrConfig
+    managed: boolean
+    doclingManaged: boolean
+    hasDoclingKey: boolean
+  }>
+  getDoclingCacheKey?(options?: import('@shared/built-in-ocr').OcrOperation): Promise<string>
+  saveDoclingKey?(endpoint: string, value: string): Promise<void>
+  testDocling?(
+    endpoint: string,
+    processDocument: boolean,
+    options?: import('@shared/built-in-ocr').OcrOperation
+  ): Promise<string>
   getLocalFilePath(file: File): string
   readLocalFileContent?(filePath: string): Promise<string | null>
   fsRead?(params: { filePath: string; offset?: number; limit?: number }): Promise<{

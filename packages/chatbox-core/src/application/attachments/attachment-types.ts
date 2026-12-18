@@ -68,6 +68,7 @@ export interface AttachmentPreparationOptions {
   signal?: AbortSignal
   onProgress?: (progress: { completed: number; total: number }) => void
   parsedCacheSuffix?: string
+  parsedCacheParserType?: string
 }
 
 export interface PreparedAttachment {

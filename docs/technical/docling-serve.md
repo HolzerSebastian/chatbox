@@ -1,0 +1,70 @@
+# Docling Serve on desktop
+
+> Last updated: 2026-12
+
+In **Settings → Document Parser**, choose **Local** as the document parser and **Docling (remote)** as the OCR provider. Enter the base address of your own Docling Serve instance. The address starts empty. A reverse proxy can expose the API under a path prefix. If you enter the server's browser UI address ending in `/ui/`, Chatbox uses its parent address. RapidOCR remains the default and runs offline, as does Tesseract.
+
+Docling receives the contents of PDFs, DOCX, PPTX, XLSX and supported images (PNG, JPEG, BMP, TIFF and WebP). Explicitly selected document parsers and existing local text formats keep their usual routing. Chatbox submits each supported document as a single original file and uses the Markdown Docling produces, including headings, reading order, lists, tables and PDF page breaks. Existing size rules still determine when chat uses inline text or attachment retrieval. For Docling attachments, session retrieval uses a configured default embedding model when available. Knowledge bases use their configured embedding pipeline and keep in-progress text snapshots so indexing can resume with the same chunks.
+
+| Setting | Default | Behavior |
+| --- | --- | --- |
+| Base URL | Empty | HTTP and HTTPS are supported. Use HTTPS with your organization's trusted certificates to protect traffic in transit. |
+| API key | Empty | Set a key if the server requires its `X-Api-Key` header. Chatbox encrypts it with the operating system's credential facilities and binds it to the normalized server address. |
+| OCR mode | Automatic | Auto detects raster content. Forced asks Docling to replace the PDF text layer with OCR. Disabled still converts document layout and text layers and skips image OCR. Chat images in automatic mode use OCR when the chat model lacks vision. |
+| Server OCR engine | Server default | Select RapidOCR, EasyOCR, Tesseract or Tesserocr if deployed on the server. |
+| Recognition languages | Server defaults | Enter engine-specific codes, for example `de` and `en` for EasyOCR or `deu` and `eng` for Tesseract. |
+| Table structure | On | Requests structured tables using the server's table model. |
+| Timeout | 300 seconds | Accepts 10–1800 seconds. The client deadline includes waiting, upload, polling and download. The request also carries a server-side document timeout. |
+
+**Test Connection** checks OpenAPI compatibility, readiness and the protected conversion endpoint with a deliberately incomplete multipart request. **Test Document Processing** also converts a generated Markdown sample. To exercise actual image recognition, use the test for the OCR slot in **Default Models**. A Chatbox account or subscription is unnecessary for conversion.
+
+## Administration
+
+Place `managed-settings.json` in the installed application's `resources/assets` directory, or `Contents/Resources/assets` on macOS, and restart Chatbox. The top-level `docling` setting controls the endpoint and processing options while users retain provider and OCR mode selection.
+
+```json
+{
+  "docling": {
+    "baseUrl": "https://docling.example.org/",
+    "engine": "tesseract",
+    "languages": ["deu", "eng"],
+    "tables": true,
+    "timeoutSeconds": 300
+  }
+}
+```
+
+Use the existing `builtInOcr` policy to lock the provider and OCR mode. It accepts `"docling"`, `"built-in"` (RapidOCR), `"tesseract"`, or `"configured-model"`. The `docling` options can also be nested in that policy. If both are present, the top-level `docling` options take precedence.
+
+```json
+{
+  "builtInOcr": {
+    "provider": "docling",
+    "mode": "automatic",
+    "language": "latin",
+    "pdfDpi": 180,
+    "maxWorkers": 1,
+    "docling": {
+      "baseUrl": "https://docling.example.org/"
+    }
+  }
+}
+```
+
+Enter any API key from each desktop profile through Settings. Managed JSON and normal settings exports carry the endpoint and options only.
+
+## API and deployment
+
+Verified against Docling Serve **1.16.1** with Docling **2.89.0**. The client checks compatible 1.x deployments against the published OpenAPI schema at the configured base URL. Expose `/openapi.json`, `/ready`, and `/version` when declared. Configure the Docling server's model assets, OCR engines, language packs, request size limits, page limits and result retention on the server. The desktop application bundles only the client integration.
+
+- Synchronous conversion uses `POST /v1/convert/file`. Asynchronous conversion uses `POST /v1/convert/file/async`, `GET /v1/status/poll/{task_id}`, and `GET /v1/result/{task_id}`. PDFs and other files of at least 1 MiB prefer asynchronous conversion when available.
+- Requests use multipart `files`, format, OCR, table, image export and timeout fields. Chatbox expects an inline JSON conversion result with `document.md_content`. Embedded images and external result downloads are excluded. Partial results surface an error so an incomplete document is visible to the user.
+- PDF page references follow the breaks emitted by Docling's Markdown exporter. Blank pages omitted by the exporter can affect the displayed numbering.
+- The desktop HTTP session applies application proxy settings and Chromium certificate validation. Chatbox rejects redirects and sends the optional key only to the configured endpoint. The original filename is replaced by a generic name in the upload. HTTP sends content and the optional key in cleartext.
+- Conversion requests run one at a time per desktop process and the in-memory result cache is bounded. Cache identity includes the server address, available package/model versions, credential revision, processing settings and input bytes. Updated server model weights with identical reported versions may require a client restart or explicit reimport to refresh saved text.
+- Client input limits are 50 MiB for documents and 24 MiB for images. A server or reverse proxy can impose lower limits. Progress covers submission and completion of each document. Docling Serve 1.16.1 exposes no per-job cancellation or cleanup endpoint. Cancelling stops the client upload, wait or download. Server jobs already accepted remain subject to server timeouts and retention settings.
+- Extracted Markdown flows through attachment and knowledge-base processing as document content. Chatbox does not follow links from Docling responses. A failed conversion surfaces an error and does not trigger a cloud parser or a different OCR provider.
+
+[Docling Serve project and deployment documentation](https://github.com/docling-project/docling-serve)
+
+To run the live integration tests, install the usual desktop development dependencies, set RUN_DOCLING_SERVE_TESTS to 1 and DOCLING_TEST_URL to a test instance. Set DOCLING_TEST_API_KEY if that server requires it. Then run the Vitest suite at test/integration/docling-serve.test.ts. The suite submits generated PDFs and images.

@@ -2,6 +2,8 @@ import NiceModal, { useModal } from '@ebay/nice-modal-react'
 import { Alert, Button, Stack, Text } from '@mantine/core'
 import {
   BUILT_IN_OCR_FAILED,
+  DOCLING_ERRORS,
+  isDoclingErrorCode,
   LOCAL_PARSER_FILE_TOO_LARGE_ERROR,
   LOCAL_PARSER_MAX_PDF_FILE_SIZE_LABEL,
   LOCAL_PARSER_PDF_PASSWORD_PROTECTED_ERROR,
@@ -72,6 +74,7 @@ const FileParseError = NiceModal.create(({ errorCode, fileName }: FileParseError
 
   // 错误提示内容
   const renderErrorTips = () => {
+    if (isDoclingErrorCode(errorCode)) return <Text>{t(DOCLING_ERRORS[errorCode])}</Text>
     if (errorCode === BUILT_IN_OCR_FAILED) {
       return (
         <Text>

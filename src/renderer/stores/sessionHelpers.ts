@@ -7,7 +7,13 @@ import {
 } from '@chatbox/core/application/attachments'
 import { projectSessionMeta, type SessionSearchOptions, SessionSearchService } from '@chatbox/core/application/session'
 import { isActionAvailableInMode, resolveSessionMode } from '@chatbox/core/session/mode-policy'
-import { pdfOcrCacheKey, resolveBuiltInOcr, type OcrOperation } from '@shared/built-in-ocr'
+import {
+  isDoclingCacheKey,
+  isDoclingDocument,
+  pdfOcrCacheKey,
+  resolveBuiltInOcr,
+  type OcrOperation,
+} from '@shared/built-in-ocr'
 import {
   isPdfFilePath,
   isSessionAttachmentRagSupportedFilePath,
@@ -375,7 +381,7 @@ async function parseFileWithLocalParser(file: File, ocr?: OcrOperation): Promise
   const content = (await storage.getBlob(result.key).catch(() => '')) || ''
 
   try {
-    return { content, tokenCountMap: {}, parserType: 'local' }
+    return { content, tokenCountMap: {}, parserType: ocr?.doclingCacheKey ? 'docling' : 'local' }
   } finally {
     await storage.delBlob(result.key).catch(() => undefined)
   }
@@ -600,14 +606,20 @@ async function parsePickedAsset(
   switch (parserConfig.type) {
     case 'none':
       throw new Error('document_parser_not_configured')
-    case 'local':
-      if (platform.getOcrSettings && isPdfFilePath(asset.name)) {
+    case 'local': {
+      const doclingCacheKey = isDoclingCacheKey(options.parsedCacheSuffix) ? options.parsedCacheSuffix : undefined
+      if (doclingCacheKey || (platform.getOcrSettings && isPdfFilePath(asset.name))) {
         return parseFileWithLocalFallback(file, {
           allowChatboxAIFallback: false,
-          ocr: { signal: options.signal, onProgress: options.onProgress },
+          ocr: {
+            signal: options.signal,
+            onProgress: options.onProgress,
+            doclingCacheKey,
+          },
         })
       }
       return parseFileWithLocalFallback(file)
+    }
     case 'chatbox-ai':
       return parseFileWithLocalFallback(file, { forceChatboxAIFallback: true })
     case 'mineru': {
@@ -658,7 +670,9 @@ async function analyzePickedAsset(input: {
     platform.isDesktopLike &&
     isSessionAttachmentRagFileType &&
     stats.byteLength > SESSION_ATTACHMENT_RAG_INLINE_BYTE_THRESHOLD
-  const sessionAttachmentRagAllowed = exceedsSessionAttachmentRagThreshold ? await canUseSessionAttachmentRag() : false
+  const sessionAttachmentRagAllowed =
+    exceedsSessionAttachmentRagThreshold &&
+    (parserType === 'docling' ? hasDefaultSessionAttachmentEmbeddingModel() : await canUseSessionAttachmentRag())
   const shouldUseSessionAttachmentRag =
     exceedsSessionAttachmentRagThreshold && sessionAttachmentRagAllowed && !sessionAttachmentWarningReason
   const { lineCount, byteLength, tokenCountMap } = computePreviewMetadata(content, existingTokenCountMap, {
@@ -716,13 +730,20 @@ async function prepareFileAttachmentOnce(
 ): Promise<AttachmentPreparationResult> {
   try {
     const ocrConfig =
-      platform.getOcrSettings && isPdfFilePath(file.name) && getEffectiveDocumentParserConfig().type === 'local'
+      platform.getOcrSettings && isDoclingDocument(file.name) && getEffectiveDocumentParserConfig().type === 'local'
         ? resolveBuiltInOcr(settingsStore.getState())
         : undefined
-    const parseOptions = ocrConfig
+    const parsedCacheSuffix =
+      ocrConfig?.provider === 'docling'
+        ? await platform.getDoclingCacheKey!({ signal: options?.signal })
+        : ocrConfig && isPdfFilePath(file.name)
+          ? pdfOcrCacheKey({ ...ocrConfig, provider: ocrConfig.provider })
+          : undefined
+    const parseOptions = parsedCacheSuffix
       ? {
           ...options,
-          parsedCacheSuffix: pdfOcrCacheKey(ocrConfig),
+          parsedCacheSuffix,
+          parsedCacheParserType: ocrConfig?.provider === 'docling' ? 'docling' : undefined,
         }
       : options
     const result =

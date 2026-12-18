@@ -72,7 +72,7 @@ import { registerOnDeviceEmbeddingHandlers } from './on-device-embedding/ipc-han
 import { stopEmbeddingWorker } from './on-device-embedding/process'
 import { registerOcrHandlers, withOcrRequest } from './ocr/ipc'
 import { parseFileWithBuiltInOcr } from './ocr/local-parser'
-import { managedOcrSettings } from './ocr/managed-settings'
+import { doclingSettingsManaged, managedOcrSettings } from './ocr/managed-settings'
 import { stopOcrWorkers } from './ocr/process'
 import * as proxy from './proxy'
 import { getMainRuntimePolicy } from './qa-runtime'
@@ -889,7 +889,7 @@ registerTokenUsageHandlers()
 registerOcrHandlers()
 
 ipcMain.handle('getStoreValue', (event, key) => {
-  if (key === 'settings' && managedOcrSettings) return getSettings()
+  if (key === 'settings' && (managedOcrSettings || doclingSettingsManaged)) return getSettings()
   return store.get(key)
 })
 ipcMain.handle('setStoreValue', (event, key, dataJson) => {

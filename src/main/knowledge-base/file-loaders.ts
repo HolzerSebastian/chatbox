@@ -2,7 +2,7 @@ import { setTimeout } from 'node:timers/promises'
 import type { Client } from '@libsql/client'
 import { MDocument } from '@mastra/rag'
 import { embedMany } from 'ai'
-import { isLocalOcrConfig, type OcrOperation, type OcrProgress } from '../../shared/built-in-ocr'
+import { isDesktopOcrConfig, isDoclingDocument, type OcrOperation, type OcrProgress } from '../../shared/built-in-ocr'
 import { isPdfFilePath } from '../../shared/file-extensions'
 import {
   KNOWLEDGE_BASE_MAX_PARSED_CONTENT_SIZE,
@@ -81,10 +81,13 @@ export async function processFileWithMastra(
 
     // 1. Parse file using the parser router
     const savedText = fileRecord.rows[0]?.ocr_text
-    const eligible =
-      parserConfig.type === 'local' && (isPdfFilePath(filePath) || fileMeta.mimeType.startsWith('image/'))
-    const config = eligible ? getOcrSettings() : undefined
-    const useOcr = isLocalOcrConfig(config) && config.mode !== 'disabled' && currentChunkCount === 0
+    const config = parserConfig.type === 'local' ? getOcrSettings() : undefined
+    const image = fileMeta.mimeType.startsWith('image/')
+    const useOcr =
+      currentChunkCount === 0 &&
+      isDesktopOcrConfig(config) &&
+      ((config.provider === 'docling' && isDoclingDocument(filePath)) ||
+        (config.mode !== 'disabled' && (image || isPdfFilePath(filePath))))
     let parseResult: Awaited<ReturnType<typeof parseFileToDocumentWithRouter>>
     if (parserConfig.type === 'local' && typeof savedText === 'string') {
       parseResult = { content: savedText, parserUsed: 'local' }

@@ -1,21 +1,50 @@
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { app } from 'electron'
+import { doclingBaseUrl, resolveBuiltInOcr } from '../../shared/built-in-ocr'
+import type { Settings } from '../../shared/types'
 import { BuiltInOcrConfigSchema } from '../../shared/types/settings'
 import { getLogger } from '../util'
 
 const log = getLogger('managed-ocr-settings')
 
-export const managedOcrSettings = (() => {
-  if (!app.isPackaged) return undefined
+const deployment = (() => {
+  if (!app.isPackaged) return {}
   try {
-    const deployment = JSON.parse(
-      readFileSync(path.join(process.resourcesPath, 'assets', 'managed-settings.json'), 'utf8')
+    return (
+      (JSON.parse(readFileSync(path.join(process.resourcesPath, 'assets', 'managed-settings.json'), 'utf8')) as {
+        builtInOcr?: unknown
+        docling?: unknown
+      } | null) ?? {}
     )
-    if (deployment?.builtInOcr === undefined) return undefined
-    return BuiltInOcrConfigSchema.parse(deployment.builtInOcr)
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') log.error('Invalid managed OCR settings', error)
-    return undefined
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') log.error('Could not load managed OCR settings')
+    return {}
   }
 })()
+
+const managedOcr = BuiltInOcrConfigSchema.optional().safeParse(deployment.builtInOcr)
+if (!managedOcr.success) log.error('Invalid managed OCR settings')
+export const managedOcrSettings = managedOcr.data
+
+const managedDocling = BuiltInOcrConfigSchema.shape.docling.safeParse(deployment.docling)
+const managedDoclingSettings = (() => {
+  if (managedDocling.success && !managedDocling.data) return undefined
+  try {
+    if (managedDocling.success && managedDocling.data) {
+      return { ...managedDocling.data, baseUrl: doclingBaseUrl(managedDocling.data.baseUrl) }
+    }
+  } catch {
+    // Only accept endpoints that can be used by the Docling client.
+  }
+  log.error('Invalid managed Docling settings')
+  return undefined
+})()
+export const doclingSettingsManaged = Boolean(managedDoclingSettings)
+
+export function applyManagedOcrSettings(settings: Settings): Settings {
+  if (!managedOcrSettings && !managedDoclingSettings) return settings
+  const ocr = managedOcrSettings ?? resolveBuiltInOcr(settings)
+  const builtInOcr = managedDoclingSettings ? { ...ocr, docling: managedDoclingSettings } : ocr
+  return { ...settings, builtInOcr }
+}

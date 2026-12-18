@@ -291,12 +291,31 @@ export default class DesktopPlatform implements Platform {
     return this.ipc.invoke('ocr:settings')
   }
 
+  async getDoclingCacheKey(options: OcrOperation = {}): Promise<string> {
+    const result = await this.runOcrRequest(options, (id) => this.ipc.invoke('ocr:docling:cache-key', id))
+    if (result.errorCode) throw new Error(result.errorCode)
+    return result.key
+  }
+
+  saveDoclingKey(endpoint: string, value: string): Promise<void> {
+    return this.ipc.invoke('ocr:docling:key', endpoint, value)
+  }
+
+  async testDocling(endpoint: string, processDocument: boolean, options: OcrOperation = {}): Promise<string> {
+    const result = await this.runOcrRequest(options, (id) =>
+      this.ipc.invoke('ocr:docling:test', id, processDocument, endpoint)
+    )
+    if (result.error) throw new Error(result.error)
+    return result.version
+  }
+
   async recognizeImage(dataUrl: string, options: OcrOperation = {}): Promise<OcrImageResult> {
     if (!dataUrl.startsWith('data:image/')) throw new Error('Built-in OCR requires locally stored image data')
     if (dataUrl.length > 34_000_000) throw new Error('Image exceeds the 24 MiB OCR input limit')
     const response = await fetch(dataUrl, { signal: options.signal })
     const bytes = new Uint8Array(await response.arrayBuffer())
-    return this.runOcrRequest(options, (id) => this.ipc.invoke('ocr:image', id, bytes))
+    const mime = dataUrl.slice(5).split(/[;,]/, 1)[0]
+    return this.runOcrRequest(options, (id) => this.ipc.invoke('ocr:image', id, bytes, mime, options.doclingCacheKey))
   }
 
   async parseFileLocally(
@@ -304,8 +323,15 @@ export default class DesktopPlatform implements Platform {
     options?: OcrOperation
   ): Promise<{ key?: string; isSupported: boolean; errorCode?: string }> {
     let result: { text: string; isSupported: boolean; errorCode?: string }
-    const filePath = this.getLocalFilePath(file)
-    if (!filePath) {
+    const filePath = options?.doclingCacheKey ? undefined : this.getLocalFilePath(file)
+    if (options?.doclingCacheKey) {
+      if (!file.size || file.size > 50 * 1024 * 1024) return { isSupported: false, errorCode: 'docling_input' }
+      options.signal?.throwIfAborted()
+      const bytes = new Uint8Array(await file.arrayBuffer())
+      result = await this.runOcrRequest(options, (id) =>
+        this.ipc.invoke('ocr:docling:document', id, file.name, bytes, options.doclingCacheKey)
+      )
+    } else if (!filePath) {
       // 复制长文本粘贴的文件是没有 path 的
       result = await parseTextFileLocally(file)
     } else {

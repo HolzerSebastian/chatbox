@@ -1,4 +1,8 @@
-import { CHATBOX_AI_PARSER_LICENSE_KEY_REQUIRED_ERROR } from '@shared/file-parse-errors'
+import {
+  CHATBOX_AI_PARSER_LICENSE_KEY_REQUIRED_ERROR,
+  DOCLING_ERRORS,
+  isDoclingErrorCode,
+} from '@shared/file-parse-errors'
 import {
   KNOWLEDGE_BASE_MAX_PARSED_CONTENT_SIZE_LABEL,
   KNOWLEDGE_BASE_PARSED_CONTENT_TOO_LARGE_ERROR,
@@ -30,6 +34,7 @@ export function getKnowledgeBaseFileErrorStatusLabel(
 export function canRetryKnowledgeBaseFileWithServer(file: KnowledgeBaseFileRetryState): boolean {
   return (
     file.error !== KNOWLEDGE_BASE_PARSED_CONTENT_TOO_LARGE_ERROR &&
+    !isDoclingErrorCode(file.error ?? '') &&
     (!file.parsed_remotely || isAccountStateFailure(file.error))
   )
 }
@@ -40,6 +45,7 @@ function translateChatboxAIError(errorCode: string, t: ErrorTranslator): string 
 }
 
 export function getKnowledgeBaseFileErrorLabel(errorMessage: string, t: ErrorTranslator): string {
+  if (isDoclingErrorCode(errorMessage)) return t(DOCLING_ERRORS[errorMessage])
   if (errorMessage === KNOWLEDGE_BASE_PARSED_CONTENT_TOO_LARGE_ERROR) {
     return t('Parsed document content must be {{limit}} or smaller.', {
       limit: KNOWLEDGE_BASE_MAX_PARSED_CONTENT_SIZE_LABEL,

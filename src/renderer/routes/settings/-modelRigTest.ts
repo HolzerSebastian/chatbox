@@ -1,5 +1,5 @@
 import { isSystemVoiceInput, type SystemSpeechStatus } from '@chatbox/core/domain/settings'
-import { isLocalOcrConfig, resolveBuiltInOcr } from '@shared/built-in-ocr'
+import { isDesktopOcrConfig, resolveBuiltInOcr } from '@shared/built-in-ocr'
 import { resolveNativeWebSearchApiKey } from '@shared/services/native-web-search'
 import type { Settings } from '@shared/types'
 import { ModelProviderEnum } from '@shared/types'
@@ -84,7 +84,7 @@ async function testOcrSlot(deps: ModelRigTestDeps): Promise<SlotTestResult> {
   if (deps.testLocalOcr) {
     const config = resolveBuiltInOcr(deps.settings)
     if (config.mode === 'disabled') return ok(0)
-    if (isLocalOcrConfig(config)) {
+    if (isDesktopOcrConfig(config)) {
       const { latencyMs } = await timed(deps.testLocalOcr)
       return ok(latencyMs)
     }

@@ -1,10 +1,11 @@
 import { NumberInput } from '@mantine/core'
-import { isLocalOcrConfig, LOCAL_OCR_NAMES, resolveBuiltInOcr } from '@shared/built-in-ocr'
+import { DEFAULT_DOCLING_SETTINGS, DESKTOP_OCR_NAMES, isLocalOcrConfig, resolveBuiltInOcr } from '@shared/built-in-ocr'
 import type { BuiltInOcrConfig } from '@shared/types/settings'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { AdaptiveSelect } from '@/components/AdaptiveSelect'
 import { SettingRow, SettingsSection } from '@/components/settings/SettingsLayout'
+import { DoclingSettingsFields } from './DoclingSettingsFields'
 import { getLogger } from '@/lib/utils'
 import platform from '@/platform'
 import { useSettingsStore } from '@/stores/settingsStore'
@@ -16,7 +17,11 @@ export function BuiltInOcrSettings() {
   const stored = useSettingsStore((state) => state.builtInOcr)
   const ocrModel = useSettingsStore((state) => state.ocrModel)
   const setSettings = useSettingsStore((state) => state.setSettings)
-  const [deployment, setDeployment] = useState<{ config: BuiltInOcrConfig; managed: boolean }>()
+  const [deployment, setDeployment] = useState<{
+    config: BuiltInOcrConfig
+    managed: boolean
+    doclingManaged: boolean
+  }>()
 
   useEffect(() => {
     let active = true
@@ -45,7 +50,7 @@ export function BuiltInOcrSettings() {
           deployment?.managed
             ? t('Your administrator manages these settings.')
             : t(
-                'Built-in OCR reads images and works with the Local PDF parser offline. Set a vision model in Default Models to use the configured model provider.'
+                'RapidOCR and Tesseract run offline. Docling runs on a server you configure. Set a vision model in Default Models to use the configured model provider.'
               )
         }
         controlLayout="block"
@@ -55,8 +60,9 @@ export function BuiltInOcrSettings() {
             disabled={disabled}
             value={config.provider}
             data={[
-              { value: 'built-in', label: t(LOCAL_OCR_NAMES['built-in']) },
-              { value: 'tesseract', label: t(LOCAL_OCR_NAMES.tesseract) },
+              { value: 'built-in', label: t(DESKTOP_OCR_NAMES['built-in']) },
+              { value: 'tesseract', label: t(DESKTOP_OCR_NAMES.tesseract) },
+              { value: 'docling', label: t(DESKTOP_OCR_NAMES.docling) },
               { value: 'configured-model', label: t('Configured vision model') },
             ]}
             onChange={(provider) => {
@@ -88,6 +94,16 @@ export function BuiltInOcrSettings() {
           />
         )}
       />
+      {config.provider === 'docling' && (
+        <DoclingSettingsFields
+          settings={
+            (deployment?.doclingManaged ? deployment.config.docling : config.docling) ?? DEFAULT_DOCLING_SETTINGS
+          }
+          mode={config.mode}
+          managed={disabled || Boolean(deployment?.doclingManaged)}
+          update={(docling) => update({ docling: { ...(config.docling ?? DEFAULT_DOCLING_SETTINGS), ...docling } })}
+        />
+      )}
       {isLocalOcrConfig(config) && (
         <>
           <SettingRow

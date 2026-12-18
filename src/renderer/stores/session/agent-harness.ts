@@ -3,12 +3,14 @@ import type { SessionContextBeforeTarget, SessionHeader } from '@chatbox/core/po
 import { type SessionResourceLibraryView, sessionFileResources } from '@chatbox/core/session/resource-library'
 import { buildAgentPersonaPrompt, buildMemoriesSection } from '@shared/agent-persona/prompt'
 import {
+  DESKTOP_OCR_NAMES,
   hasReusableImageOcr,
   imageOcrCacheKey,
+  isDesktopOcrConfig,
   isLocalOcrConfig,
-  LOCAL_OCR_NAMES,
   resolveBuiltInOcr,
 } from '@shared/built-in-ocr'
+import { DOCLING_ERRORS, isDoclingErrorCode } from '@shared/file-parse-errors'
 import { buildContext, flattenToolCallPartsToText, selectMessagesBeforeTarget } from '@shared/context'
 import type { AttachmentPolicy } from '@shared/context/attachments'
 import type { AttachmentResolver } from '@shared/context/types'
@@ -296,10 +298,29 @@ export async function prepareAgentGenerationHarness(
   const infoParts: MessageContentParts = []
 
   const builtIn = platform.recognizeImage ? resolveBuiltInOcr(globalSettings) : undefined
-  const localOcr = isLocalOcrConfig(builtIn) && builtIn.mode !== 'disabled' ? builtIn : undefined
-  const cacheKey = localOcr ? imageOcrCacheKey(localOcr) : undefined
+  const desktopOcr = isDesktopOcrConfig(builtIn) && builtIn.mode !== 'disabled' ? builtIn : undefined
   const mustUseOcr = !model.isSupportVision()
-  const forcedOcr = localOcr?.mode === 'forced'
+  const forcedOcr = desktopOcr?.mode === 'forced'
+  const remoteOcr = desktopOcr?.provider === 'docling'
+  let cacheKey = isLocalOcrConfig(desktopOcr) ? imageOcrCacheKey(desktopOcr) : undefined
+  if (
+    remoteOcr &&
+    (mustUseOcr || forcedOcr) &&
+    promptMsgs.some((message) =>
+      message.contentParts.some((part) => part.type === 'image' && (!part.ocrResult || part.ocrResultCacheKey))
+    )
+  ) {
+    try {
+      cacheKey = await platform.getDoclingCacheKey!({ signal })
+    } catch (error) {
+      signal?.throwIfAborted()
+      const code = error instanceof Error ? error.message : ''
+      throw new OCRError(
+        DESKTOP_OCR_NAMES.docling,
+        new Error(isDoclingErrorCode(code) ? DOCLING_ERRORS[code] : DOCLING_ERRORS.docling_unavailable)
+      )
+    }
+  }
   if (
     (mustUseOcr || forcedOcr) &&
     promptMsgs.some((message) =>
@@ -309,10 +330,16 @@ export async function prepareAgentGenerationHarness(
     const ocrResult =
       builtIn?.mode === 'disabled'
         ? null
-        : localOcr
+        : desktopOcr
           ? {
-              providerName: LOCAL_OCR_NAMES[localOcr.provider],
-              model: async (dataUrl: string) => (await platform.recognizeImage!(dataUrl, { signal })).text,
+              providerName: DESKTOP_OCR_NAMES[desktopOcr.provider],
+              model: async (dataUrl: string) =>
+                (
+                  await platform.recognizeImage!(dataUrl, {
+                    signal,
+                    doclingCacheKey: remoteOcr ? cacheKey : undefined,
+                  })
+                ).text,
             }
           : getOCRModel(globalSettings, configs, dependencies, !builtIn)
     if (!ocrResult) {

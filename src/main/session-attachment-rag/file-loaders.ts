@@ -376,6 +376,9 @@ async function processAttachmentFromScratch(
 async function processAttachment(attachmentId: number, dependencies: SessionAttachmentWorkerDependencies) {
   const attachment = await ensureAttachmentNotCanceled(attachmentId)
   const embeddingResolution = await dependencies.resolveEmbeddingProvider()
+  if (attachment.parserType === 'docling' && embeddingResolution.source === 'chatbox-ai-license') {
+    throw new Error('Select a default embedding model to index Docling attachments.')
+  }
   const continuation = await getContinuationPlan(attachment, embeddingResolution.modelString)
 
   if (continuation) {

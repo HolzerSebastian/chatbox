@@ -5,7 +5,7 @@ import path from 'path'
 import sanitizeFilename from 'sanitize-filename'
 import * as defaults from '../shared/defaults'
 import type { Config, Settings } from '../shared/types'
-import { managedOcrSettings } from './ocr/managed-settings'
+import { applyManagedOcrSettings } from './ocr/managed-settings'
 import { getLogger } from './util'
 
 const logger = getLogger('store-node')
@@ -70,17 +70,16 @@ async function autoBackup() {
 export function getSettings(): Settings {
   const settings = store.get<'settings'>('settings')
   if (settings === undefined) {
-    return { ...defaults.settings(), ...(managedOcrSettings && { builtInOcr: managedOcrSettings }) }
+    return applyManagedOcrSettings(defaults.settings())
   }
   if (settings === null || typeof settings !== 'object' || Array.isArray(settings)) {
     // Keep the persisted value intact for recovery, and do not infer telemetry consent from invalid settings.
-    return {
+    return applyManagedOcrSettings({
       ...defaults.settings(),
       allowReportingAndTracking: false,
-      ...(managedOcrSettings && { builtInOcr: managedOcrSettings }),
-    }
+    })
   }
-  return managedOcrSettings ? { ...settings, builtInOcr: managedOcrSettings } : settings
+  return applyManagedOcrSettings(settings)
 }
 
 export function getConfig(): Config {
