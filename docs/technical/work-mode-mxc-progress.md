@@ -236,25 +236,38 @@ and [rename and hard-link notification contracts](https://learn.microsoft.com/wi
 
 ### Next implementation and qualification
 
-1. Integrate dedicated app-owned workspace volumes into the managed Windows
-   installation and MXC command path. The guest probe provisions a temporary
-   VHDX with an elevated QA task. Normal application commands need a trusted
-   provisioner that owns volume identity and lifecycle without a per-command
-   admin prompt. Bind backing reads to validated local file handles and keep the
-   volume attached until every workload descendant has stopped. The probe
-   establishes relative paths and stable TEMP. Raw commands that name an
-   original workspace by absolute path still need a compatible mapping or a
-   documented approval and path behavior.
-2. Implement approved write-back to the original project and exact approved
-   files, including creation, atomic replacement and concurrent user edits.
-   Verify that approved data persists across commands and that copy-back
-   cannot change a different object or unapproved sibling. Preserve the original
-   project path consistently in tool receipts.
-3. Verify the integrated volume and project behavior on clean supported Windows
-   installations with NTFS and ReFS. Run the existing native confinement,
-   bundled Electron runtime, Python and interactive approval UI suites on the
-   exact candidate. The [Windows QA runbook](../../scripts/windows-qa/README.md)
-   describes staging, execution and evidence collection.
+A VHDX is a Windows virtual disk file. The product will create an app-owned
+NTFS data volume locally when needed. The installer sets up the narrowly scoped
+trusted provisioning component. The installer ships without a VM, guest OS,
+or prebuilt disk image. The disposable Windows guest and its elevated probe
+task are part of QA.
+
+1. **Verify the first real app workspace edit.** Wire trusted volume
+   provisioning through the managed installation and normal MXC launcher.
+   On the disposable Windows x64 guest, approve a PowerShell command that edits
+   an existing project-relative file and verify that the app writes the change
+   back. Preserve the original project path in app receipts. Show a visible
+   compatibility notice explaining that workloads see the isolated absolute
+   path and should use relative project paths. Require validated volume and
+   file identity, keep the volume attached through descendant exit, and
+   verify that a refused scope launches neither Legacy nor host execution.
+   Use the [new-chat handoff](work-mode-mxc-next-milestone-handoff.md) for
+   implementation and acceptance criteria.
+2. **Complete scoped staging and write-back.** Support approved directories
+   and exact-file grants, creation, staged replacement, and concurrent edits.
+   Qualify crash recovery, cancellation, cleanup after descendants exit, and
+   stable private session TEMP across commands. Verify that approvals never
+   authorize an unreviewed replacement or sibling.
+3. **Qualify the frozen Windows x64 candidate.** Verify the installed path
+   with projects on local NTFS and ReFS. Keep the existing confinement and
+   identity tests active. Run the full strict native, bundled Electron Node,
+   installed Python and real approval UI suite. Retain source and helper
+   hashes with passing and failed reports. Follow the
+   [Windows QA runbook](../../scripts/windows-qa/README.md).
+4. **Close the independent release gates.** Qualify real automatic Legacy
+   fallback when its disposable environment is available. Track Windows ARM64,
+   native macOS and Linux, signing and updates, and the other
+   [release acceptance checks](work-mode-release-acceptance.md) separately.
 
 ### Approval validation and handoff review
 
