@@ -61,6 +61,20 @@ describe('main-owned trusted folders and backend selection', () => {
     expect(approvals.consume(1, 'chat', 'intended', token)).toEqual(capability)
     expect(() => approvals.consume(1, 'chat', 'intended', token)).toThrow('fresh scoped')
   })
+  test('a rejected batch leaves earlier grants usable and an accepted batch cannot be replayed', () => {
+    const approvals = new FileAccessApprovals()
+    const first = describeFileAccess(path.join(root, 'first.txt'), 'write')
+    const second = describeFileAccess(path.join(root, 'second.txt'), 'write')
+    const a = approvals.issue(1, 'chat', 'call', first)
+    const b = approvals.issue(1, 'chat', 'call', second)
+    const foreign = approvals.issue(2, 'chat', 'call', second)
+
+    expect(() => approvals.consumeMany(1, 'chat', 'call', [a, foreign])).toThrow('fresh scoped')
+    expect(() => approvals.consumeMany(1, 'chat', 'call', [a, a])).toThrow('used once')
+    expect(approvals.consumeMany(1, 'chat', 'call', [a, b])).toEqual([first, second])
+    expect(() => approvals.consumeMany(1, 'chat', 'call', [a, b])).toThrow('fresh scoped')
+    expect(approvals.consume(2, 'chat', 'call', foreign)).toEqual(second)
+  })
   test('same-path file replacement after approval rejects the launch while content edits retain capability', () => {
     const file = path.join(root, 'reviewed.txt'),
       replaced = path.join(root, 'historical-fixture.txt')

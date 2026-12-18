@@ -13,7 +13,9 @@ import { createLiveAgentProxy } from './live-agent-proxy.mjs'
 const root = fileURLToPath(new URL('../../', import.meta.url))
 const recoveryOnly = process.argv.slice(2).includes('--recovery-only')
 const liveWorkflows = process.argv.slice(2).includes('--live-workflows')
-if (process.argv.slice(2).some(arg=>!['--recovery-only','--live-workflows'].includes(arg)) || (recoveryOnly && liveWorkflows)) throw new Error('UI supports --recovery-only or --live-workflows')
+const ipcOnly = process.argv.slice(2).includes('--ipc-only')
+if (process.argv.slice(2).some(arg=>!['--recovery-only','--live-workflows','--ipc-only'].includes(arg)) ||
+    [recoveryOnly, liveWorkflows, ipcOnly].filter(Boolean).length > 1) throw new Error('Select one UI mode')
 const output = process.env.SANDBOX_VALIDATION_UI_REPORT ?? path.join(root,'test/output/sandbox-validation',`KidChatSandbox-ui-${Date.now()}-${process.pid}`,'ui.json')
 if (!output || !path.isAbsolute(output)) throw new Error('SANDBOX_VALIDATION_UI_REPORT must be an absolute report path')
 const taskId = `KidChatSandbox-ui-${process.pid}`
@@ -24,7 +26,7 @@ const project = path.join(taskRoot, 'KidChatSandbox-project'), profile = path.jo
 fs.mkdirSync(project, { recursive: true }); fs.mkdirSync(profile, { recursive: true })
 fs.writeFileSync(path.join(profile,'config.json'),JSON.stringify({settings:{allowReportingAndTracking:false}}))
 const report = { flow: 'scripted-production-tools', modelTokens: 0, taskId, taskRoot, status: 'running', cases: [] }
-report.suite = liveWorkflows ? 'live-workflows' : recoveryOnly ? 'recovery' : 'complete-ui'
+report.suite = ipcOnly ? 'ipc' : liveWorkflows ? 'live-workflows' : recoveryOnly ? 'recovery' : 'complete-ui'
 let owned, socket, server
 let brokerHits = 0
 const heartbeat = setInterval(()=>console.log(`Isolated UI: ${report.cases.length} cases verified; still running`),30_000)
@@ -152,6 +154,17 @@ try {
   await until(()=>evaluate(`document.visibilityState==='visible'`))
   }
   await startApp()
+  if (ipcOnly) {
+    const request = { sessionId: `${taskId}-ipc`, workingDirectories: [project] }
+    const invoke = (channel, params) => evaluate(`await window.electronAPI.invoke(${JSON.stringify(channel)},${JSON.stringify(params)})`)
+    assert.equal((await invoke('sandbox:init-temp', request)).success, true)
+    const status = await invoke('sandbox:status', { sessionId: request.sessionId })
+    assert.equal(path.relative(project, status.workingDirectory), '')
+    await assert.rejects(invoke('sandbox:status', null), /Invalid request for sandbox:status/)
+    assert.deepEqual(await invoke('sandbox:kill', { sessionId: request.sessionId }), { killed: false })
+    assert.equal((await invoke('sandbox:reset', { sessionId: request.sessionId })).success, true)
+    report.cases.push({ scenario: 'sandbox-ipc-boundary', verifiedSessionLifecycle: true, rejectedMalformedRequest: true })
+  } else {
   const storedTool = async (request) => {
     const value = await evaluate(`await qa.result(${JSON.stringify(request.sessionId)},${JSON.stringify(request.messageId)})`)
     return { value, part: value?.messages?.flatMap(m=>m.contentParts).find(p=>p.type==='tool-call'&&p.toolCallId===request.toolCallId) }
@@ -480,6 +493,7 @@ try {
     assert.equal(corrected.result.cwd,failed.result.cwd)
     assert.ok(corrected.result.stdout.includes(fixture.expected))
     report.cases.push({scenario:`recovery-${fixture.code}`,failed,corrected,uiDecision:'scripted-safe-assessment',verifiedSameBackend:true})
+  }
   }
   }
   const screenshot = await cdp('Page.captureScreenshot', { format: 'png' })

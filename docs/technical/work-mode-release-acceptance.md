@@ -29,8 +29,11 @@ the source commit, platform, commands and outcome for each verification round in
   filesystem confinement. Pass the existing native confinement cases and the
   separate identity lease suite, then pass strict Windows x64 source QA with
   PowerShell, bundled Node, installed Python and the isolated approval UI.
-- [ ] Complete approval IPC runtime validation, sender/frame and session-ownership
-  checks, replay stress testing and handle-bound deletion. Qualify real Windows
+- [x] Validate `sandbox:*` request shapes at runtime, authenticate the app's
+  main frame and document, and check every token's binding before consuming a batch.
+- [ ] Complete ownership checks for session and artifact lifetime, extend sender
+  validation to the separate host-execution and deletion channels, and qualify
+  replay stress and handle-bound deletion. Qualify real Windows
   policy changes, fallback, revocation and restart persistence, and enterprise
   DNS/proxy/TLS in disposable installations.
 - [ ] Review the outstanding Fast Model classification finding and qualify live
@@ -41,6 +44,10 @@ the source commit, platform, commands and outcome for each verification round in
 - [ ] Provision the ephemeral Windows MXC runner, require the source check on
   `kid/main`, add native platform and package gates, and resolve or explicitly
   review the remaining documentation checks.
+- [ ] Qualify process termination, cleanup, and timeout enforcement on each target.
+  Freeze source, helper, and installer hashes together with the corresponding
+  platform reports. Record exact-byte user acceptance and release authorization
+  before merge, publication, or deployment.
 
 ### Connected disposable builder follow-up
 
@@ -96,13 +103,12 @@ active tests or convert them to skips merely to produce a passing source candida
 IPC review confirms tested one-use owner/chat/invocation binding for file/host/URL
 tokens, policy invalidation and rejection of foreign concurrent consumers. Main
 does not spread renderer launch inputs into privileged file-access fields.
-However, sandbox IPC handlers still use TypeScript-shaped inputs rather than a
-uniform runtime schema and several session read/reset/kill endpoints do not bind
-session ownership in the handler. Full malformed-input, sender-frame/origin,
-session-ownership and replay stress qualification is still open; passing token
-unit tests alone does not close that review. Dedicated deletion revalidates a
-snapshot before path-based removal; late parent/object replacement is not
-handle-pinned and remains part of the race remediation.
+Sandbox handlers now parse `sandbox:*` requests before dispatch and accept IPC
+only from the app window's main frame on the expected renderer document. The
+single authorized app renderer still manages multiple chats. Per-chat lifetime,
+artifact ownership, and cross-channel replay stress remain open. Dedicated
+deletion revalidates a snapshot before path-based removal. Binding removal to
+the validated parent and object handles remains part of the race remediation.
 
 ## Set up the disposable environment
 

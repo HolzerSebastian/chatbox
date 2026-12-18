@@ -150,9 +150,15 @@ if (args is ["--separate-volume-check", _, ..])
         var original = Path.Combine(files.FullName, "approved.txt");
         var staged = Path.Combine(workspace.FullName, "approved.txt");
         File.WriteAllText(original, "owned sample");
-        var originalVolume = ConfinementScopeLease.ReadIdentityText(files.FullName).Split(':', 2)[0];
-        var workspaceVolume = ConfinementScopeLease.ReadIdentityText(workspace.FullName).Split(':', 2)[0];
+        using var sourceLease = ConfinementScopeLease.OpenBoundDirectory(files.FullName, out var originalVolume);
+        using var workspaceLease = ConfinementScopeLease.OpenBoundDirectory(workspace.FullName, out var workspaceVolume);
         if (originalVolume == workspaceVolume) throw new InvalidOperationException("Both directories report the same native volume.");
+        try
+        {
+            workspace.MoveTo(workspace.FullName + "-moved");
+            throw new InvalidOperationException("The leased workspace directory was renamed.");
+        }
+        catch (IOException) { }
 
         using var edit = ProjectFileEdit.Stage(original, staged);
         if (ProjectedWorkspace.CreateHardLink(Path.Combine(workspace.FullName, "alternate.txt"), original, IntPtr.Zero))
@@ -164,7 +170,7 @@ if (args is ["--separate-volume-check", _, ..])
         if (result.ExitCode != 0 || result.Stdout.Trim() != "owned sample" || File.ReadAllText(original) != "owned sample" ||
             !edit.TryWriteBack(Path.Combine(files.FullName, "recovery.json")) || File.ReadAllText(original) != "edited\r\n")
             throw new InvalidOperationException($"The separate-volume MXC edit failed (exit {result.ExitCode}).");
-        Console.WriteLine("Windows blocked an alias between the two local volumes. MXC edited the owned copy and host write-back persisted it without a projection provider.");
+        Console.WriteLine("Windows blocked a workspace rename and an alias between the two local volumes. MXC edited the owned copy and host write-back persisted it without a projection provider.");
 
         if (args.Length == 4)
         {

@@ -145,25 +145,31 @@ export class FileAccessApprovals {
     return token
   }
   consume(owner: number, sessionId: string, toolCallId: string, token: string): FileAccessCapability {
-    const grant = this.grants.get(token)
-    if (
-      !grant ||
-      grant.owner !== owner ||
-      grant.sessionId !== sessionId ||
-      grant.toolCallId !== toolCallId ||
-      grant.expires < Date.now()
-    )
-      throw new Error('A fresh scoped resource approval is required')
-    this.grants.delete(token)
-    const currentIdentity = existsSync(grant.capability.canonicalPath)
-      ? resourceIdentity(grant.capability.canonicalPath)
-      : undefined
-    if (currentIdentity !== grant.resourceIdentity) throw new Error('Resource was replaced after approval')
-    if (!sameFileAccessCapability(describeFileAccess(grant.capability.path, grant.capability.access), grant.capability))
-      throw new Error('Resource or policy changed after approval')
-    if (grant.automatic && !trustedFileAccess(grant.capability.path, grant.capability.access).automatic)
-      throw new Error('Trusted-folder automatic access was removed before execution')
-    return grant.capability
+    return this.consumeMany(owner, sessionId, toolCallId, [token])[0]
+  }
+
+  consumeMany(owner: number, sessionId: string, toolCallId: string, tokens: readonly string[]): FileAccessCapability[] {
+    if (new Set(tokens).size !== tokens.length) throw new Error('Each scoped resource approval must be used once')
+    const now = Date.now()
+    const grants = tokens.map((token) => {
+      const grant = this.grants.get(token)
+      if (!grant || grant.owner !== owner || grant.sessionId !== sessionId || grant.toolCallId !== toolCallId || grant.expires < now)
+        throw new Error('A fresh scoped resource approval is required')
+      return grant
+    })
+
+    // Check ownership of the whole invocation before consuming any approvals.
+    // Once admitted, consume them even if policy or resource revalidation fails.
+    for (const token of tokens) this.grants.delete(token)
+    return grants.map(({ capability, resourceIdentity: approvedIdentity, automatic }) => {
+      const currentIdentity = existsSync(capability.canonicalPath) ? resourceIdentity(capability.canonicalPath) : undefined
+      if (currentIdentity !== approvedIdentity) throw new Error('Resource was replaced after approval')
+      if (!sameFileAccessCapability(describeFileAccess(capability.path, capability.access), capability))
+        throw new Error('Resource or policy changed after approval')
+      if (automatic && !trustedFileAccess(capability.path, capability.access).automatic)
+        throw new Error('Trusted-folder automatic access was removed before execution')
+      return capability
+    })
   }
 }
 export const fileAccessApprovals = new FileAccessApprovals()

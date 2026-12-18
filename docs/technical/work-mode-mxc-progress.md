@@ -17,7 +17,7 @@ for the exact candidate. See [release acceptance](work-mode-release-acceptance.m
   leaves a missing approved target absent, with no host retry reference. The
   workspace and exact-file write acceptance cases still require a safe native
   implementation.
-- Local Windows x64 verification on Windows 11 25H2 build 26200.9974. The
+- Windows x64 verification on a supported Windows 11 build. The
   existing helper's probe reported ProcessContainer available. Four focused
   Vitest files passed all 80 cases, including the refusal and absent-file
   regression. Another 66 filesystem tool cases passed with the native write
@@ -49,9 +49,8 @@ for the exact candidate. See [release acceptance](work-mode-release-acceptance.m
   The first in-provider link check was inconclusive because the provider's own
   operation did not receive the expected callback. The repeatable check launches
   a separate process and verifies the provider actually returned the denial.
-- The probe uses the existing `PrjFlt` driver and an NTFS temporary directory.
-  The repository itself is on ReFS on this machine. The probe does not change
-  Windows features, managed policy or the installed application.
+- The probe uses `PrjFlt` and an NTFS temporary directory. Its source checkout
+  can reside on ReFS. It runs with the existing Windows features and managed policy.
 - Reviewed the [MXC 1.2.0 .NET types](https://github.com/microsoft/mxc/blob/v1.2.0/docs/api-reference/dotnet/v1/types.md).
   Its public filesystem grants still use paths. The probe uses the repository's
   pinned SDK 1.1.0.
@@ -127,13 +126,7 @@ and [rename and hard-link notification contracts](https://learn.microsoft.com/wi
   MXC edited the working copy. Distinct local volumes were verified by native
   identity. The host test volumes are shared with other data, so this only
   establishes the volume boundary and the edit flow.
-- The imported builder's vTPM protector could not be unwrapped. A separate
-  generation-2 recovery VM booted a copy of the active checkpoint disk with a
-  fresh vTPM. PowerShell Direct authenticated using the existing host-bound
-  credential. The guest reported Windows x64 build 26300.9974. The original VM
-  and its disks were preserved. The recovery disk retains the original base
-  disk as a read-only parent.
-- The dedicated-volume script passed in that guest on a newly created NTFS
+- The dedicated-volume script passed in a disposable Windows x64 guest on a newly created NTFS
   VHDX. The earlier guest attempt exposed a .NET drive-root directory creation
   error. The corrected source was staged in a new run and passed the edit,
   cross-volume link refusal, write-back, and VHDX cleanup. Evidence is retained
@@ -170,3 +163,23 @@ and [rename and hard-link notification contracts](https://learn.microsoft.com/wi
    bundled Electron runtime, Python and interactive approval UI suites on the
    exact candidate. The [Windows QA runbook](../../scripts/windows-qa/README.md)
    describes staging, execution and evidence collection.
+
+### Approval validation and handoff review
+
+- Added strict request schemas for sandbox IPC and limited handlers to the app
+  window's main frame on its expected renderer document. A command's file
+  approvals are checked as a batch before consumption. A foreign or duplicate
+  token cannot consume the other grants, and an accepted batch remains one-use.
+- Bound the dedicated-volume probe's directories to native handles through the
+  workload. The probe checks distinct native volume serials and verifies that
+  a workspace rename is refused while the lease is held. The mounted volume
+  remains an isolated QA fixture. Managed provisioning and the app launch path
+  remain open.
+- Reviewed the release handoff and carried its open platform, package, update,
+  owned-process cleanup, and exact-byte acceptance work into the release checklist.
+  Earlier unsigned QA artifacts remain evidence for refusal testing only.
+- TypeScript and the focused test suite passed with 91 tests passed and one
+  existing skip. The interactive Windows x64 guest passed the dedicated-volume
+  runtime checks and `ui.mjs --ipc-only`. The IPC smoke verified initialization,
+  status, cancellation, reset, and malformed request refusal in Electron after
+  building the native helper. Complete application qualification remains open.

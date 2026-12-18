@@ -24,6 +24,7 @@ import { registerFileTransferIpc } from './file-transfer-ipc'
  */
 
 import fs from 'node:fs'
+import { pathToFileURL } from 'node:url'
 import {
   app,
   BrowserWindow,
@@ -294,6 +295,8 @@ if (MAIN_RUNTIME_POLICY.registerProtocolClient) {
 // --------- 全局变量 ---------
 
 let mainWindow: BrowserWindow | null = null
+const rendererEntryFile = path.join(__dirname, '../renderer/index.html')
+const developmentRendererUrl = app.isPackaged ? undefined : process.env['ELECTRON_RENDERER_URL']
 // macOS delivers the URL that launched the app through open-url before the startup window exists;
 // it is held here and opened once startup has created the window.
 let startupWindowCreated = false
@@ -598,17 +601,17 @@ async function createWindow() {
 
   // Load the local URL for development or the local
   // html file for production
-  if (!app.isPackaged && process.env['ELECTRON_RENDERER_URL']) {
-    mainWindow.loadURL(applyDevLaunchHashToUrl(process.env['ELECTRON_RENDERER_URL'], DEV_LAUNCH_HASH))
+  if (developmentRendererUrl) {
+    mainWindow.loadURL(applyDevLaunchHashToUrl(developmentRendererUrl, DEV_LAUNCH_HASH))
     // Vite can spend a while re-optimizing dependencies during development,
     // especially under x64 emulation on Windows ARM64. Show the window while
     // navigation is in progress instead of leaving it accessible only through
     // the tray until the renderer has finished its first paint.
     showMainWindow()
   } else if (DEV_LAUNCH_HASH) {
-    mainWindow.loadFile(path.join(__dirname, '../renderer/index.html'), { hash: DEV_LAUNCH_HASH })
+    mainWindow.loadFile(rendererEntryFile, { hash: DEV_LAUNCH_HASH })
   } else {
-    mainWindow.loadFile(path.join(__dirname, '../renderer/index.html'))
+    mainWindow.loadFile(rendererEntryFile)
   }
 
   // 窗口关闭时保存窗口大小与位置
@@ -1288,7 +1291,7 @@ ipcMain.handle('window:is-maximized', () => {
   return mainWindow?.isMaximized()
 })
 
-registerSandboxHandlers()
+registerSandboxHandlers(() => mainWindow?.webContents, developmentRendererUrl || pathToFileURL(rendererEntryFile).href)
 registerSkillsHandlers()
 registerOAuthHandlers()
 registerAgentPersonaHandlers()

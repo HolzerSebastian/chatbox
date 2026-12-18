@@ -1,5 +1,6 @@
 import path from 'node:path'
-import { ipcMain } from 'electron'
+import { ipcMain, type IpcMainInvokeEvent, type WebContents } from 'electron'
+import type { z } from 'zod'
 import { assessFileCommand } from '../../shared/folder-trust'
 import type { SandboxExecLanguage } from '../../shared/sandbox-provider'
 import { getSettings } from '../store-node'
@@ -8,6 +9,7 @@ import { getLogger } from '../util'
 import { fetchApprovedWorkUrl, workUrlApprovals } from '../work-network'
 import { describeCommandIdentity } from './command-identity'
 import { describeFileAccess, fileAccessApprovals } from './file-access'
+import { sandboxRequests } from './ipc-requests'
 import {
   checkAvailability,
   copyBlobToSandbox,
@@ -46,22 +48,43 @@ import { trustedFileAccess, validateTrustedFolder } from './trusted-folders'
 
 const log = getLogger('sandbox:ipc-handlers')
 
-export function registerSandboxIPCHandlers() {
-  ipcMain.handle('sandbox:qa-isolation', () => {
+export function registerSandboxIPCHandlers(getRenderer: () => WebContents | undefined, rendererEntryUrl: string) {
+  const entry = new URL(rendererEntryUrl)
+  entry.hash = ''
+  function handle<Channel extends keyof typeof sandboxRequests>(
+    channel: Channel,
+    listener: (event: IpcMainInvokeEvent, params: z.output<(typeof sandboxRequests)[Channel]>) => unknown
+  ) {
+    ipcMain.handle(channel, (event, raw: unknown) => {
+      const frame = event.senderFrame
+      if (event.sender !== getRenderer() || !frame || frame !== event.sender.mainFrame || !frame.url) {
+        throw new Error('Sandbox requests require the Chatbox main frame')
+      }
+      const document = new URL(frame.url)
+      document.hash = ''
+      if (document.href !== entry.href) throw new Error('Sandbox requests require the Chatbox application document')
+      const params = sandboxRequests[channel].safeParse(raw)
+      if (!params.success) throw new Error(`Invalid request for ${channel}`)
+      // The channel selects the schema and its matching listener together.
+      return listener(event, params.data as z.output<(typeof sandboxRequests)[Channel]>)
+    })
+  }
+
+  handle('sandbox:qa-isolation', () => {
     const qa = getChatboxQaPreflight()
     if (!qa.runtime.enabled) throw new Error('This endpoint requires a disposable QA runtime')
     return qa
   })
-  ipcMain.handle('sandbox:command-identity', (_event, params: Parameters<typeof describeCommandIdentity>[0]) =>
+  handle('sandbox:command-identity', (_event, params: Parameters<typeof describeCommandIdentity>[0]) =>
     describeCommandIdentity(params)
   )
   configureSandboxPreferences(() => getSettings().sandbox)
-  ipcMain.handle('sandbox:managed-policy', () => {
+  handle('sandbox:managed-policy', () => {
     const policy = getManagedWorkPolicy()
     return { policy, ...getSandboxBackendStatus(undefined, policy) }
   })
-  ipcMain.handle('sandbox:validate-trusted-folder', (_event, folder: string) => validateTrustedFolder(folder))
-  ipcMain.handle(
+  handle('sandbox:validate-trusted-folder', (_event, folder: string) => validateTrustedFolder(folder))
+  handle(
     'sandbox:plan-command',
     async (_event, params: { command: string; cwd: string; sessionId?: string; shell?: 'bash' | 'powershell' }) => {
       const plan =
@@ -95,15 +118,15 @@ export function registerSandboxIPCHandlers() {
       }
     }
   )
-  ipcMain.handle('sandbox:approve-url', (event, params: { url: string; sessionId: string; toolCallId: string }) =>
+  handle('sandbox:approve-url', (event, params: { url: string; sessionId: string; toolCallId: string }) =>
     workUrlApprovals.issue(event.sender.id, params)
   )
-  ipcMain.handle(
+  handle(
     'sandbox:fetch-url',
     (event, params: { url: string; token: string; sessionId: string; toolCallId: string }) =>
       fetchApprovedWorkUrl(workUrlApprovals.consume(event.sender.id, params))
   )
-  ipcMain.handle(
+  handle(
     'sandbox:plan-file-access',
     async (_event, params: { sessionId: string; path: string; access: 'read' | 'write' }) => {
       const root = getSessionWorkingDirectory(params.sessionId)
@@ -122,7 +145,7 @@ export function registerSandboxIPCHandlers() {
       }
     }
   )
-  ipcMain.handle('sandbox:approve-file-access', (event, params) =>
+  handle('sandbox:approve-file-access', (event, params) =>
     fileAccessApprovals.issue(
       event.sender.id,
       params.sessionId,
@@ -134,7 +157,7 @@ export function registerSandboxIPCHandlers() {
   // Single code-execution entry point for all platforms. The renderer sends raw {code, language};
   // execCode feeds it to the sandboxed process via stdin (macOS/Linux under SRT confinement,
   // Windows under MXC). No host-shell command building.
-  ipcMain.handle(
+  handle(
     'sandbox:exec-code',
     async (
       event,
@@ -180,7 +203,7 @@ export function registerSandboxIPCHandlers() {
     }
   )
 
-  ipcMain.handle(
+  handle(
     'sandbox:run-command',
     async (
       event,
@@ -198,8 +221,8 @@ export function registerSandboxIPCHandlers() {
     ) => {
       try {
         log.debug(`sandbox:run-command shell=${params.shell} bytes=${params.command.length}`)
-        const fileAccesses = (params.fileAccessTokens ?? []).map((token) =>
-          fileAccessApprovals.consume(event.sender.id, params.sessionId ?? '', params.toolCallId, token)
+        const fileAccesses = fileAccessApprovals.consumeMany(
+          event.sender.id, params.sessionId ?? '', params.toolCallId, params.fileAccessTokens ?? []
         )
         return await runSandboxCommand({
           command: params.command,
@@ -220,7 +243,7 @@ export function registerSandboxIPCHandlers() {
     }
   )
 
-  ipcMain.handle(
+  handle(
     'sandbox:read',
     async (_event, params: { filePath: string; offset?: number; limit?: number; sessionId?: string }) => {
       try {
@@ -234,7 +257,7 @@ export function registerSandboxIPCHandlers() {
     }
   )
 
-  ipcMain.handle('sandbox:write', async (_event, params: { filePath: string; content: string; sessionId?: string }) => {
+  handle('sandbox:write', async (_event, params: { filePath: string; content: string; sessionId?: string }) => {
     try {
       log.debug(`sandbox:write path=${params.filePath}`)
       return await writeFile(params.filePath, params.content, params.sessionId)
@@ -245,7 +268,7 @@ export function registerSandboxIPCHandlers() {
     }
   })
 
-  ipcMain.handle(
+  handle(
     'sandbox:edit',
     async (
       _event,
@@ -268,7 +291,7 @@ export function registerSandboxIPCHandlers() {
     }
   )
 
-  ipcMain.handle('sandbox:ls', async (_event, params: { dirPath: string; sessionId?: string }) => {
+  handle('sandbox:ls', async (_event, params: { dirPath: string; sessionId?: string }) => {
     try {
       log.debug(`sandbox:ls path=${params.dirPath}`)
       return await listDir(params.dirPath, params.sessionId)
@@ -279,7 +302,7 @@ export function registerSandboxIPCHandlers() {
     }
   })
 
-  ipcMain.handle(
+  handle(
     'sandbox:search',
     async (
       _event,
@@ -301,7 +324,7 @@ export function registerSandboxIPCHandlers() {
     }
   )
 
-  ipcMain.handle('sandbox:find', async (_event, params: { dirPath: string; pattern?: string; sessionId?: string }) => {
+  handle('sandbox:find', async (_event, params: { dirPath: string; pattern?: string; sessionId?: string }) => {
     try {
       log.debug(`sandbox:find dir=${params.dirPath}`)
       return await findFiles(params.dirPath, params.pattern, params.sessionId)
@@ -312,7 +335,7 @@ export function registerSandboxIPCHandlers() {
     }
   })
 
-  ipcMain.handle('sandbox:kill', (_event, params?: { sessionId?: string; toolCallId?: string }) => {
+  handle('sandbox:kill', (_event, params?: { sessionId?: string; toolCallId?: string }) => {
     try {
       log.info('sandbox:kill')
       return killRunningCommand(params?.sessionId, params?.toolCallId)
@@ -323,7 +346,7 @@ export function registerSandboxIPCHandlers() {
     }
   })
 
-  ipcMain.handle('sandbox:reset', async (_event, params?: { sessionId?: string }) => {
+  handle('sandbox:reset', async (_event, params?: { sessionId?: string }) => {
     try {
       log.info(`sandbox:reset session=${params?.sessionId || 'default'}`)
       return await resetSandbox(params?.sessionId)
@@ -334,18 +357,18 @@ export function registerSandboxIPCHandlers() {
     }
   })
 
-  ipcMain.handle('sandbox:status', (_event, params?: { sessionId?: string }) => {
+  handle('sandbox:status', (_event, params?: { sessionId?: string }) => {
     return getStatus(params?.sessionId)
   })
 
-  ipcMain.handle(
+  handle(
     'sandbox:resolve-working-dir',
     (_event, params: { sessionId: string; workingDirectories?: string[] }) => {
       return { workingDirectory: resolveSandboxWorkingDir(params.sessionId, params.workingDirectories ?? []) }
     }
   )
 
-  ipcMain.handle('sandbox:check-availability', async () => {
+  handle('sandbox:check-availability', async () => {
     try {
       return await checkAvailability()
     } catch (error: unknown) {
@@ -355,7 +378,7 @@ export function registerSandboxIPCHandlers() {
     }
   })
 
-  ipcMain.handle('sandbox:init-temp', async (_event, params: { sessionId: string; workingDirectories?: string[] }) => {
+  handle('sandbox:init-temp', async (_event, params: { sessionId: string; workingDirectories?: string[] }) => {
     try {
       log.info(`sandbox:init-temp sessionId=${params.sessionId}`)
       return await initSandboxWithTempDir(params.sessionId, params.workingDirectories ?? [])
@@ -366,7 +389,7 @@ export function registerSandboxIPCHandlers() {
     }
   })
 
-  ipcMain.handle(
+  handle(
     'sandbox:copy-file',
     async (_event, params: { content: string; targetFilename: string; sessionId?: string }) => {
       try {
@@ -381,7 +404,7 @@ export function registerSandboxIPCHandlers() {
   )
 
   // Copy a blob from the store directly to the sandbox (avoids sending content through IPC)
-  ipcMain.handle(
+  handle(
     'sandbox:copy-blob',
     async (_event, params: { blobKey: string; targetFilename: string; sessionId?: string }) => {
       try {
@@ -395,7 +418,7 @@ export function registerSandboxIPCHandlers() {
     }
   )
 
-  ipcMain.handle(
+  handle(
     'sandbox:seed-blobs',
     async (_event, params: { items: Array<{ blobKey: string; targetFilename: string }>; sessionId?: string }) => {
       try {
@@ -409,7 +432,7 @@ export function registerSandboxIPCHandlers() {
     }
   )
 
-  ipcMain.handle('sandbox:export-file', async (_event, params: { sandboxPath: string; suggestedName?: string }) => {
+  handle('sandbox:export-file', async (_event, params: { sandboxPath: string; suggestedName?: string }) => {
     try {
       log.debug(`sandbox:export-file path=${params.sandboxPath}`)
       return await exportFileFromSandbox(params.sandboxPath, params.suggestedName)
@@ -422,7 +445,7 @@ export function registerSandboxIPCHandlers() {
 
   // Persist a generated file to durable storage (userData) so it stays downloadable
   // even after the transient temp working directory is evicted or cleaned up.
-  ipcMain.handle(
+  handle(
     'sandbox:persist-artifact',
     async (_event, params: { sandboxPath: string; sessionId: string; displayName?: string }) => {
       try {
@@ -436,11 +459,11 @@ export function registerSandboxIPCHandlers() {
     }
   )
 
-  ipcMain.handle('sandbox:has-artifacts', (_event, params: { sessionId: string }) => {
+  handle('sandbox:has-artifacts', (_event, params: { sessionId: string }) => {
     return { has: hasSessionArtifacts(params.sessionId) }
   })
 
-  ipcMain.handle('sandbox:remove-artifacts', (_event, params: { sessionId: string }) => {
+  handle('sandbox:remove-artifacts', (_event, params: { sessionId: string }) => {
     try {
       log.debug(`sandbox:remove-artifacts session=${params.sessionId}`)
       return removeSessionArtifacts(params.sessionId)
@@ -453,7 +476,7 @@ export function registerSandboxIPCHandlers() {
 
   // Read a file as base64 directly from disk (no sandbox init required).
   // Restricted to files within a known sandbox root (temp working dirs or persisted artifacts).
-  ipcMain.handle('sandbox:read-file-base64', async (_event, params: { filePath: string; maxBytes?: number }) => {
+  handle('sandbox:read-file-base64', async (_event, params: { filePath: string; maxBytes?: number }) => {
     try {
       const sandboxRoots = getSandboxAllowedRoots()
       return await readSandboxFileBase64(params, sandboxRoots)
@@ -465,7 +488,7 @@ export function registerSandboxIPCHandlers() {
 
   // Binary transport for image decoding. Avoids expanding large files into base64 in the
   // main process and synchronously decoding that string again on the renderer main thread.
-  ipcMain.handle('sandbox:read-file-bytes', async (_event, params: { filePath: string; maxBytes?: number }) => {
+  handle('sandbox:read-file-bytes', async (_event, params: { filePath: string; maxBytes?: number }) => {
     try {
       const sandboxRoots = getSandboxAllowedRoots()
       const result = await readSandboxFileBytes(params, sandboxRoots)
@@ -477,7 +500,7 @@ export function registerSandboxIPCHandlers() {
     }
   })
 
-  ipcMain.handle('sandbox:create-html-preview', async (_event, params: { filePath: string }) => {
+  handle('sandbox:create-html-preview', async (_event, params: { filePath: string }) => {
     return await createSandboxHtmlPreviewUrl(params.filePath)
   })
 

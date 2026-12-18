@@ -99,6 +99,12 @@ later review, as explicitly requested; no deployment VM or installer was supplie
 
 QA windows normally open inactive. The UI harness explicitly activates only its owned QA window through a caller-checked QA endpoint, waits for the approval surface to arm, checks the hit target and records trusted pointer/click events. An acknowledged mouse dispatch alone is not an approval observation. Approved operations wait for the scripted final response and compare its tool result with the real receipt; denial stops generation and records the denied result without a model/backend retry.
 
+Prepare the native helper, then run `node scripts/sandbox-validation/ui.mjs --ipc-only`
+in an interactive QA session to check sandbox initialization, status,
+cancellation, reset, and malformed request refusal in the isolated Electron
+app. Complete Windows x64 qualification uses the full native, Python, and
+approval UI pipeline.
+
 Python is external and is never installed by validation. Discovery uses `--python-runtime ABSOLUTE_PATH`, an explicit absolute `SANDBOX_VALIDATION_PYTHON`, PATH or the classic Windows launcher's interpreter listing, after native local-path validation. The argument overrides the environment for this run and its children. WindowsApps Store aliases are identified without launch. Reports distinguish missing Python, aliases/unverified paths, failed discovery/launch, blocked runtime reads and workload failures. `--require-python` requires successful Python workflows in all three modes and a successful isolated UI run; it implicitly requests UI. Missing or skipped Python qualification exits 1. `--require-native` requires the native workflows/policy checks and, when requested, UI, without treating Legacy success as MXC containment. These gates cover source QA on the current architecture, not a trusted packaged deployment.
 
 If native admission proves that installed Python is blocked by MXC runtime-read policy, the pipeline skips interpreter-dependent UI qualification with that prerequisite reason. A syntax/quoting/workload failure after launch remains a failure and cannot use this skip path. Neither case retries through host execution.

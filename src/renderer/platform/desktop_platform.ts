@@ -523,10 +523,8 @@ export default class DesktopPlatform implements Platform {
     include?: string
     sessionId?: string
   }): Promise<SandboxOperationResult> {
-    return this.ipc.invoke('sandbox:search', {
-      ...params,
-      dirPath: params.path,
-    })
+    const { path: dirPath, ...options } = params
+    return this.ipc.invoke('sandbox:search', { ...options, dirPath })
   }
 
   public async sandboxFind(params: {

@@ -60,6 +60,20 @@ internal sealed class ConfinementScopeLease : IDisposable
         catch { lease.Dispose(); throw; }
     }
 
+    internal static ConfinementScopeLease OpenBoundDirectory(string path, out uint volumeSerial)
+    {
+        var lease = new ConfinementScopeLease();
+        try
+        {
+            var (_, information) = lease.PinPath(Path.GetFullPath(path), writable: true);
+            if ((information.Attributes & (uint)FileAttributes.Directory) == 0)
+                throw new ConfinementScopeRefusedException("directory_identity_refused");
+            volumeSerial = information.VolumeSerialNumber;
+            return lease;
+        }
+        catch { lease.Dispose(); throw; }
+    }
+
     private (SafeFileHandle Handle, FileInformation Information) PinPath(string path, bool writable, bool writeData = false)
     {
         var root = Path.GetPathRoot(path);
