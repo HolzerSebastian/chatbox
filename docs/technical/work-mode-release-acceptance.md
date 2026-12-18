@@ -12,7 +12,7 @@ publish or deploy this source candidate.
 
 | Required release target | Current qualification |
 | --- | --- |
-| Windows/x64 | Real source runtime/UI evidence available; three reproduced confinement failures block native release qualification. No packaged installation evidence. |
+| Windows/x64 | Manual and administrator-locked Legacy source UI verification passed. The strict MXC source gate failed at filesystem admission and confinement. Packaged installation qualification remains open. |
 | Windows/ARM64 | Helpers were cross-built previously; actual ARM64 execution, policy/UI and package deployment unqualified. |
 | macOS/x64 | Actual enforcement/runtime/UI/signing/notarization/package deployment unqualified. |
 | macOS/ARM64 | Actual enforcement/runtime/UI/signing/notarization/package deployment unqualified. |
@@ -31,11 +31,25 @@ the source commit, platform, commands and outcome for each verification round in
   PowerShell, bundled Node, installed Python and the isolated approval UI.
 - [x] Validate `sandbox:*` request shapes at runtime, authenticate the app's
   main frame and document, and check every token's binding before consuming a batch.
-- [ ] Complete ownership checks for session and artifact lifetime, extend sender
-  validation to the separate host-execution and deletion channels, and qualify
-  replay stress and handle-bound deletion. Qualify real Windows
-  policy changes, fallback, revocation and restart persistence, and enterprise
-  DNS/proxy/TLS in disposable installations.
+- [x] Apply the main-frame and application-document guard to host execution
+  and deletion. Bind artifact reads, previews and exports to the chat ID.
+  Revoke outstanding chat-bound grants on reset. Test replay between host,
+  file, URL and deletion capabilities.
+- [ ] Qualify Windows handle-bound deletion through interactive approval.
+  Windows x64 guest testing has verified native review, changed-tree refusal,
+  exact-file and recursive deletion, and preservation of an unapproved sibling.
+  The manual Legacy Windows UI run passed both fresh exact-file deletion cases.
+  Handle-bound deletion on macOS and Linux remains open.
+- [ ] Qualify Legacy Windows independently. Cover manual selection and
+  administrator-locked selection on a supported Windows guest, with
+  `executionMode: legacy` and `sandboxed: false` in the runtime receipts.
+  Manual selection passed 26 real UI cases, including saved selection across
+  restart. Administrator-locked selection passed 29 real UI cases, including
+  all three child exit-code checks and owned-process cancellation.
+  Automatic fallback is deferred pending a separate disposable unsupported
+  Windows build or per-user installation.
+- [ ] Qualify real managed-policy transitions, revocation and restart
+  persistence, and enterprise DNS/proxy/TLS in disposable installations.
 - [ ] Review the outstanding Fast Model classification finding and qualify live
   unnecessary-prompt and corrective-retry rates beyond the bounded Sol/Luna sample.
 - [ ] Resolve signing, publisher and update feed configuration, Windows ARM64
@@ -103,12 +117,12 @@ active tests or convert them to skips merely to produce a passing source candida
 IPC review confirms tested one-use owner/chat/invocation binding for file/host/URL
 tokens, policy invalidation and rejection of foreign concurrent consumers. Main
 does not spread renderer launch inputs into privileged file-access fields.
-Sandbox handlers now parse `sandbox:*` requests before dispatch and accept IPC
-only from the app window's main frame on the expected renderer document. The
-single authorized app renderer still manages multiple chats. Per-chat lifetime,
-artifact ownership, and cross-channel replay stress remain open. Dedicated
-deletion revalidates a snapshot before path-based removal. Binding removal to
-the validated parent and object handles remains part of the race remediation.
+Sandbox, host execution, and deletion check the app window's main frame and
+renderer document. The app renderer manages multiple chats, including background
+chats. Artifact operations receive the calling chat ID and resolve only its
+approved project and owned storage. The Windows deletion helper compares the
+reviewed target tree and its parents with the handles it opens for deletion.
+Other platforms still use pathname-based deletion after snapshot revalidation.
 
 ## Set up the disposable environment
 

@@ -19,8 +19,15 @@ interface Snapshot {
   version: string
   targetVersions: Record<string, string>
 }
+type NativeReview = Pick<Snapshot, 'version' | 'targets'>
+export interface BoundDeletionBackend {
+  review(paths: string[]): Promise<NativeReview>
+  commit(paths: string[], version: string): Promise<FileDeletionResult>
+}
 interface PendingDeletion {
-  owner: string
+  senderId: number
+  sessionId: string
+  toolCallId: string
   paths: string[]
   snapshot: Snapshot
   expiresAt: number
@@ -75,7 +82,11 @@ function errorMessage(error: unknown): string {
 }
 
 /** Read-only preview; symlinks are inspected as links, never traversed. */
-async function snapshot(paths: string[], validatePath: (value: string) => void): Promise<Snapshot> {
+async function snapshot(
+  paths: string[],
+  validatePath: (value: string) => void,
+  native?: BoundDeletionBackend
+): Promise<Snapshot> {
   const roots: { target: string; type: FileDeletionTarget['type'] }[] = []
   for (const input of paths) {
     validatePath(input)
@@ -85,8 +96,11 @@ async function snapshot(paths: string[], validatePath: (value: string) => void):
     validatePath(target)
     validateTarget(target)
     const stat = await lstat(target)
-    if (!stat.isSymbolicLink()) target = await realpath(target)
-    validateTarget(target)
+    if (!stat.isSymbolicLink()) {
+      target = await realpath(target)
+      validatePath(target)
+      validateTarget(target)
+    }
     const type = stat.isSymbolicLink() ? 'symlink' : stat.isDirectory() ? 'folder' : stat.isFile() ? 'file' : undefined
     if (!type) throw new Error(`Unsupported deletion target: ${input}`)
     if (!roots.some((root) => pathKey(root.target) === pathKey(target))) roots.push({ target, type })
@@ -98,6 +112,16 @@ async function snapshot(paths: string[], validatePath: (value: string) => void):
         !roots.some((parent) => parent !== root && parent.type === 'folder' && inside(parent.target, root.target))
     )
     .sort((a, b) => (a.target < b.target ? -1 : a.target > b.target ? 1 : 0))
+  if (native) {
+    const review = await native.review(selected.map(({ target }) => target))
+    if (
+      review.targets.length !== selected.length ||
+      review.targets.some((target, index) => target.path !== selected[index].target || target.type !== selected[index].type)
+    ) {
+      throw new Error('The selected deletion targets changed during review.')
+    }
+    return { ...review, targetVersions: {} }
+  }
   const hash = createHash('sha256')
   let entries = 0
   const targets: FileDeletionTarget[] = []
@@ -136,12 +160,14 @@ async function snapshot(paths: string[], validatePath: (value: string) => void):
 /** One-use native capabilities, bound to the IPC sender, chat, call and previewed targets. */
 export class FileDeletionService {
   private readonly pending = new Map<string, PendingDeletion>()
+  private readonly preparing = new Map<string, Set<AbortController>>()
   constructor(
     private readonly options: {
       now?: () => number
       remove?: (target: FileDeletionTarget) => Promise<void>
       /** Main supplies a locality check before metadata access and again before removal. */
       validatePath?: (value: string) => void
+      native?: BoundDeletionBackend
     } = {}
   ) {}
 
@@ -153,8 +179,12 @@ export class FileDeletionService {
   private now(): number {
     return this.options.now?.() ?? Date.now()
   }
-  private owner(senderId: number, request: FileDeletionRequest): string {
-    return JSON.stringify([senderId, request.sessionId, request.toolCallId])
+  revokeSession(senderId: number, sessionId: string): void {
+    for (const [token, pending] of this.pending) {
+      if (pending.senderId === senderId && pending.sessionId === sessionId) this.pending.delete(token)
+    }
+    const key = JSON.stringify([senderId, sessionId])
+    for (const controller of this.preparing.get(key) ?? []) controller.abort()
   }
 
   async prepare(senderId: number, request: FileDeletionRequest): Promise<FileDeletionPreview> {
@@ -164,21 +194,32 @@ export class FileDeletionService {
     } catch (error) {
       return { success: false, errorCode: 'INVALID_REQUEST', error: errorMessage(error) }
     }
+    const key = JSON.stringify([senderId, request.sessionId])
+    const controller = new AbortController()
+    const preparing = this.preparing.get(key) ?? new Set<AbortController>()
+    this.preparing.set(key, preparing)
+    preparing.add(controller)
     try {
-      const prepared = await snapshot(paths, this.validatePath)
+      const prepared = await snapshot(paths, this.validatePath, this.options.native)
+      if (controller.signal.aborted) throw new Error('The chat reset while preparing the deletion.')
       const now = this.now()
       for (const [token, pending] of this.pending) if (pending.expiresAt <= now) this.pending.delete(token)
       while (this.pending.size >= MAX_PENDING_APPROVALS) this.pending.delete(this.pending.keys().next().value!)
       const approvalToken = randomUUID()
       this.pending.set(approvalToken, {
         paths,
-        owner: this.owner(senderId, request),
+        senderId,
+        sessionId: request.sessionId,
+        toolCallId: request.toolCallId,
         snapshot: prepared,
         expiresAt: now + APPROVAL_TTL_MS,
       })
       return { success: true, approvalToken, version: prepared.version, targets: prepared.targets }
     } catch (error) {
       return { success: false, errorCode: 'PREVIEW_FAILED', error: errorMessage(error) }
+    } finally {
+      preparing.delete(controller)
+      if (!preparing.size) this.preparing.delete(key)
     }
   }
 
@@ -193,7 +234,12 @@ export class FileDeletionService {
       return { success: false, errorCode: 'INVALID_REQUEST', error: errorMessage(error) }
     }
     const pending = this.pending.get(request.approvalToken)
-    if (!pending || pending.owner !== this.owner(senderId, request)) {
+    if (
+      !pending ||
+      pending.senderId !== senderId ||
+      pending.sessionId !== request.sessionId ||
+      pending.toolCallId !== request.toolCallId
+    ) {
       return { success: false, errorCode: 'STALE_APPROVAL', error: 'This deletion needs a fresh user approval.' }
     }
     // Consume before any async work: parallel calls and retries cannot reuse an approval.
@@ -206,7 +252,7 @@ export class FileDeletionService {
       }
     }
     try {
-      const current = await snapshot(paths, this.validatePath)
+      const current = await snapshot(paths, this.validatePath, this.options.native)
       if (current.version !== pending.snapshot.version) {
         return {
           success: false,
@@ -216,6 +262,18 @@ export class FileDeletionService {
       }
     } catch (error) {
       return { success: false, errorCode: 'STALE_APPROVAL', error: errorMessage(error) }
+    }
+    if (this.options.native) {
+      try {
+        // The helper checks the reviewed tree against its locked handles and
+        // deletes via those handles.
+        return await this.options.native.commit(
+          pending.snapshot.targets.map((target) => target.path),
+          pending.snapshot.version
+        )
+      } catch (error) {
+        return { success: false, errorCode: 'DELETE_FAILED', error: errorMessage(error) }
+      }
     }
     const deletedPaths: string[] = []
     const failedPaths: { path: string; error: string }[] = []

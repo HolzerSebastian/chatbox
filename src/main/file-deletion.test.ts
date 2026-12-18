@@ -82,6 +82,18 @@ describe('approved native file deletion', () => {
     expect(await readFile(b, 'utf8')).toBe('b')
   })
 
+  it('revokes an issued and an in-flight approval when the owning chat resets', async () => {
+    const file = path.join(dir, 'reviewed.txt')
+    await writeFile(file, 'fixture')
+    const { approved } = await prepare([file])
+    const inFlight = service.prepare(1, request([file], 'second-call'))
+    service.revokeSession(1, 'unrelated-chat')
+    service.revokeSession(1, approved.sessionId)
+    await expect(inFlight).resolves.toMatchObject({ success: false, errorCode: 'PREVIEW_FAILED' })
+    await expect(service.delete(1, approved)).resolves.toMatchObject({ success: false, errorCode: 'STALE_APPROVAL' })
+    expect(await readFile(file, 'utf8')).toBe('fixture')
+  })
+
   it('rechecks every target before deleting anything if folder contents or file content changed', async () => {
     const file = path.join(dir, 'a.txt'),
       folder = path.join(dir, 'folder')

@@ -7,11 +7,12 @@ using Microsoft.Mxc.Sdk.V1;
 Console.InputEncoding = new UTF8Encoding(false, true);
 Console.OutputEncoding = new UTF8Encoding(false);
 var json = new JsonSerializerOptions { PropertyNameCaseInsensitive = true };
+var camelCase = new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
 var outputLock = new SemaphoreSlim(1);
 async Task Emit(object value)
 {
     await outputLock.WaitAsync();
-    try { await Console.Out.WriteLineAsync(JsonSerializer.Serialize(value)); }
+    try { await Console.Out.WriteLineAsync(JsonSerializer.Serialize(value, camelCase)); }
     finally { outputLock.Release(); }
 }
 async Task Forward(Stream? stream, string channel)
@@ -71,6 +72,15 @@ try
     if (args is ["--resource-identity", var identityPath])
     {
         await Emit(new { identity = ConfinementScopeLease.ReadIdentity(identityPath) }); return 0;
+    }
+    if (args is [("--review-deletion" or "--commit-deletion")])
+    {
+        var deletion = JsonSerializer.Deserialize<BoundDeletion.Request>(await Console.In.ReadLineAsync() ?? "", json)
+            ?? throw new IOException("Missing deletion request");
+        var committing = args[0] == "--commit-deletion";
+        using var bound = new BoundDeletion(deletion.Paths, committing);
+        await Emit(committing ? bound.Commit(deletion.Version) : bound.Review());
+        return 0;
     }
     if (args is ["--read-policy"])
     {

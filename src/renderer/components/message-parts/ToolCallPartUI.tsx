@@ -68,7 +68,7 @@ import {
 import * as toastActions from '@/stores/toastActions'
 import { useUIStore } from '@/stores/uiStore'
 import { inlineSandboxHtmlAssets } from './html-artifact-assets'
-import { getLocalFileName, localFilePathToUrl } from './local-file-url'
+import { getLocalFileName } from './local-file-url'
 import { MobileWorkArtifactsUI } from './MobileWorkArtifactsUI'
 import { ToolUnavailableCard } from './ToolUnavailableCard'
 import {
@@ -848,6 +848,7 @@ const DesktopCreateDownloadUI: FC<{ part: MessageToolCallPart } & ToolCallAction
   const [previewing, setPreviewing] = useState(false)
   const [previewError, setPreviewError] = useState<string | null>(null)
   const [previewFailed, setPreviewFailed] = useState(false)
+  const [imageUrl, setImageUrl] = useState<string | null>(null)
   const setPictureShow = useUIStore((s) => s.setPictureShow)
   const isLoading = part.state === 'call'
   const isError = part.state === 'error'
@@ -859,16 +860,37 @@ const DesktopCreateDownloadUI: FC<{ part: MessageToolCallPart } & ToolCallAction
   const canPreview = isDownloadable && !!filePath && isImageFile(filePath) && isSandboxPath
   const canPreviewHtml = isDownloadable && !!filePath && isHtmlFile(filePath) && isSandboxPath
   const canPreviewText = isDownloadable && !!filePath && isTextFile(filePath) && isSandboxPath
-  const imageUrl = canPreview ? localFilePathToUrl(filePath) : null
+  useEffect(() => {
+    setImageUrl(null)
+    setPreviewFailed(false)
+    if (!canPreview || !sessionId || !platform.sandboxReadFileBytes) return
+    let active = true
+    let url: string | undefined
+    void platform.sandboxReadFileBytes({ filePath, sessionId, maxBytes: 20 * 1024 * 1024 }).then((result) => {
+      if (!active) return
+      if (!result.success || !result.bytes) {
+        setPreviewFailed(true)
+        return
+      }
+      url = URL.createObjectURL(new Blob([result.bytes]))
+      setImageUrl(url)
+    }).catch(() => {
+      if (active) setPreviewFailed(true)
+    })
+    return () => {
+      active = false
+      if (url) URL.revokeObjectURL(url)
+    }
+  }, [canPreview, filePath, sessionId])
 
   const handleSave = useCallback(async () => {
-    if (!filePath) return
+    if (!filePath || !sessionId) return
     setSaving(true)
     setSaveError(null)
     try {
       const platform = (await import('@/platform')).default
       if (platform.sandboxExportFile) {
-        const res = await platform.sandboxExportFile({ sandboxPath: filePath })
+        const res = await platform.sandboxExportFile({ sandboxPath: filePath, sessionId })
         if (!res.success && res.error && res.error !== 'Save dialog cancelled') {
           setSaveError(res.error)
         }
@@ -879,10 +901,10 @@ const DesktopCreateDownloadUI: FC<{ part: MessageToolCallPart } & ToolCallAction
     } finally {
       setSaving(false)
     }
-  }, [filePath, t])
+  }, [filePath, sessionId, t])
 
   const handlePreviewHtml = useCallback(async () => {
-    if (!filePath) return
+    if (!filePath || !sessionId) return
     setPreviewing(true)
     setPreviewError(null)
     try {
@@ -892,7 +914,7 @@ const DesktopCreateDownloadUI: FC<{ part: MessageToolCallPart } & ToolCallAction
         return
       }
       if (platform.sandboxCreateHtmlPreview) {
-        const preview = await platform.sandboxCreateHtmlPreview({ filePath })
+        const preview = await platform.sandboxCreateHtmlPreview({ filePath, sessionId })
         if (preview.success && preview.url) {
           await NiceModal.show('artifact-preview', {
             htmlCode: '',
@@ -904,7 +926,7 @@ const DesktopCreateDownloadUI: FC<{ part: MessageToolCallPart } & ToolCallAction
           return
         }
       }
-      const res = await platform.sandboxReadFileBase64({ filePath })
+      const res = await platform.sandboxReadFileBase64({ filePath, sessionId })
       if (!res.success || res.base64 === undefined) {
         setPreviewError(res.error || t('Preview not available'))
         return
@@ -913,7 +935,7 @@ const DesktopCreateDownloadUI: FC<{ part: MessageToolCallPart } & ToolCallAction
         if (!platform.sandboxReadFileBase64) {
           return Promise.resolve({ success: false })
         }
-        return platform.sandboxReadFileBase64({ filePath: assetPath })
+        return platform.sandboxReadFileBase64({ filePath: assetPath, sessionId })
       })
       await NiceModal.show('artifact-preview', {
         htmlCode,
@@ -929,7 +951,7 @@ const DesktopCreateDownloadUI: FC<{ part: MessageToolCallPart } & ToolCallAction
   }, [filePath, messageId, part.toolCallId, sessionId, t])
 
   const handlePreviewText = useCallback(async () => {
-    if (!filePath) return
+    if (!filePath || !sessionId) return
     setPreviewing(true)
     setPreviewError(null)
     try {
@@ -938,7 +960,7 @@ const DesktopCreateDownloadUI: FC<{ part: MessageToolCallPart } & ToolCallAction
         setPreviewError(t('Preview not available'))
         return
       }
-      const res = await platform.sandboxReadFileBase64({ filePath, maxBytes: TEXT_PREVIEW_MAX_BYTES })
+      const res = await platform.sandboxReadFileBase64({ filePath, sessionId, maxBytes: TEXT_PREVIEW_MAX_BYTES })
       if (!res.success || res.base64 === undefined) {
         setPreviewError(res.error || t('Preview not available'))
         return
@@ -953,7 +975,7 @@ const DesktopCreateDownloadUI: FC<{ part: MessageToolCallPart } & ToolCallAction
     } finally {
       setPreviewing(false)
     }
-  }, [filePath, fileName, t])
+  }, [filePath, fileName, sessionId, t])
 
   if (isLoading) {
     return (

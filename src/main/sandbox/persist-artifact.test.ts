@@ -14,6 +14,7 @@ vi.mock('electron', () => ({ app: { isPackaged: false, getPath: () => USER_DATA 
 vi.mock('../util', () => ({
   getLogger: () => ({ info: vi.fn(), debug: vi.fn(), warn: vi.fn(), error: vi.fn() }),
 }))
+vi.mock('./mxc', () => ({ isLocalWindowsPath: () => true }))
 
 import { getSandboxArtifactsRoot, getSandboxTmpRoot } from './manager'
 import {

@@ -174,10 +174,10 @@ export class LocalSandboxProvider implements SandboxProvider {
     sandboxPath: string,
     suggestedName?: string
   ): Promise<{ success: boolean; localPath?: string; error?: string }> {
-    if (!platform.sandboxExportFile) {
+    if (!platform.sandboxExportFile || !this.sessionId) {
       return { success: false, error: 'Sandbox export not available' }
     }
-    return platform.sandboxExportFile({ sandboxPath, suggestedName })
+    return platform.sandboxExportFile({ sandboxPath, sessionId: this.sessionId, suggestedName })
   }
 
   async persistArtifact(

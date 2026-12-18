@@ -1,16 +1,22 @@
-import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, readdirSync, rmSync, statSync } from 'node:fs'
-import { copyFile as fsCopyFile } from 'node:fs/promises'
+import { createHash, randomUUID } from 'node:crypto'
+import { constants, existsSync, mkdirSync, readdirSync, rmSync, statSync } from 'node:fs'
+import { copyFile as fsCopyFile, rename, rm } from 'node:fs/promises'
 import path from 'node:path'
 import { getLogger } from '../util'
 import {
+  createSandboxStorageDirectory,
   getSandboxArtifactsRoot,
+  getSandboxAllowedRoots,
   getSandboxExtraWriteRoots,
   getSandboxTmpRoot,
+  getOwnedSandboxDirectory,
   getSessionWorkingDirectory,
+  isSandboxStoragePath,
   normalizeWindowsShellPath,
 } from './manager'
+import { isLocalWindowsPath } from './mxc'
 import { safeRealpathSync } from './path-safety'
+import { isSandboxSessionId } from './session-id'
 
 /**
  * Durable download artifacts for create_download. Transient sandbox working directories
@@ -20,6 +26,17 @@ import { safeRealpathSync } from './path-safety'
  */
 
 const log = getLogger('sandbox:persist-artifact')
+
+async function publishArtifact(source: string, destination: string): Promise<void> {
+  const prepared = path.join(path.dirname(destination), `.artifact-${randomUUID()}`)
+  await fsCopyFile(source, prepared, constants.COPYFILE_EXCL)
+  try {
+    await rename(prepared, destination)
+  } catch (error) {
+    await rm(prepared, { force: true })
+    throw error
+  }
+}
 
 /**
  * Stable hash of a resolved source path. Groups each persisted artifact by origin so
@@ -45,7 +62,7 @@ async function refreshPersistedArtifactFromWorkingCopy(
   }
   if (artifactSourceKey(resolvedCandidate) !== sourceKey) return
   if (resolvedCandidate === artifactPath) return
-  await fsCopyFile(resolvedCandidate, artifactPath)
+  await publishArtifact(resolvedCandidate, artifactPath)
 }
 
 /**
@@ -61,7 +78,7 @@ export async function persistSandboxArtifact(
   _displayName?: string
 ): Promise<{ success: boolean; artifactPath?: string; error?: string }> {
   // Validate sessionId to prevent path traversal
-  if (!sessionId || /[/\\]/.test(sessionId) || sessionId === '.' || sessionId === '..') {
+  if (!isSandboxSessionId(sessionId)) {
     return { success: false, error: 'Invalid session ID' }
   }
   // On Windows the path may arrive in bash/POSIX form (e.g. /c/... from Git Bash realpath);
@@ -76,24 +93,17 @@ export async function persistSandboxArtifact(
     sandboxPath = resolvedRelativePath
   }
   try {
-    // Security: scope session-managed paths to this session. getSandboxAllowedRoots() is
-    // intentionally broader for preview/recovery, so using it here would allow one live
-    // session to persist another session's working file or durable artifact.
+    if (process.platform === 'win32' && !isLocalWindowsPath(sandboxPath))
+      return { success: false, error: 'Network filesystem access is unavailable through Work Mode' }
     const resolvedSource = safeRealpathSync(sandboxPath)
     const sessionWorkingRoot = safeRealpathSync(
       getSessionWorkingDirectory(sessionId) ?? path.join(getSandboxTmpRoot(), sessionId)
     )
-    const sessionArtifactsRoot = safeRealpathSync(path.join(getSandboxArtifactsRoot(), sessionId))
-    const sessionScratchRoot = safeRealpathSync(path.join(getSandboxTmpRoot(), sessionId))
-    const sharedSandboxTmpRoot = safeRealpathSync(getSandboxTmpRoot())
-    const sharedArtifactsRoot = safeRealpathSync(getSandboxArtifactsRoot())
+    const sessionArtifactsRoot = getOwnedSandboxDirectory(getSandboxArtifactsRoot(), sessionId)
     const isInsideRoot = (root: string) => resolvedSource === root || resolvedSource.startsWith(root + path.sep)
-    const insideSessionManagedRoot = [sessionWorkingRoot, sessionScratchRoot, sessionArtifactsRoot].some(isInsideRoot)
-    const insideSharedManagedRoot = [sharedSandboxTmpRoot, sharedArtifactsRoot].some(isInsideRoot)
-    const insideExtraWriteRoot = getSandboxExtraWriteRoots().some(
-      (root) => resolvedSource === root || resolvedSource.startsWith(root + path.sep)
-    )
-    if (!insideSessionManagedRoot && (insideSharedManagedRoot || !insideExtraWriteRoot)) {
+    const insideSessionRoot = getSandboxAllowedRoots(sessionId).some(isInsideRoot)
+    const insideExtraWriteRoot = !isSandboxStoragePath(resolvedSource) && getSandboxExtraWriteRoots().some(isInsideRoot)
+    if (!insideSessionRoot && !insideExtraWriteRoot) {
       return { success: false, error: 'Access denied: path is outside the sandbox' }
     }
     if (!existsSync(resolvedSource)) {
@@ -105,19 +115,25 @@ export async function persistSandboxArtifact(
 
     // Already persisted — refresh from the original working-directory file when the
     // model edited that same source path and then re-downloaded the durable copy.
-    if (isInsideRoot(sessionArtifactsRoot)) {
+    if (sessionArtifactsRoot && isInsideRoot(sessionArtifactsRoot)) {
       await refreshPersistedArtifactFromWorkingCopy(resolvedSource, sessionWorkingRoot)
       return { success: true, artifactPath: resolvedSource }
     }
 
     const sourceKey = artifactSourceKey(resolvedSource)
-    const destDir = path.join(getSandboxArtifactsRoot(), sessionId, sourceKey)
-    mkdirSync(destDir, { recursive: true })
+    const artifactsRoot = getSandboxArtifactsRoot()
+    mkdirSync(artifactsRoot, { recursive: true })
+    createSandboxStorageDirectory(path.join(artifactsRoot, sessionId))
+    const owned = getOwnedSandboxDirectory(artifactsRoot, sessionId)
+    if (!owned) return { success: false, error: 'The artifact directory must belong to this chat' }
+    createSandboxStorageDirectory(path.join(owned, sourceKey))
+    const destDir = getOwnedSandboxDirectory(owned, sourceKey)
+    if (!destDir) return { success: false, error: 'The artifact destination changed' }
     // Keep the original basename for the on-disk name. NOTE: _displayName is LLM-controlled
     // and intentionally NOT used here — do not wire it into the path without sanitizing
     // (path traversal). The download dialog uses display_name only as a save-as suggestion.
     const destPath = path.join(destDir, path.basename(resolvedSource))
-    await fsCopyFile(resolvedSource, destPath)
+    await publishArtifact(resolvedSource, destPath)
     return { success: true, artifactPath: safeRealpathSync(destPath) }
   } catch (error) {
     const msg = error instanceof Error ? error.message : String(error)
@@ -128,12 +144,12 @@ export async function persistSandboxArtifact(
 
 /** Whether a session has any persisted download artifacts on disk. */
 export function hasSessionArtifacts(sessionId: string): boolean {
-  if (!sessionId || /[/\\]/.test(sessionId) || sessionId === '.' || sessionId === '..') {
+  if (!isSandboxSessionId(sessionId)) {
     return false
   }
   try {
-    const dir = path.join(getSandboxArtifactsRoot(), sessionId)
-    return existsSync(dir) && readdirSync(dir).length > 0
+    const dir = getOwnedSandboxDirectory(getSandboxArtifactsRoot(), sessionId)
+    return !!dir && readdirSync(dir).length > 0
   } catch {
     return false
   }
@@ -141,12 +157,12 @@ export function hasSessionArtifacts(sessionId: string): boolean {
 
 /** Remove all persisted download artifacts for a session (called on session deletion). */
 export function removeSessionArtifacts(sessionId: string): { success: boolean; error?: string } {
-  if (!sessionId || /[/\\]/.test(sessionId) || sessionId === '.' || sessionId === '..') {
+  if (!isSandboxSessionId(sessionId)) {
     return { success: false, error: 'Invalid session ID' }
   }
   try {
-    const dir = path.join(getSandboxArtifactsRoot(), sessionId)
-    if (existsSync(dir)) {
+    const dir = getOwnedSandboxDirectory(getSandboxArtifactsRoot(), sessionId)
+    if (dir) {
       rmSync(dir, { recursive: true, force: true })
     }
     return { success: true }

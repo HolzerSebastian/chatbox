@@ -1,8 +1,9 @@
 import path from 'node:path'
-import { ipcMain, type IpcMainInvokeEvent, type WebContents } from 'electron'
+import { ipcMain, type IpcMainInvokeEvent } from 'electron'
 import type { z } from 'zod'
 import { assessFileCommand } from '../../shared/folder-trust'
 import type { SandboxExecLanguage } from '../../shared/sandbox-provider'
+import type { RequireAppSender } from '../app-ipc-sender'
 import { getSettings } from '../store-node'
 import { getChatboxQaPreflight } from '../qa-runtime'
 import { getLogger } from '../util'
@@ -42,31 +43,41 @@ import {
   getManagedWorkPolicy,
   getSandboxBackendStatus,
 } from './preferences'
-import { createSandboxHtmlPreviewUrl } from './preview-server'
+import { createSandboxHtmlPreviewUrl, revokeSandboxHtmlPreviews } from './preview-server'
 import { bufferToArrayBuffer, readSandboxFileBase64, readSandboxFileBytes } from './read-file-base64'
 import { trustedFileAccess, validateTrustedFolder } from './trusted-folders'
 
 const log = getLogger('sandbox:ipc-handlers')
 
-export function registerSandboxIPCHandlers(getRenderer: () => WebContents | undefined, rendererEntryUrl: string) {
-  const entry = new URL(rendererEntryUrl)
-  entry.hash = ''
+export function registerSandboxIPCHandlers(
+  requireAppSender: RequireAppSender,
+  revokeChatApprovals: (owner: number, sessionId: string) => void
+) {
+  const pendingChatOperations = new Map<string | undefined, Promise<unknown>>()
   function handle<Channel extends keyof typeof sandboxRequests>(
     channel: Channel,
-    listener: (event: IpcMainInvokeEvent, params: z.output<(typeof sandboxRequests)[Channel]>) => unknown
+    listener: (event: IpcMainInvokeEvent, params: z.output<(typeof sandboxRequests)[Channel]>) => unknown,
+    chatOperation?: (params: z.output<(typeof sandboxRequests)[Channel]>) => string | undefined
   ) {
     ipcMain.handle(channel, (event, raw: unknown) => {
-      const frame = event.senderFrame
-      if (event.sender !== getRenderer() || !frame || frame !== event.sender.mainFrame || !frame.url) {
-        throw new Error('Sandbox requests require the Chatbox main frame')
-      }
-      const document = new URL(frame.url)
-      document.hash = ''
-      if (document.href !== entry.href) throw new Error('Sandbox requests require the Chatbox application document')
+      requireAppSender(event)
       const params = sandboxRequests[channel].safeParse(raw)
       if (!params.success) throw new Error(`Invalid request for ${channel}`)
       // The channel selects the schema and its matching listener together.
-      return listener(event, params.data as z.output<(typeof sandboxRequests)[Channel]>)
+      const request = params.data as z.output<(typeof sandboxRequests)[Channel]>
+      if (!chatOperation) return listener(event, request)
+
+      const id = chatOperation(request)
+      const previous = pendingChatOperations.get(id) ?? Promise.resolve()
+      const dispatch = () => {
+        requireAppSender(event)
+        return listener(event, request)
+      }
+      const current = previous.then(dispatch, dispatch)
+      pendingChatOperations.set(id, current)
+      return current.finally(() => {
+        if (pendingChatOperations.get(id) === current) pendingChatOperations.delete(id)
+      })
     })
   }
 
@@ -346,16 +357,22 @@ export function registerSandboxIPCHandlers(getRenderer: () => WebContents | unde
     }
   })
 
-  handle('sandbox:reset', async (_event, params?: { sessionId?: string }) => {
+  handle('sandbox:reset', async (event, params) => {
     try {
       log.info(`sandbox:reset session=${params?.sessionId || 'default'}`)
+      if (params?.sessionId) {
+        revokeChatApprovals(event.sender.id, params.sessionId)
+        fileAccessApprovals.revokeSession(event.sender.id, params.sessionId)
+        workUrlApprovals.revokeSession(event.sender.id, params.sessionId)
+        revokeSandboxHtmlPreviews(params.sessionId)
+      }
       return await resetSandbox(params?.sessionId)
     } catch (error: unknown) {
       const msg = error instanceof Error ? error.message : String(error)
       log.error('sandbox:reset failed', msg)
       return { success: false, error: msg }
     }
-  })
+  }, (params) => params?.sessionId)
 
   handle('sandbox:status', (_event, params?: { sessionId?: string }) => {
     return getStatus(params?.sessionId)
@@ -378,7 +395,7 @@ export function registerSandboxIPCHandlers(getRenderer: () => WebContents | unde
     }
   })
 
-  handle('sandbox:init-temp', async (_event, params: { sessionId: string; workingDirectories?: string[] }) => {
+  handle('sandbox:init-temp', async (_event, params) => {
     try {
       log.info(`sandbox:init-temp sessionId=${params.sessionId}`)
       return await initSandboxWithTempDir(params.sessionId, params.workingDirectories ?? [])
@@ -387,7 +404,7 @@ export function registerSandboxIPCHandlers(getRenderer: () => WebContents | unde
       log.error('sandbox:init-temp failed', msg)
       return { success: false, error: msg }
     }
-  })
+  }, (params) => params.sessionId)
 
   handle(
     'sandbox:copy-file',
@@ -432,10 +449,10 @@ export function registerSandboxIPCHandlers(getRenderer: () => WebContents | unde
     }
   )
 
-  handle('sandbox:export-file', async (_event, params: { sandboxPath: string; suggestedName?: string }) => {
+  handle('sandbox:export-file', async (_event, params) => {
     try {
       log.debug(`sandbox:export-file path=${params.sandboxPath}`)
-      return await exportFileFromSandbox(params.sandboxPath, params.suggestedName)
+      return await exportFileFromSandbox(params.sandboxPath, params.sessionId, params.suggestedName)
     } catch (error: unknown) {
       const msg = error instanceof Error ? error.message : String(error)
       log.error('sandbox:export-file failed', msg)
@@ -447,7 +464,7 @@ export function registerSandboxIPCHandlers(getRenderer: () => WebContents | unde
   // even after the transient temp working directory is evicted or cleaned up.
   handle(
     'sandbox:persist-artifact',
-    async (_event, params: { sandboxPath: string; sessionId: string; displayName?: string }) => {
+    async (_event, params) => {
       try {
         log.debug(`sandbox:persist-artifact path=${params.sandboxPath}`)
         return await persistSandboxArtifact(params.sandboxPath, params.sessionId, params.displayName)
@@ -456,30 +473,34 @@ export function registerSandboxIPCHandlers(getRenderer: () => WebContents | unde
         log.error('sandbox:persist-artifact failed', msg)
         return { success: false, error: msg }
       }
-    }
+    },
+    (params) => params.sessionId
   )
 
   handle('sandbox:has-artifacts', (_event, params: { sessionId: string }) => {
     return { has: hasSessionArtifacts(params.sessionId) }
   })
 
-  handle('sandbox:remove-artifacts', (_event, params: { sessionId: string }) => {
+  handle('sandbox:remove-artifacts', (_event, params) => {
     try {
       log.debug(`sandbox:remove-artifacts session=${params.sessionId}`)
+      revokeSandboxHtmlPreviews(params.sessionId)
       return removeSessionArtifacts(params.sessionId)
     } catch (error: unknown) {
       const msg = error instanceof Error ? error.message : String(error)
       log.error('sandbox:remove-artifacts failed', msg)
       return { success: false, error: msg }
     }
-  })
+  }, (params) => params.sessionId)
 
-  // Read a file as base64 directly from disk (no sandbox init required).
-  // Restricted to files within a known sandbox root (temp working dirs or persisted artifacts).
-  handle('sandbox:read-file-base64', async (_event, params: { filePath: string; maxBytes?: number }) => {
+  // Durable artifacts can be read after restart without initializing a workspace.
+  handle('sandbox:read-file-base64', async (_event, params) => {
     try {
-      const sandboxRoots = getSandboxAllowedRoots()
-      return await readSandboxFileBase64(params, sandboxRoots)
+      const sandboxRoots = getSandboxAllowedRoots(params.sessionId)
+      const filePath = normalizeWindowsShellPath(params.filePath)
+      if (!path.isAbsolute(filePath) || (process.platform === 'win32' && !isLocalWindowsPath(filePath)))
+        throw new Error('Preview requires an absolute local file path')
+      return await readSandboxFileBase64({ ...params, filePath }, sandboxRoots)
     } catch (error: unknown) {
       const msg = error instanceof Error ? error.message : String(error)
       return { success: false, error: msg }
@@ -488,10 +509,13 @@ export function registerSandboxIPCHandlers(getRenderer: () => WebContents | unde
 
   // Binary transport for image decoding. Avoids expanding large files into base64 in the
   // main process and synchronously decoding that string again on the renderer main thread.
-  handle('sandbox:read-file-bytes', async (_event, params: { filePath: string; maxBytes?: number }) => {
+  handle('sandbox:read-file-bytes', async (_event, params) => {
     try {
-      const sandboxRoots = getSandboxAllowedRoots()
-      const result = await readSandboxFileBytes(params, sandboxRoots)
+      const sandboxRoots = getSandboxAllowedRoots(params.sessionId)
+      const filePath = normalizeWindowsShellPath(params.filePath)
+      if (!path.isAbsolute(filePath) || (process.platform === 'win32' && !isLocalWindowsPath(filePath)))
+        throw new Error('Preview requires an absolute local file path')
+      const result = await readSandboxFileBytes({ ...params, filePath }, sandboxRoots)
       if (!result.success) return result
       return { success: true, bytes: bufferToArrayBuffer(result.bytes) }
     } catch (error: unknown) {
@@ -500,9 +524,9 @@ export function registerSandboxIPCHandlers(getRenderer: () => WebContents | unde
     }
   })
 
-  handle('sandbox:create-html-preview', async (_event, params: { filePath: string }) => {
-    return await createSandboxHtmlPreviewUrl(params.filePath)
-  })
+  handle('sandbox:create-html-preview', async (_event, params) => {
+    return await createSandboxHtmlPreviewUrl(params.filePath, params.sessionId)
+  }, (params) => params.sessionId)
 
   log.info('Sandbox IPC handlers registered')
 }

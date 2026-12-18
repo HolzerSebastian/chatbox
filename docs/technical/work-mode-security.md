@@ -187,6 +187,14 @@ Reviewed directory capabilities include native object identity; exact read capab
 
 One-use host and full-URL broker approvals bind the owner, chat and tool invocation. An invalid concurrent caller cannot consume the intended invocation's token. URL grants additionally bind the complete URL, and host grants bind policy/command identity even when the renderer omits the optional identity. Dedicated deletion still requires fresh per-invocation consent; arbitrary scripts can delete within writable roots.
 
+The app's main-frame and document validation applies to sandbox IPC, host
+execution and dedicated deletion. Resetting a chat revokes its pending
+capabilities and preview URLs. Artifact reads, previews and exports resolve against
+that chat's approved project and storage. On Windows the deletion helper
+holds the reviewed tree and parent handles, checks their identity and metadata,
+and marks the approved handles for deletion. macOS and Linux still revalidate
+before pathname-based removal.
+
 Approval requests show the emoji risk grade and command-specific summary **before** the exact command or file preview. The reason remains below. Normal exact commands support Allow Once and global/chat/project Allow Always in MXC, SRT, Legacy and host execution. Main binds each command grant to exact command bytes, the actual shell, canonical working directory, execution mode and current managed policy; summary wording and default/explicit equivalent shell arguments do not alter that identity. Older grants without this boundary require reapproval. Critical commands and dedicated deletion/data-transfer approvals retain fresh manual decisions.
 
 Host execution still requires both `allowHostExecution: true` and `allowUnrestrictedHostExecution: true`, independently of network mode. Each authorized launch receives a fresh owner/invocation/command/canonical-cwd/shell-bound main token, whether the authorization is a current click or a matching noncritical remembered grant. AI recommendations, whitelist and timeout responses alone do not authorize unrestricted host execution. Administrators explicitly accept that host commands can bypass broker/sandbox network restrictions; the HTTP broker may remain restricted. No OS elevation occurs for workloads. Confirmed pre-launch MXC failures can receive one-use retry references; ordinary or uncertain partial failures never silently retry.

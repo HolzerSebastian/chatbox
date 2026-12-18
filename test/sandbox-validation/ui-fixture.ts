@@ -94,6 +94,13 @@ export async function setTimer(enabled: boolean, seconds = 180, approveOnTimeout
   await settingsService.flushPersistence()
 }
 export function grants() { return settingsService.getSettings().approvalRules }
+export function sandboxPreference() { return settingsService.getSettings().sandbox }
+export async function flushSettings() { await settingsService.flushPersistence() }
+export async function saveSandboxPreferenceForQa() {
+  const sandbox = sandboxPreference()
+  settingsService.updateSettings({ sandbox: { ...sandbox, backend: 'mxc', backendOverride: 'mxc' } })
+  await settingsService.flushPersistence()
+}
 
 export async function result(sessionId: string, messageId: string) {
   // Continuation can commit its final text while the UI test reads the tool

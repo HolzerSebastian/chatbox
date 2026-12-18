@@ -75,6 +75,7 @@ export const SandboxFileLink: FC<{
           if (!persisted?.success || !persisted.artifactPath) continue
           const exported = await platform.sandboxExportFile({
             sandboxPath: persisted.artifactPath,
+            sessionId,
             suggestedName: target.fileName,
           })
           // A cancelled save dialog still counts as a successful rescue — the file was

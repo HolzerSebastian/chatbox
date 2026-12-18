@@ -73,6 +73,9 @@ $qaRun = 'KidChatSandbox-<returned-id>'
 # Asynchronous full native/Python/UI pipeline in a logged-in guest session.
 ./scripts/windows-qa/Invoke-WindowsQa.ps1 @qaConnection -Action TestUi -RunId $qaRun -InteractiveUser $qaGuestUser
 
+# Use fresh runs to retain independent UI reports for the compatibility backend.
+./scripts/windows-qa/Invoke-WindowsQa.ps1 @qaConnection -Action TestLegacyManual -RunId $qaRun -InteractiveUser $qaGuestUser
+
 # After completion, collect failures and successes and verify transferred hashes.
 ./scripts/windows-qa/Invoke-WindowsQa.ps1 @qaConnection -Action Collect -RunId $qaRun
 ```
@@ -107,6 +110,14 @@ pipeline and source gate; Python remains mandatory. A missing prerequisite is
 not a containment pass. Query the owned scheduled task inside the guest for
 progress; collect only after it stops. Collection removes only a matching owned
 task and retains guest-local fixtures/evidence. It never kills unrelated apps.
+
+`TestLegacyManual` starts with MXC available and administrator switching
+enabled, selects Legacy Windows in the application, and reads the saved
+selection after restart. `TestLegacyAdmin` expects a real administrator policy
+that selects Legacy and disables switching. `TestLegacyFallback` expects a real
+automatic fallback and records its visible reason. The harness does not change
+machine policy on its own. Run these separately with `Collect` on each staged
+run. The fallback environment is pending.
 
 Current confinement remediation refuses all native directory and writable-file scopes before
 execution until an enforceable filesystem view is implemented. Exact-file

@@ -123,6 +123,12 @@ export class FileAccessApprovals {
       expires: number
     }
   >()
+  revokeSession(owner: number, sessionId: string): void {
+    for (const [token, grant] of this.grants) {
+      if (grant.owner === owner && grant.sessionId === sessionId) this.grants.delete(token)
+    }
+  }
+
   issue(owner: number, sessionId: string, toolCallId: string, value: FileAccessCapability, automatic = false): string {
     if (!sessionId || !toolCallId) throw new Error('Resource approval requires a chat and invocation')
     const capability = FileAccessCapabilitySchema.parse(value)

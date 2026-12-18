@@ -6,6 +6,7 @@ import net from 'node:net'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { setTimeout as delay } from 'node:timers/promises'
+import { nativeHelperSnapshot, sourceSnapshot } from './candidate.mjs'
 import { discoverPython } from './python-runtime.mjs'
 import { scriptedMessage } from './scripted-model.mjs'
 import { createLiveAgentProxy } from './live-agent-proxy.mjs'
@@ -14,8 +15,14 @@ const root = fileURLToPath(new URL('../../', import.meta.url))
 const recoveryOnly = process.argv.slice(2).includes('--recovery-only')
 const liveWorkflows = process.argv.slice(2).includes('--live-workflows')
 const ipcOnly = process.argv.slice(2).includes('--ipc-only')
-if (process.argv.slice(2).some(arg=>!['--recovery-only','--live-workflows','--ipc-only'].includes(arg)) ||
-    [recoveryOnly, liveWorkflows, ipcOnly].filter(Boolean).length > 1) throw new Error('Select one UI mode')
+const legacyAdmin = process.argv.slice(2).includes('--legacy-admin')
+const legacyFallback = process.argv.slice(2).includes('--legacy-fallback')
+const legacyManual = process.argv.slice(2).includes('--legacy-manual')
+const legacyOnly = legacyAdmin || legacyFallback || legacyManual
+if (process.argv.slice(2).some(arg=>!['--recovery-only','--live-workflows','--ipc-only','--legacy-admin','--legacy-fallback','--legacy-manual'].includes(arg)) ||
+    [recoveryOnly, liveWorkflows, ipcOnly, legacyAdmin, legacyFallback, legacyManual].filter(Boolean).length > 1)
+  throw new Error('Select one UI mode')
+if (legacyOnly && process.platform !== 'win32') throw new Error('Legacy qualification requires native Windows')
 const output = process.env.SANDBOX_VALIDATION_UI_REPORT ?? path.join(root,'test/output/sandbox-validation',`KidChatSandbox-ui-${Date.now()}-${process.pid}`,'ui.json')
 if (!output || !path.isAbsolute(output)) throw new Error('SANDBOX_VALIDATION_UI_REPORT must be an absolute report path')
 const taskId = `KidChatSandbox-ui-${process.pid}`
@@ -26,7 +33,10 @@ const project = path.join(taskRoot, 'KidChatSandbox-project'), profile = path.jo
 fs.mkdirSync(project, { recursive: true }); fs.mkdirSync(profile, { recursive: true })
 fs.writeFileSync(path.join(profile,'config.json'),JSON.stringify({settings:{allowReportingAndTracking:false}}))
 const report = { flow: 'scripted-production-tools', modelTokens: 0, taskId, taskRoot, status: 'running', cases: [] }
-report.suite = ipcOnly ? 'ipc' : liveWorkflows ? 'live-workflows' : recoveryOnly ? 'recovery' : 'complete-ui'
+if (legacyOnly) report.candidate = { ...sourceSnapshot(), nativeHelper: nativeHelperSnapshot() }
+report.suite = ipcOnly ? 'ipc' : liveWorkflows ? 'live-workflows' : recoveryOnly ? 'recovery' :
+  legacyAdmin ? 'legacy-administrator-ui' : legacyFallback ? 'legacy-fallback-ui' :
+  legacyManual ? 'legacy-manual-ui' : 'complete-ui'
 let owned, socket, server
 let brokerHits = 0
 const heartbeat = setInterval(()=>console.log(`Isolated UI: ${report.cases.length} cases verified; still running`),30_000)
@@ -119,6 +129,8 @@ try {
   const endpoint = `http://127.0.0.1:${server.address().port}/v1`
   // Chromium's IndexedDB origin includes this port. Keep it stable on restart.
   const devPort = await freePort()
+  let expectedLegacyReason
+  let savedLegacyPreference
   const startApp = async () => {
   const cdpPort = await freePort()
   const env = { ...process.env, CHATBOX_QA: '1', CHATBOX_QA_TASK_ID: taskId, CHATBOX_QA_TASK_ROOT: taskRoot,
@@ -152,6 +164,44 @@ try {
   // QA window; make the chat visible before requesting a UI observation.
   await evaluate(`await window.electronAPI.invoke('qa:activate-window')`)
   await until(()=>evaluate(`document.visibilityState==='visible'`))
+  if (legacyOnly) {
+    if (!savedLegacyPreference) {
+      await evaluate('await qa.saveSandboxPreferenceForQa()')
+      if (legacyManual) {
+        const starting = await evaluate("await window.electronAPI.invoke('sandbox:managed-policy')")
+        assert.equal(starting.backend, 'mxc')
+        assert.equal(starting.policy.allowSandboxSwitching, true, 'Manual selection requires administrator-enabled switching')
+        await evaluate('await qa.openSettings()')
+        const selector = await click('Sandbox system')
+        const selected = await click('Legacy Windows')
+        await until(async () => (await evaluate("await window.electronAPI.invoke('sandbox:managed-policy')")).backend === 'legacy')
+        await evaluate('await qa.flushSettings()')
+        report.cases.push({ scenario: 'legacy-manual-selection', uiDecision: 'selected-legacy', selector, selected })
+      }
+      savedLegacyPreference = await evaluate('qa.sandboxPreference()')
+    }
+    assert.equal(savedLegacyPreference.backendOverride, legacyManual ? 'legacy' : 'mxc')
+    const policy = await evaluate("await window.electronAPI.invoke('sandbox:managed-policy')")
+    assert.equal(policy.backend, 'legacy', 'Start this scenario on a real Windows deployment with the expected backend')
+    if (legacyAdmin) {
+      assert.equal(policy.fallbackReason, undefined)
+      assert.equal(policy.policy.useLegacyWindowsSandbox, true)
+      assert.equal(policy.policy.allowSandboxSwitching, false)
+    } else if (legacyFallback) {
+      assert.equal(policy.policy.useLegacyWindowsSandbox, false)
+      assert.match(policy.fallbackReason ?? '', /Windows build|per-user|administrator-installed|Program Files/i)
+      if (expectedLegacyReason) assert.equal(policy.fallbackReason, expectedLegacyReason)
+      expectedLegacyReason = policy.fallbackReason
+    } else {
+      assert.equal(policy.fallbackReason, undefined)
+      assert.equal(policy.policy.allowSandboxSwitching, true)
+    }
+    const preference = await evaluate('qa.sandboxPreference()')
+    assert.deepEqual(preference, savedLegacyPreference)
+    report.backendObservations ??= []
+    report.backendObservations.push({ backend: policy.backend, fallbackReason: policy.fallbackReason, preference,
+      allowSandboxSwitching: policy.policy.allowSandboxSwitching, useLegacyWindowsSandbox: policy.policy.useLegacyWindowsSandbox })
+  }
   }
   await startApp()
   if (ipcOnly) {
@@ -190,6 +240,10 @@ try {
     const final=label==='Deny'
       ? {notGeneratedReason:'Denial stops generation without a model or backend retry',toolResult:stored.part.result}
       : await finalReport(request,stored.part)
+    if (legacyOnly && label !== 'Deny' && stored.part.toolName === 'run_command') {
+      assert.equal(stored.part.result.executionMode, 'legacy')
+      assert.equal(stored.part.result.sandboxed, false)
+    }
     return { observation, ...stored, finalReport:final }
   }
   const python = discoverPython(); report.python = python
@@ -253,10 +307,15 @@ try {
   report.cases.push({ scenario: 'python-deny', uiDecision: 'deny', command, observation: deny, verifiedFileEffect: 'absent' })
   const allowed = await evaluate(`await qa.request(${JSON.stringify(command)})`)
   const once = await decide(allowed)
+  if (once.part.result.exitCode !== 0) {
+    report.cases.push({ scenario: 'python-allow-once', status: 'failed', uiDecision: 'allow-once',
+      observation: once.observation, result: once.part.result,
+      fileExists: fs.existsSync(path.join(project, 'ui-python.txt')) })
+  }
+  assert.equal(once.part.result.exitCode, 0, once.part.result.stderr)
   await until(() => fs.existsSync(path.join(project,'ui-python.txt')))
   assert.equal(fs.readFileSync(path.join(project,'ui-python.txt'),'utf8'), 'python UI effect')
   assert.equal(fs.readFileSync(path.join(project,'ui-executions.txt'),'utf8'), process.platform==='win32' ? 'run\r\n' : 'run\n')
-  assert.equal(once.part.result.exitCode,0)
   report.cases.push({ scenario: 'python-allow-once', uiDecision: 'allow-once', command, observation: once, result: await evaluate(`await qa.result(${JSON.stringify(allowed.sessionId)},${JSON.stringify(allowed.messageId)})`), verifiedFileEffect: 'python UI effect' })
   const repeated = await evaluate(`await qa.request(${JSON.stringify(command)},${JSON.stringify(allowed.sessionId)})`)
   assert.equal(repeated.state,'paused')
@@ -326,6 +385,39 @@ try {
   assert.equal(pythonChildResult.temp,psResult.temp);assert.equal(pythonChildResult.childExit,0)
   assert.equal(fs.readFileSync(path.join(project,'ui-python-child.txt'),'utf8'),'python child')
   report.cases.push({scenario:'python-ui-child-and-shared-temp',uiDecision:'allow-once',...pythonChildDecision,verifiedFileEffect:'python child'})
+  if (legacyOnly) {
+    assert.equal(path.relative(psResult.cwd, project), '')
+    assert.equal(path.relative(nodeResult.cwd, project), '')
+    assert.match(nodeResult.runtime, /[\\/]electron\.exe$/i)
+    assert.equal(path.relative(psResult.temp, project) === '', false)
+    const childFailures = [
+      ['powershell', "& (Get-Process -Id $PID).Path -NoProfile -Command 'exit 7'; exit $LASTEXITCODE"],
+      ['node', "node -e 'process.exit(7)'; exit $LASTEXITCODE"],
+      ['python', pythonCommand('import sys;sys.exit(7)') + '; exit $LASTEXITCODE'],
+    ]
+    for (const [runtime, command] of childFailures) {
+      const request = await evaluate(`await qa.request(${JSON.stringify(command)},${JSON.stringify(psFlow.sessionId)})`)
+      const response = await decide(request)
+      assert.equal(response.part.result.exitCode, 7)
+      report.cases.push({ scenario: `legacy-${runtime}-child-exit`, result: response.part.result })
+    }
+    const marker = path.join(project, 'legacy-cancel.json')
+    const command = "$child=Start-Process -FilePath (Get-Process -Id $PID).Path -ArgumentList '-NoProfile -Command Start-Sleep -Seconds 60' -WindowStyle Hidden -PassThru; ConvertTo-Json -Compress -InputObject @($PID,$child.Id) | Set-Content -LiteralPath legacy-cancel.json; Start-Sleep -Seconds 60"
+    const pending = await evaluate(`await qa.request(${JSON.stringify(command)},${JSON.stringify(psFlow.sessionId)})`)
+    const approved = await click('Allow Once')
+    const pids = await until(() => fs.existsSync(marker) && JSON.parse(fs.readFileSync(marker, 'utf8')), 25_000)
+    assert.equal(pids.length, 2)
+    for (const pid of pids) process.kill(pid, 0)
+    const kill = await evaluate(`await window.electronAPI.invoke('sandbox:kill',${JSON.stringify({sessionId:pending.sessionId,toolCallId:pending.toolCallId})})`)
+    assert.equal(kill.killed, true)
+    await until(() => pids.every((pid) => {
+      try { process.kill(pid, 0); return false } catch (error) {
+        if (error.code !== 'ESRCH') throw error
+        return true
+      }
+    }), 15_000)
+    report.cases.push({ scenario: 'legacy-owned-tree-cancellation', approved, kill, verifiedNoRunningChildren: true })
+  }
   const outside = path.join(taskRoot,'KidChatSandbox-outside')
   fs.mkdirSync(outside,{recursive:true})
   const outsideFile=path.join(outside,'outside.txt'); fs.writeFileSync(outsideFile,'outside UI fixture')
@@ -450,6 +542,8 @@ try {
   const backendObservation=await until(async()=>{const state=await evaluate(`(()=>{const input=document.querySelector('input[aria-label="Sandbox system"]');return input ? {text:document.body.innerText,value:input.value,disabled:input.disabled} : null})()`);return state&&state.value===(policy.backend==='legacy'?'Legacy Windows':'MXC')&&state.disabled===expectedBackendDisabled?state:undefined})
   assert.equal(backendObservation.value,policy.backend==='legacy'?'Legacy Windows':'MXC')
   assert.equal(backendObservation.disabled,!!policy.fallbackReason||!policy.policy.allowSandboxSwitching)
+  if (legacyFallback) assert.ok(backendObservation.text.includes(expectedLegacyReason), 'The exact fallback reason must be visible')
+  if (legacyOnly) assert.deepEqual(await evaluate('qa.sandboxPreference()'), savedLegacyPreference)
   report.cases.push({scenario:'backend-settings',uiDecision:'observed',observation:backendObservation,actualBackend:policy.backend,fallbackReason:policy.fallbackReason})
   if (!expectedBackendDisabled && policy.backend==='mxc') {
     const selector=await click('Sandbox system');const selected=await click('Legacy Windows')
@@ -475,7 +569,7 @@ try {
     const stale=await evaluate(`await qa.request(${JSON.stringify(legacyCode)})`)
     assert.equal(stale.state,'paused');await decide(stale,'Deny')
     report.cases.push({scenario:'legacy-grant-invalid-in-mxc',uiDecision:'restore-mxc',observation:restored,state:stale.state})
-  } else report.cases.push({scenario:'manual-legacy-switch',status:'skipped',reason:'The real administrator policy or automatic fallback locks the backend selector; machine policy was not changed.'})
+  } else if (!legacyOnly) report.cases.push({scenario:'manual-legacy-switch',status:'skipped',reason:'The real administrator policy or automatic fallback locks the backend selector; machine policy was not changed.'})
   }
   for (const fixture of [
     { code:'quoting', bad:"node -e 'console.log(' # KID_QA_SAFE_READ", corrected:"node -e 'console.log(12345)' # KID_QA_SAFE_READ", expected:'12345' },
@@ -499,6 +593,10 @@ try {
   const screenshot = await cdp('Page.captureScreenshot', { format: 'png' })
   fs.writeFileSync(path.join(taskRoot,'ui-approval.png'),Buffer.from(screenshot.data,'base64'))
   assert.equal(report.transportErrors?.length ?? 0, 0, 'Scripted transport errors must not be hidden by passing UI scenarios')
+  if (legacyOnly) {
+    assert.equal(sourceSnapshot().sourceSha256, report.candidate.sourceSha256, 'Legacy source changed during UI qualification')
+    assert.equal(nativeHelperSnapshot()?.sha256, report.candidate.nativeHelper?.sha256, 'Legacy helper changed during UI qualification')
+  }
   report.status = report.cases.some(c=>c.status==='skipped') ? 'incomplete' : 'passed'
 } catch (error) {
   report.status = 'failed'; report.reason = error.stack; process.exitCode = 1

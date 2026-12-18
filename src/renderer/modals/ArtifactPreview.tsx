@@ -34,11 +34,11 @@ function decodeBase64Utf8(base64: string): string {
   return new TextDecoder().decode(bytes)
 }
 
-async function readSandboxHtml(sandboxPath: string): Promise<string> {
-  if (!platform.sandboxReadFileBase64) {
+async function readSandboxHtml(sandboxPath: string, sessionId?: string): Promise<string> {
+  if (!sessionId || !platform.sandboxReadFileBase64) {
     throw new Error('Preview not available')
   }
-  const res = await platform.sandboxReadFileBase64({ filePath: sandboxPath })
+  const res = await platform.sandboxReadFileBase64({ filePath: sandboxPath, sessionId })
   if (!res.success || res.base64 === undefined) {
     throw new Error(res.error || 'Preview not available')
   }
@@ -46,7 +46,7 @@ async function readSandboxHtml(sandboxPath: string): Promise<string> {
     if (!platform.sandboxReadFileBase64) {
       return Promise.resolve({ success: false })
     }
-    return platform.sandboxReadFileBase64({ filePath: assetPath })
+    return platform.sandboxReadFileBase64({ filePath: assetPath, sessionId })
   })
 }
 
@@ -78,7 +78,7 @@ const ArtifactPreview = NiceModal.create((props: ArtifactPreviewProps) => {
     }
     setDeploying(true)
     try {
-      const publishHtml = htmlCode.trim() ? htmlCode : await readSandboxHtml(sandboxPath || '')
+      const publishHtml = htmlCode.trim() ? htmlCode : await readSandboxHtml(sandboxPath || '', sessionId)
       NiceModal.show('vibedrop-publish', { html: publishHtml, uniqueId, sessionId }).catch(() => null)
     } catch (error) {
       toastActions.add((error as Error)?.message || t('Publish failed'))

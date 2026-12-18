@@ -132,6 +132,7 @@ describe('text file preview for create_download', () => {
     await waitFor(() => {
       expect(platformMock.sandboxReadFileBase64).toHaveBeenCalledWith({
         filePath: SANDBOX_PATH,
+        sessionId: 's1',
         maxBytes: 2 * 1024 * 1024,
       })
       expect(niceModalShowMock).toHaveBeenCalledWith('content-viewer', {
@@ -177,7 +178,7 @@ describe('text file preview for create_download', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Preview' }))
 
     await waitFor(() => {
-      expect(platformMock.sandboxReadFileBase64).toHaveBeenCalledWith({ filePath: htmlPath })
+      expect(platformMock.sandboxReadFileBase64).toHaveBeenCalledWith({ filePath: htmlPath, sessionId: 's1' })
       expect(niceModalShowMock).toHaveBeenCalledWith(
         'artifact-preview',
         expect.objectContaining({

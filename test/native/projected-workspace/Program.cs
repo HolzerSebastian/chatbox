@@ -92,6 +92,35 @@ int RunProbeClient(string operation, string workingDirectory)
     return child.ExitCode;
 }
 
+void VerifyJournalRecovery(string fixturePath)
+{
+    void VerifyInterruptedWriteBack(string operation, int expectedExit, string expectedContents,
+        ProjectFileRecoveryState expectedRecovery)
+    {
+        var interrupted = Path.Combine(fixturePath, "interrupted.txt");
+        var interruptionRecord = Path.Combine(fixturePath, "interrupted.json");
+        File.WriteAllText(interrupted, "before interruption");
+        if (RunProbeClient(operation, fixturePath) != expectedExit)
+            throw new InvalidOperationException("The journal client did not exit at the interruption checkpoint.");
+        var pending = JsonSerializer.Deserialize<ProjectFileRecovery>(File.ReadAllBytes(interruptionRecord));
+        if (pending is null || pending.Path != interrupted || pending.Identity != ConfinementScopeLease.ReadIdentity(interrupted) ||
+            Encoding.UTF8.GetString(pending.Original) != "before interruption" || Encoding.UTF8.GetString(pending.Intended) != "interrupted update" ||
+            File.ReadAllText(interrupted) != expectedContents)
+            throw new InvalidOperationException("The interrupted write-back did not retain both versions and the original identity.");
+        if (ProjectFileEdit.InspectRecovery(interrupted, interruptionRecord) != expectedRecovery)
+            throw new InvalidOperationException("Recovery did not classify the interrupted write-back.");
+        File.WriteAllText(interrupted, "user changed the file after interruption");
+        if (ProjectFileEdit.InspectRecovery(interrupted, interruptionRecord) != ProjectFileRecoveryState.NeedsReview)
+            throw new InvalidOperationException("Recovery did not flag the concurrent user change.");
+        File.Delete(interruptionRecord);
+        File.Delete(Path.Combine(fixturePath, "interrupted-staged.txt"));
+    }
+
+    VerifyInterruptedWriteBack("--journal-before-write", 42, "before interruption", ProjectFileRecoveryState.Unchanged);
+    VerifyInterruptedWriteBack("--journal-after-write", 43, "interrupted update", ProjectFileRecoveryState.Applied);
+    Console.WriteLine("Write-back retained both versions and the file identity after process exit before and after the destination write.");
+}
+
 ContainerRequest InWorkspace(string workingDirectory, string command, uint timeout = 10000, string? runtimeRoot = null)
 {
     var windows = Directory.GetParent(Environment.SystemDirectory)!.FullName;
@@ -166,11 +195,52 @@ if (args is ["--separate-volume-check", _, ..])
         if (Marshal.GetLastPInvokeError() != 17) throw new InvalidOperationException("The link check did not report distinct volumes.");
 
         var shell = Path.Combine(Environment.SystemDirectory, "cmd.exe");
+        var absolute = await MxcContainer.RunAsync(InWorkspace(workspace.FullName,
+            $"\"{shell}\" /d /c \"type \"{original}\"\""));
+        if (absolute.ExitCode == 0 || absolute.Stdout.Contains("owned sample", StringComparison.Ordinal))
+            throw new InvalidOperationException("The original absolute project path was accessible from the isolated workspace.");
         var result = await MxcContainer.RunAsync(InWorkspace(workspace.FullName, $"\"{shell}\" /d /c \"type approved.txt && echo edited>approved.txt\""));
         if (result.ExitCode != 0 || result.Stdout.Trim() != "owned sample" || File.ReadAllText(original) != "owned sample" ||
             !edit.TryWriteBack(Path.Combine(files.FullName, "recovery.json")) || File.ReadAllText(original) != "edited\r\n")
             throw new InvalidOperationException($"The separate-volume MXC edit failed (exit {result.ExitCode}).");
-        Console.WriteLine("Windows blocked a workspace rename and an alias between the two local volumes. MXC edited the owned copy and host write-back persisted it without a projection provider.");
+        Console.WriteLine("Windows blocked the workspace rename and the cross-volume alias. MXC could read and edit the relative staged file, and it could not read the original absolute path. Host write-back persisted the edit.");
+
+        var newOriginal = Path.Combine(files.FullName, "created.txt");
+        var newStaged = Path.Combine(workspace.FullName, "created.txt");
+        using var creation = ProjectFileEdit.Stage(newOriginal, newStaged, allowCreation: true);
+        var create = await MxcContainer.RunAsync(InWorkspace(workspace.FullName,
+            $"\"{shell}\" /d /c \"echo new file>created.txt\""));
+        if (create.ExitCode != 0 || File.Exists(newOriginal) ||
+            !creation.TryWriteBack(Path.Combine(files.FullName, "new-recovery.json")) ||
+            File.ReadAllText(newOriginal) != "new file\r\n")
+            throw new InvalidOperationException("MXC could not publish the approved new file.");
+
+        var concurrentOriginal = Path.Combine(files.FullName, "concurrent.txt");
+        var concurrentStaged = Path.Combine(workspace.FullName, "concurrent.txt");
+        using var collision = ProjectFileEdit.Stage(concurrentOriginal, concurrentStaged, allowCreation: true);
+        File.WriteAllText(concurrentStaged, "staged contents");
+        File.WriteAllText(concurrentOriginal, "created by the user");
+        if (collision.TryWriteBack(Path.Combine(files.FullName, "collision-recovery.json")) ||
+            File.ReadAllText(concurrentOriginal) != "created by the user")
+            throw new InvalidOperationException("Write-back replaced a new file created by the user.");
+        Console.WriteLine("MXC created an approved file, and write-back preserved a concurrently created destination.");
+
+        var replacementOriginal = Path.Combine(files.FullName, "replace.txt");
+        var replacementStaged = Path.Combine(workspace.FullName, "replace.txt");
+        File.WriteAllText(replacementOriginal, "replace me");
+        using var replace = ProjectFileEdit.Stage(replacementOriginal, replacementStaged);
+        var replacement = await MxcContainer.RunAsync(InWorkspace(workspace.FullName,
+            $"\"{shell}\" /d /c \"(echo replacement)>replacement.tmp && move /y replacement.tmp replace.txt\""));
+        if (replacement.ExitCode != 0)
+            throw new InvalidOperationException($"MXC staged replacement failed (exit {replacement.ExitCode}). {replacement.Stdout} {replacement.Stderr}");
+        var replacementContents = File.ReadAllText(replacementStaged);
+        if (replacementContents != "replacement\r\n")
+            throw new InvalidOperationException($"The staged replacement has unexpected bytes: {Convert.ToHexString(Encoding.UTF8.GetBytes(replacementContents))}.");
+        if (!replace.TryWriteBack(Path.Combine(files.FullName, "replacement-recovery.json")) ||
+            File.ReadAllText(replacementOriginal) != "replacement\r\n")
+            throw new InvalidOperationException("The host could not persist the approved staged replacement.");
+        Console.WriteLine("Write-back published the replacement from the staged file.");
+        VerifyJournalRecovery(files.FullName);
 
         if (args.Length == 4)
         {
@@ -267,25 +337,7 @@ try
 
     Console.WriteLine("MXC edited an existing projected file. Bound write-back preserved the sibling and refused stale contents and identity.");
 
-    void VerifyInterruptedWriteBack(string operation, int expectedExit, string expectedContents)
-    {
-        var interrupted = Path.Combine(fixture.FullName, "interrupted.txt");
-        var interruptionRecord = Path.Combine(fixture.FullName, "interrupted.json");
-        File.WriteAllText(interrupted, "before interruption");
-        if (RunProbeClient(operation, fixture.FullName) != expectedExit)
-            throw new InvalidOperationException("The journal client did not exit at the interruption checkpoint.");
-        var pending = JsonSerializer.Deserialize<ProjectFileRecovery>(File.ReadAllBytes(interruptionRecord));
-        if (pending is null || pending.Path != interrupted || pending.Identity != ConfinementScopeLease.ReadIdentity(interrupted) ||
-            Encoding.UTF8.GetString(pending.Original) != "before interruption" || Encoding.UTF8.GetString(pending.Intended) != "interrupted update" ||
-            File.ReadAllText(interrupted) != expectedContents)
-            throw new InvalidOperationException("The interrupted write-back did not retain both versions and the original identity.");
-        File.Delete(interruptionRecord);
-        File.Delete(Path.Combine(fixture.FullName, "interrupted-staged.txt"));
-    }
-
-    VerifyInterruptedWriteBack("--journal-before-write", 42, "before interruption");
-    VerifyInterruptedWriteBack("--journal-after-write", 43, "interrupted update");
-    Console.WriteLine("Write-back retained both versions and the file identity after process exit before and after the destination write.");
+    VerifyJournalRecovery(fixture.FullName);
 
     ContainerRequest PowerShell(string script, uint timeout) => InWorkspace(root.FullName, PowerShellCommand(script), timeout);
 

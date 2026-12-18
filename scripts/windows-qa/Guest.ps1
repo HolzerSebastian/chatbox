@@ -1,5 +1,5 @@
 param(
-    [ValidateSet('Inspect', 'Stage', 'Dependencies', 'Build', 'NativeBuild', 'Contracts', 'Test', 'TestUi', 'Package', 'Collect')][string]$Action = 'Inspect',
+    [ValidateSet('Inspect', 'Stage', 'Dependencies', 'Build', 'NativeBuild', 'Contracts', 'Test', 'TestUi', 'TestLegacyManual', 'TestLegacyAdmin', 'TestLegacyFallback', 'Package', 'Collect')][string]$Action = 'Inspect',
     [string]$RunDirectory,
     [string]$Archive,
     [string]$ArchiveHash,
@@ -175,6 +175,19 @@ Push-Location $source
 $status = 'failed'
 try {
     switch ($Action) {
+        { $_ -in @('TestLegacyManual', 'TestLegacyAdmin', 'TestLegacyFallback') } {
+            if ([Diagnostics.Process]::GetCurrentProcess().SessionId -eq 0) { throw 'UI prerequisite: a logged-in interactive guest task is required' }
+            $env:SANDBOX_VALIDATION_UI_ROOT = Join-Path $RunDirectory 'ui'
+            $env:SANDBOX_VALIDATION_UI_REPORT = Join-Path $results "$Action-ui.json"
+            if ($PythonRuntime) { $env:SANDBOX_VALIDATION_PYTHON = $PythonRuntime }
+            Invoke-QaCommand 'node.exe' @('scripts/ensure-mxc-runner.cjs') "$Action-native-build.log"
+            $mode = @{
+                TestLegacyManual = '--legacy-manual'
+                TestLegacyAdmin = '--legacy-admin'
+                TestLegacyFallback = '--legacy-fallback'
+            }[$Action]
+            Invoke-QaCommand 'node.exe' @('scripts/sandbox-validation/ui.mjs', $mode) "$Action-ui.log"
+        }
         'Dependencies' {
             if (!$AllowDependencyInstall) { throw 'Separate disposable-VM dependency installation authorization required' }
             Invoke-QaCommand 'pnpm.cmd' @('install', '--frozen-lockfile') 'dependencies.log'
@@ -206,9 +219,14 @@ try {
             Invoke-QaCommand 'node.exe' @('scripts/sandbox-validation/candidate.mjs', 'snapshot', 'test/output/sandbox-validation/vm-candidate.json') 'candidate-snapshot.log'
             $arguments = @('scripts/sandbox-validation/run.mjs', '--suite', 'all', '--build-native', '--ui', '--require-native', '--require-python')
             if ($PythonRuntime) { $arguments += @('--python-runtime', $PythonRuntime) }
-            Invoke-QaCommand 'node.exe' $arguments 'pipeline-ui.log'
-            $latest = Get-Content 'test/output/sandbox-validation/latest.json' -Raw | ConvertFrom-Json
-            Invoke-QaCommand 'node.exe' @('scripts/sandbox-validation/candidate.mjs', 'source-gate', 'test/output/sandbox-validation/vm-candidate.json', (Join-Path $latest.directory 'report.json')) 'candidate-gate.log'
+            try {
+                Invoke-QaCommand 'node.exe' $arguments 'pipeline-ui.log'
+            } finally {
+                if (Test-Path -LiteralPath 'test/output/sandbox-validation/latest.json') {
+                    $latest = Get-Content 'test/output/sandbox-validation/latest.json' -Raw | ConvertFrom-Json
+                    Invoke-QaCommand 'node.exe' @('scripts/sandbox-validation/candidate.mjs', 'source-gate', 'test/output/sandbox-validation/vm-candidate.json', (Join-Path $latest.directory 'report.json')) 'candidate-gate.log'
+                }
+            }
         }
         'Package' {
             if (!$AllowPackageDependencyInstall) { throw 'beforePack always installs dependencies; separate package dependency authorization required' }

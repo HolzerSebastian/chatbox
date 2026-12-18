@@ -381,7 +381,9 @@ ${executionGuidance}
                 new UserExecApprovalPausedError(
                   toolOptions.toolCallId,
                   input.command,
-                  'Execution remains inside the OS sandbox.',
+                  (plan?.backend ?? context.backend) === 'legacy'
+                    ? 'Legacy Windows uses application path checks without OS filesystem or network containment.'
+                    : 'Execution remains inside the OS sandbox.',
                   false,
                   cwd,
                   assessment ? commandApprovalPolicy(assessment) : 'rememberable'

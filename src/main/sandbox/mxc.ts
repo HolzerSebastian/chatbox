@@ -1,4 +1,4 @@
-import { type ChildProcess, spawn, spawnSync } from 'node:child_process'
+import { type ChildProcess, execFile, spawn, spawnSync } from 'node:child_process'
 import { existsSync, realpathSync } from 'node:fs'
 import path from 'node:path'
 import { createInterface } from 'node:readline'
@@ -12,6 +12,7 @@ import {
   sanitizedWorkEnvironment,
 } from '../../shared/work-mode-policy'
 import { killProcessTree } from '../process-tree'
+import type { BoundDeletionBackend } from '../file-deletion'
 
 export function mxcRunnerPath(): string {
   return app.isPackaged
@@ -32,6 +33,35 @@ function validatedRunner(requireManagedInstallation = false): string {
       throw new Error('Windows MXC requires an administrator-installed runner under Program Files')
   }
   return resolved
+}
+
+function boundDeletionOperation<Result>(mode: '--review-deletion' | '--commit-deletion', paths: string[], version?: string) {
+  return new Promise<Result>((resolve, reject) => {
+    const child = execFile(validatedRunner(), [mode], {
+      encoding: 'utf8',
+      env: sanitizedWorkEnvironment(process.env),
+      maxBuffer: 1024 * 1024,
+      timeout: 60_000,
+      windowsHide: true,
+    }, (error, stdout) => {
+      if (error) {
+        reject(new Error('Windows could not bind the reviewed deletion targets. Check whether they changed or are in use.'))
+        return
+      }
+      try {
+        resolve(JSON.parse(stdout) as Result)
+      } catch {
+        reject(new Error('Windows deletion returned an invalid receipt. Inspect the target before trying again.'))
+      }
+    })
+    child.stdin?.on('error', reject)
+    child.stdin?.end(JSON.stringify({ paths, version }) + '\n')
+  })
+}
+
+export const windowsBoundDeletion: BoundDeletionBackend = {
+  review: (paths) => boundDeletionOperation('--review-deletion', paths),
+  commit: (paths, version) => boundDeletionOperation('--commit-deletion', paths, version),
 }
 
 function helperOperation(

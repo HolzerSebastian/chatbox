@@ -61,6 +61,8 @@ import { registerBuiltInBrowserHandlers } from './built-in-browser'
 import { handleDeepLink } from './deeplinks'
 import { registerDesktopDirectRequestHandlers } from './desktop-direct-request'
 import { FileDeletionService } from './file-deletion'
+import { createAppSenderGuard } from './app-ipc-sender'
+import { hostExecutionApprovals } from './host-execution-approval'
 import { editTextFile, writeTextFile } from './file-mutations'
 import { parseFile } from './file-parser'
 import { isQuitForInstallRequested } from './installer-command'
@@ -74,7 +76,7 @@ import { getMainRuntimePolicy } from './qa-runtime'
 import { activateQaWindow, getQaWindowPlacementMode, resolveQaWindowBounds } from './qa-window'
 import { runRipgrepSearch } from './ripgrep-search'
 import { cleanupSandboxResources, registerSandboxHandlers } from './sandbox'
-import { isLocalWindowsPath } from './sandbox/mxc'
+import { isLocalWindowsPath, windowsBoundDeletion } from './sandbox/mxc'
 import { protectApplicationPath } from './sandbox/path-safety'
 import { bufferToArrayBuffer } from './sandbox/read-file-base64'
 import { registerSkillsHandlers } from './skills'
@@ -297,6 +299,10 @@ if (MAIN_RUNTIME_POLICY.registerProtocolClient) {
 let mainWindow: BrowserWindow | null = null
 const rendererEntryFile = path.join(__dirname, '../renderer/index.html')
 const developmentRendererUrl = app.isPackaged ? undefined : process.env['ELECTRON_RENDERER_URL']
+const requireAppSender = createAppSenderGuard(
+  () => mainWindow?.webContents,
+  developmentRendererUrl || pathToFileURL(rendererEntryFile).href
+)
 // macOS delivers the URL that launched the app through open-url before the startup window exists;
 // it is held here and opened once startup has created the window.
 let startupWindowCreated = false
@@ -1179,17 +1185,20 @@ ipcMain.handle('fs:write', async (_event, params: { filePath: string; content: s
 
 ipcMain.handle('fs:edit', async (_event, params: FileEditRequest) => editTextFile(params))
 const fileDeletionService = new FileDeletionService({
+  ...(process.platform === 'win32' ? { native: windowsBoundDeletion } : {}),
   validatePath: (value) => {
     if (process.platform === 'win32' && !isLocalWindowsPath(value))
       throw new Error('Network filesystem deletion is unavailable through Work Mode.')
   },
 })
-ipcMain.handle('fs:prepare-deletion', (event, params: FileDeletionRequest) =>
-  fileDeletionService.prepare(event.sender.id, params)
-)
-ipcMain.handle('fs:delete', (event, params: FileDeletionRequest & { approvalToken: string }) =>
-  fileDeletionService.delete(event.sender.id, params)
-)
+ipcMain.handle('fs:prepare-deletion', (event, params: FileDeletionRequest) => {
+  requireAppSender(event)
+  return fileDeletionService.prepare(event.sender.id, params)
+})
+ipcMain.handle('fs:delete', (event, params: FileDeletionRequest & { approvalToken: string }) => {
+  requireAppSender(event)
+  return fileDeletionService.delete(event.sender.id, params)
+})
 
 ipcMain.handle('parseUrl', async (event, url: string) => {
   // const result = await readability(url, { maxLength: 1000 })
@@ -1291,8 +1300,11 @@ ipcMain.handle('window:is-maximized', () => {
   return mainWindow?.isMaximized()
 })
 
-registerSandboxHandlers(() => mainWindow?.webContents, developmentRendererUrl || pathToFileURL(rendererEntryFile).href)
-registerSkillsHandlers()
+registerSandboxHandlers(requireAppSender, (owner, sessionId) => {
+  hostExecutionApprovals.revokeSession(owner, sessionId)
+  fileDeletionService.revokeSession(owner, sessionId)
+})
+registerSkillsHandlers(requireAppSender)
 registerOAuthHandlers()
 registerAgentPersonaHandlers()
 if (!IS_HARMONY_BUILD) {

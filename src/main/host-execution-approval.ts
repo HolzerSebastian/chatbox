@@ -1,10 +1,9 @@
 import { randomUUID } from 'node:crypto'
 import { realpathSync } from 'node:fs'
-import path from 'node:path'
 import { hostExecutionPermitted } from '../shared/work-mode-policy'
 import { assertCommandIdentity, describeCommandIdentity } from './sandbox/command-identity'
 import { readWindowsManagedWorkPolicy } from './sandbox/mxc'
-import type { UserExecParams } from './skills/user-exec-runner'
+import { resolveUserExecCwd, type UserExecParams } from './skills/user-exec-runner'
 import { readUnixManagedWorkPolicy } from './work-mode-policy'
 
 export function assertHostExecutionPermitted(): void {
@@ -19,6 +18,7 @@ function identity(owner: number, params: UserExecParams): string {
   if (
     typeof params.cwd !== 'string' ||
     !params.cwd ||
+    params.cwd.includes('\0') ||
     [params.command, params.sessionId, params.toolCallId].some(
       (value) => typeof value !== 'string' || !value || value.includes('\0')
     )
@@ -32,13 +32,14 @@ function identity(owner: number, params: UserExecParams): string {
     (!Number.isSafeInteger(params.timeout) || params.timeout <= 0 || params.timeout > 2_147_483_647)
   )
     throw new Error('Host execution requires a valid positive timeout')
+  const cwd = resolveUserExecCwd(params)
   assertCommandIdentity(
-    { command: params.command, cwd: params.cwd, shell, executionMode: 'host' },
+    { command: params.command, cwd, shell, executionMode: 'host' },
     params.commandIdentity
   )
   const nativeIdentity = describeCommandIdentity({
     command: params.command,
-    cwd: params.cwd,
+    cwd,
     shell,
     executionMode: 'host',
   })
@@ -47,8 +48,8 @@ function identity(owner: number, params: UserExecParams): string {
     params.sessionId,
     params.toolCallId,
     params.command,
-    path.resolve(params.cwd),
-    realpathSync.native(params.cwd),
+    cwd,
+    realpathSync.native(cwd),
     shell,
     params.timeout ?? 120_000,
     params.retryOf ?? null,
@@ -59,13 +60,24 @@ function identity(owner: number, params: UserExecParams): string {
 
 /** Owned by main; renderer audit strings, remembered approvals and AI assessments are not execution capabilities. */
 export class HostExecutionApprovals {
-  private grants = new Map<string, { identity: string; expires: number }>()
+  private grants = new Map<string, { owner: number; sessionId?: string; identity: string; expires: number }>()
+  revokeSession(owner: number, sessionId: string): void {
+    for (const [token, grant] of this.grants) {
+      if (grant.owner === owner && grant.sessionId === sessionId) this.grants.delete(token)
+    }
+  }
+
   issue(owner: number, params: UserExecParams): string {
     assertHostExecutionPermitted()
     for (const [key, value] of this.grants) if (value.expires < Date.now()) this.grants.delete(key)
     if (this.grants.size >= 256) throw new Error('Too many pending host approvals')
     const token = randomUUID()
-    this.grants.set(token, { identity: identity(owner, params), expires: Date.now() + 60_000 })
+    this.grants.set(token, {
+      owner,
+      sessionId: params.sessionId,
+      identity: identity(owner, params),
+      expires: Date.now() + 60_000,
+    })
     return token
   }
   consume(owner: number, params: UserExecParams & { hostApprovalToken?: string }): void {
@@ -77,3 +89,4 @@ export class HostExecutionApprovals {
     this.grants.delete(token)
   }
 }
+export const hostExecutionApprovals = new HostExecutionApprovals()

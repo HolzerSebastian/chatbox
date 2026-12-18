@@ -61,6 +61,9 @@ internal sealed class ConfinementScopeLease : IDisposable
     }
 
     internal static ConfinementScopeLease OpenBoundDirectory(string path, out uint volumeSerial)
+        => OpenBoundDirectory(path, out volumeSerial, out _);
+
+    internal static ConfinementScopeLease OpenBoundDirectory(string path, out uint volumeSerial, out string identity)
     {
         var lease = new ConfinementScopeLease();
         try
@@ -69,9 +72,55 @@ internal sealed class ConfinementScopeLease : IDisposable
             if ((information.Attributes & (uint)FileAttributes.Directory) == 0)
                 throw new ConfinementScopeRefusedException("directory_identity_refused");
             volumeSerial = information.VolumeSerialNumber;
+            identity = Identity(information);
             return lease;
         }
         catch { lease.Dispose(); throw; }
+    }
+
+    // Publish a flushed file without replacing an entry that appeared after review.
+    internal static bool PublishNewFile(string path, string parentIdentity, ReadOnlySpan<byte> bytes)
+    {
+        var destination = Path.GetFullPath(path);
+        var parent = Path.GetDirectoryName(destination) ?? throw new IOException("Missing destination parent.");
+        using var directory = OpenBoundDirectory(parent, out _, out var actualParent);
+        if (!StringComparer.Ordinal.Equals(parentIdentity, actualParent)) return false;
+        if (File.Exists(destination) || Directory.Exists(destination)) return false;
+        var temporary = Path.Combine(parent, $".kidchat-write-{Guid.NewGuid():N}.tmp");
+        const uint writeAccess = 0x40000000, deleteAccess = 0x10000, createNew = 1;
+        using var file = CreateFile(temporary, writeAccess | deleteAccess, 0, IntPtr.Zero, createNew, 0, IntPtr.Zero);
+        if (file.IsInvalid) throw new IOException("Could not open an exclusive write-back file.");
+        bool published = false;
+        try
+        {
+            RandomAccess.Write(file, bytes, 0);
+            RandomAccess.FlushToDisk(file);
+            var name = Encoding.Unicode.GetBytes(destination);
+            int lengthOffset = IntPtr.Size * 2;
+            int nameOffset = lengthOffset + sizeof(uint);
+            var buffer = new byte[nameOffset + name.Length + sizeof(char)];
+            BitConverter.TryWriteBytes(buffer.AsSpan(lengthOffset), name.Length);
+            name.CopyTo(buffer, nameOffset);
+            const int fileRenameInfo = 3, fileExists = 80, alreadyExists = 183;
+            if (!SetFileInformationByHandle(file, fileRenameInfo, buffer, (uint)buffer.Length))
+            {
+                int error = Marshal.GetLastPInvokeError();
+                if (error is fileExists or alreadyExists) return false;
+                throw new IOException($"Could not publish the prepared file (Windows error {error}).");
+            }
+            published = true;
+            return true;
+        }
+        finally
+        {
+            if (!published)
+            {
+                const int fileDispositionInfo = 4;
+                var delete = new byte[] { 1, 0, 0, 0 };
+                if (!SetFileInformationByHandle(file, fileDispositionInfo, delete, (uint)delete.Length))
+                    throw new IOException("The exclusive write-back file could not be cleaned up.");
+            }
+        }
     }
 
     private (SafeFileHandle Handle, FileInformation Information) PinPath(string path, bool writable, bool writeData = false)
@@ -153,6 +202,8 @@ internal sealed class ConfinementScopeLease : IDisposable
     private static extern SafeFileHandle CreateFile(string path, uint access, uint share, IntPtr security, uint creation, uint flags, IntPtr template);
     [DllImport("kernel32.dll", SetLastError = true)] [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool GetFileInformationByHandle(SafeFileHandle handle, out FileInformation information);
+    [DllImport("kernel32.dll", SetLastError = true)] [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool SetFileInformationByHandle(SafeFileHandle handle, int infoClass, byte[] buffer, uint length);
 }
 
 internal sealed class ConfinementScopeRefusedException(string reason) : Exception("MXC filesystem scope refused before execution")

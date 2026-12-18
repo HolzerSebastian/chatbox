@@ -12,6 +12,12 @@ export class WorkUrlApprovals {
     string,
     { owner: number; url: string; sessionId: string; toolCallId: string; expires: number }
   >()
+  revokeSession(owner: number, sessionId: string): void {
+    for (const [token, grant] of this.grants) {
+      if (grant.owner === owner && grant.sessionId === sessionId) this.grants.delete(token)
+    }
+  }
+
   issue(owner: number, params: { url: string; sessionId: string; toolCallId: string }): string {
     if (!params.sessionId || !params.toolCallId) throw new Error('Network approval requires a chat and invocation')
     const parsed = new URL(params.url)

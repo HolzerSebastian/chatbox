@@ -153,8 +153,10 @@ async function readImageBytes(
   if (platform.fsReadImage) {
     return toReadOutcome(await platform.fsReadImage({ filePath }))
   }
-  if (platform.sandboxReadFileBytes) {
-    return toReadOutcome(await platform.sandboxReadFileBytes({ filePath, maxBytes: VIEW_IMAGE_MAX_READ_BYTES }))
+  if (platform.sandboxReadFileBytes && context.sessionId) {
+    return toReadOutcome(await platform.sandboxReadFileBytes({
+      filePath, sessionId: context.sessionId, maxBytes: VIEW_IMAGE_MAX_READ_BYTES,
+    }))
   }
   return { error: 'Image viewing is not available on this platform' }
 }

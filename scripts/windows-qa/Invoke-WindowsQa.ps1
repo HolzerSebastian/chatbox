@@ -1,7 +1,7 @@
 #Requires -Version 7.0
 [CmdletBinding()]
 param(
-    [ValidateSet('Inspect', 'Stage', 'Dependencies', 'Build', 'NativeBuild', 'Contracts', 'Test', 'TestUi', 'Package', 'Collect')][string]$Action = 'Inspect',
+    [ValidateSet('Inspect', 'Stage', 'Dependencies', 'Build', 'NativeBuild', 'Contracts', 'Test', 'TestUi', 'TestLegacyManual', 'TestLegacyAdmin', 'TestLegacyFallback', 'Package', 'Collect')][string]$Action = 'Inspect',
     [Parameter(Mandatory)][string]$VMName,
     [string]$CredentialPath = (Join-Path $env:LOCALAPPDATA 'SandboxQa\credentials.xml'),
     [string]$CheckpointName = 'QA-Baseline',
@@ -120,10 +120,10 @@ try {
         Write-Output "Staged and verified $RunId ($head plus current working tree)"
         return
     }
-    if ($Action -eq 'TestUi') {
+    if ($Action -in @('TestUi', 'TestLegacyManual', 'TestLegacyAdmin', 'TestLegacyFallback')) {
         if ($InteractiveUser -notmatch '^[a-zA-Z0-9_.-]+$') { throw 'Use a local interactive QA username' }
         Invoke-Command -Session $session -ScriptBlock {
-            param($run, $user, $arch, $python)
+            param($run, $user, $arch, $python, $action)
             $sessions = & quser.exe $user 2>&1 | Out-String
             if ($LASTEXITCODE -ne 0 -or $sessions -notmatch '\sActive\s') { throw "UI prerequisite: $user has no active logged-in guest session" }
             $pwsh = (Get-Command pwsh.exe -ErrorAction Stop).Source
@@ -135,7 +135,7 @@ try {
             $manifest = Get-Content (Join-Path $run 'source-manifest.json') -Raw | ConvertFrom-Json
             $scriptInput = $manifest.files | Where-Object path -eq 'scripts/windows-qa/Guest.ps1'
             if (!$scriptInput -or (Get-FileHash -LiteralPath $script).Hash.ToLowerInvariant() -ne $scriptInput.sha256) { throw 'Interactive worker identity mismatch' }
-            $arguments = '-NoProfile -File "' + $script + '" -Action TestUi -RunDirectory "' + $run + '" -Architecture ' + $arch
+            $arguments = '-NoProfile -File "' + $script + '" -Action ' + $action + ' -RunDirectory "' + $run + '" -Architecture ' + $arch
             if ($python) { $arguments += ' -PythonRuntime "' + $python + '"' }
             $taskAction = New-ScheduledTaskAction -Execute $pwsh -Argument $arguments
             $principal = New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive -RunLevel Limited
@@ -144,7 +144,7 @@ try {
             Start-ScheduledTask -TaskName $taskName
             # Task is intentionally retained until Collect confirms completion.
             [pscustomobject]@{ task = $taskName; status = 'running'; user = $user; results = (Join-Path $run 'results') }
-        } -ArgumentList $guestRun, $InteractiveUser, $Architecture, $PythonRuntime
+        } -ArgumentList $guestRun, $InteractiveUser, $Architecture, $PythonRuntime, $Action
         return
     }
     if ($Action -ne 'Collect') {

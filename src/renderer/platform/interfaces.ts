@@ -329,6 +329,7 @@ export interface Platform extends Storage {
   }>
   sandboxExportFile?(params: {
     sandboxPath: string
+    sessionId: string
     suggestedName?: string
   }): Promise<{ success: boolean; localPath?: string; error?: string }>
   sandboxPersistArtifact?(params: {
@@ -340,15 +341,20 @@ export interface Platform extends Storage {
   sandboxRemoveArtifacts?(params: { sessionId: string }): Promise<{ success: boolean; error?: string }>
   sandboxReadFileBase64?(params: {
     filePath: string
+    sessionId: string
     /** Reject files larger than this many bytes before reading them into memory. */
     maxBytes?: number
   }): Promise<{ success: boolean; base64?: string; error?: string }>
   sandboxReadFileBytes?(params: {
     filePath: string
+    sessionId: string
     /** Reject files larger than this many bytes before reading them into memory. */
     maxBytes?: number
   }): Promise<{ success: boolean; bytes?: ArrayBuffer; error?: string }>
-  sandboxCreateHtmlPreview?(params: { filePath: string }): Promise<{ success: boolean; url?: string; error?: string }>
+  sandboxCreateHtmlPreview?(params: {
+    filePath: string
+    sessionId: string
+  }): Promise<{ success: boolean; url?: string; error?: string }>
 
   // Directory dialog (Desktop only)
   openDirectoryDialog?(): Promise<{ canceled: boolean; path?: string }>

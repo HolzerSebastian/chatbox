@@ -472,7 +472,11 @@ describe('Markdown sandbox file links', () => {
         sessionId: 'session-1',
         displayName: 'plot.py',
       })
-      expect(sandboxExportFile).toHaveBeenCalledWith({ sandboxPath: '/durable/plot.py', suggestedName: 'plot.py' })
+      expect(sandboxExportFile).toHaveBeenCalledWith({
+        sandboxPath: '/durable/plot.py',
+        sessionId: 'session-1',
+        suggestedName: 'plot.py',
+      })
     })
   })
 

@@ -6,6 +6,98 @@ for the exact candidate. See [release acceptance](work-mode-release-acceptance.m
 
 ## 2026-12-18
 
+### Continuation from `93b12048`
+
+- Verified the two retained guest source archives against their manifests.
+  They record older source snapshots and omit the exact executable helper
+  hashes. Keep the dedicated-volume and IPC observations as historical evidence.
+- Confirmed the connected disposable Windows x64 guest uses local NTFS and has
+  an active interactive QA desktop. The private connection file is ignored by
+  Git. Locked dependency restore and typechecking passed.
+- The approved MXC path contract keeps the original project path in app
+  receipts. A workload can see an isolated absolute path. Project-relative
+  paths must continue to work, and the integrated flow must show a compatibility
+  notice for commands that use original absolute paths.
+- Extended the dedicated-volume probe to exercise an approved staged
+  replacement, atomic publication of an approved new file, and refusal when
+  the user creates the destination before write-back. An exact-source guest
+  run verified new-file publication and preservation of the concurrent
+  creation. It failed the staged replacement check. The run and executable
+  digest are retained in
+  `test/output/windows-qa/KidChatSandbox-20261218T111820-988b50e6/`.
+  A retry corrected trailing whitespace from the fixture's CMD redirection.
+  The guest then verified host write-back of a file replaced by the MXC workload,
+  alongside relative-path access and refusal to read the original absolute path.
+  That probe and its executable digest are retained in
+  `test/output/windows-qa/KidChatSandbox-20261218T112754-8f088884/`.
+  A subsequent dedicated-volume run also inspected the flushed recovery record
+  after exits before and after writing. It correctly classified the original,
+  the applied replacement, and a later user edit requiring review.
+  Evidence is retained in
+  `test/output/windows-qa/KidChatSandbox-20261218T113622-6c7c241e/`.
+  The normal app still requires a trusted provisioner and scope-aware staging,
+  recovery, cancellation and cleanup before workspace grants can be enabled.
+- Bound preview, export and artifact reads to the chat's own roots. Preview
+  URLs are issued for one root and invalidated on chat reset. The chat reset
+  also revokes pending host, file, URL and deletion approvals. The shared
+  sender guard covers the separate host and deletion channels.
+- Focused local Vitest verification passed 191 tests with one skip. In the
+  Windows x64 guest, the native deletion helper preserved the unapproved
+  sibling, refused a tree that changed after review and successfully removed
+  both an exact file and an approved nested tree. Helper SHA-256
+  `727599eba7ad73f4c5c359a20b930f0c9db8b02474d6a435656ba5c90e21147a`.
+  The guest run's source manifest, interactive output and native receipt live
+  under `test/output/windows-qa/KidChatSandbox-20261218T110502-4941aac4/`.
+- Added independent isolated UI entry points for manually selected,
+  administrator-locked, and automatic-fallback Legacy Windows. Automatic
+  fallback needs a separate disposable environment. macOS and Linux
+  sandbox-runtime qualification and Windows ARM64 execution still need native
+  environments. Signing, updates and the separate Fast Model follow-up remain
+  release prerequisites.
+- The supported Windows x64 guest passed all 26 cases in the independently
+  run manual Legacy UI suite. Real Settings clicks selected Legacy; all four
+  launches observed the saved Legacy preference. PowerShell, bundled Electron
+  Node, and installed Python used the project and private TEMP. UI cases
+  exercised Deny, Allow Once, global/chat/project scopes, revocation,
+  persistence and two fresh deletion approvals. The native receipt and UI
+  helper executable hashes matched, and the UI source inputs matched the
+  staged manifest. Source SHA-256
+  `2bfb7e718bfce8e2f8680cb76e7a27232d1d3d636ab42fd65ceada9f786b0713`.
+  This report predates the explicit UI child-exit and cancellation cases.
+- An independent run with a real administrator policy locking Legacy passed
+  all 29 UI cases. The Settings control was disabled and all four launches
+  kept the stored MXC preference while running Legacy. PowerShell, bundled
+  Node and Python child calls propagated exit 7, and cancellation terminated
+  the owned process tree. Command receipts reported Legacy with
+  `sandboxed: false`. The source inputs and helper bytes matched the
+  collected evidence under
+  `test/output/windows-qa/KidChatSandbox-20261218T113029-f8e549ba/guest-results/`.
+  Source SHA-256
+  `77ad92fc6e281bb85033566a6d024044133e3c4c224427e69b0c234774ee989a`
+  and helper executable SHA-256
+  `e6c301a978d611baff999c72ac051aade6f4665ac73a4eceb49d9eae707d07fc`.
+- The strict runner's two Legacy workflow cases each passed 23 steps with
+  actual PowerShell, bundled Electron Node, and installed Python, including
+  exit 7 and cancellation of an owned process tree. They select the backend
+  with test fixtures. The MXC workflow returned filesystem refusal with
+  exit 125 and no retry reference.
+- The strict Windows x64 source run failed its native and Python gates.
+  Native build, runner contracts and managed-policy checks passed. Regression
+  had 970 passes, 14 skips and one exact-file test that reported unavailable
+  local-path verification. The MXC stage had 9 passes and 29 failures.
+  The mixed native runtime stage's single failure was its MXC comparison.
+  The native lease stage failed, and the isolated approval UI verified Deny
+  before timing out at Allow Once while waiting for the file. The UI harness
+  now reports a nonzero workload result before testing for the resulting file.
+  The collected reports and failed run are in
+  `test/output/windows-qa/KidChatSandbox-20261218T110922-5d12b4ca/guest-results/`.
+  Source SHA-256
+  `2339ce10ea71248ef90f6943bcbbceda196709d7e85a8942e13f7a0cefc0a44d`
+  and helper executable SHA-256
+  `63e5a3cd32cdec3c1b68c7016d0e833dc33fd043da7f7703ad951a83aedeb597`
+  matched the staged inputs and collected helper bytes. Later test and
+  application edits require their own frozen run.
+
 - Reviewed baseline `496c631f`. The helper refuses directory and writable-file
   scopes. Existing native regressions and the late-alias lease check remain open.
   Earlier runtime and approval UI passes establish behavior before the refusal.

@@ -97,6 +97,15 @@ later review, as explicitly requested; no deployment VM or installer was supplie
 
 `--ui` launches its own disposable Electron QA instance, a separate user-data directory and a loopback scripted model server. It uses production generation, tools, approval buttons, remembered grants and restart continuation. The harness records DOM observations and actual mouse decisions separately from execution receipts. Deny/Allow Once/global/chat/project, changed arbitrary scripts, outside reads, private TEMP, scoped file writes, revocation, timers, critical/deletion/URL consent and backend selection are exercised. UI is an explicit opt-in: the default regression command still opens no application. The harness stops only its owned process tree and retains its `KidChatSandbox-*` directories. It must never attach to a user's existing application. Do not edit watched application/fixture sources while this test runs: a QA reload invalidates observations.
 
+Use `ui.mjs --legacy-manual`, `--legacy-admin` or `--legacy-fallback` for an
+independent Legacy Windows report. Manual selection requires a supported
+Windows environment with switching enabled. Administrator selection requires
+a real locked Legacy policy. Fallback requires an environment where MXC is
+actually unavailable. The report records the active backend, the saved
+preference after restart, the reason shown in Settings when applicable, and
+the source and native helper digests. These runs are separate from the strict
+MXC release gate.
+
 QA windows normally open inactive. The UI harness explicitly activates only its owned QA window through a caller-checked QA endpoint, waits for the approval surface to arm, checks the hit target and records trusted pointer/click events. An acknowledged mouse dispatch alone is not an approval observation. Approved operations wait for the scripted final response and compare its tool result with the real receipt; denial stops generation and records the denied result without a model/backend retry.
 
 Prepare the native helper, then run `node scripts/sandbox-validation/ui.mjs --ipc-only`

@@ -574,7 +574,7 @@ export default class DesktopPlatform implements Platform {
     return this.ipc.invoke('sandbox:seed-blobs', params)
   }
 
-  public async sandboxExportFile(params: { sandboxPath: string; suggestedName?: string }) {
+  public async sandboxExportFile(params: { sandboxPath: string; sessionId: string; suggestedName?: string }) {
     return this.ipc.invoke('sandbox:export-file', params)
   }
 
@@ -592,6 +592,7 @@ export default class DesktopPlatform implements Platform {
 
   public async sandboxReadFileBase64(params: {
     filePath: string
+    sessionId: string
     maxBytes?: number
   }): Promise<{ success: boolean; base64?: string; error?: string }> {
     return this.ipc.invoke('sandbox:read-file-base64', params)
@@ -599,12 +600,13 @@ export default class DesktopPlatform implements Platform {
 
   public async sandboxReadFileBytes(params: {
     filePath: string
+    sessionId: string
     maxBytes?: number
   }): Promise<{ success: boolean; bytes?: ArrayBuffer; error?: string }> {
     return this.ipc.invoke('sandbox:read-file-bytes', params)
   }
 
-  public async sandboxCreateHtmlPreview(params: { filePath: string }) {
+  public async sandboxCreateHtmlPreview(params: { filePath: string; sessionId: string }) {
     return this.ipc.invoke('sandbox:create-html-preview', params)
   }
 

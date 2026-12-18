@@ -3,8 +3,9 @@ import os from 'node:os'
 import path from 'node:path'
 import type { MarketplaceSkill } from '@shared/types/skills'
 import { app, BrowserWindow, ipcMain, shell } from 'electron'
+import type { RequireAppSender } from '../app-ipc-sender'
 import { resolveFailedCommandRetry } from '../command-execution-policy'
-import { HostExecutionApprovals } from '../host-execution-approval'
+import { hostExecutionApprovals } from '../host-execution-approval'
 import { getLoginShellPath } from '../sandbox/login-shell-env'
 import { getLogger } from '../util'
 import { discoverBuiltinSkills, ensureBuiltinSeeded, syncBuiltinSkills } from './builtin-sync'
@@ -30,7 +31,6 @@ import { isValidSkillName } from './validation'
 const log = getLogger('skills:ipc-handlers')
 
 const userExecRunner = createDefaultUserExecRunner()
-const hostApprovals = new HostExecutionApprovals()
 
 function getSkillsDir(): string {
   return path.join(app.getPath('userData'), 'skills')
@@ -73,7 +73,7 @@ function getOrBuildSkillCache(): Map<string, string> {
   return skillPathCache ?? buildSkillCache()
 }
 
-export function registerSkillsHandlers() {
+export function registerSkillsHandlers(requireAppSender: RequireAppSender) {
   // Warm the login-shell PATH probe at startup so user_exec's non-blocking read
   // (getLoginShellPathIfReady) is settled well before the first approved command.
   void getLoginShellPath()
@@ -255,26 +255,33 @@ export function registerSkillsHandlers() {
     }
   })
 
-  ipcMain.handle('skills:approve-host-execution', (event, params: UserExecParams) =>
-    hostApprovals.issue(event.sender.id, params)
-  )
+  ipcMain.handle('skills:approve-host-execution', (event, params: UserExecParams) => {
+    requireAppSender(event)
+    return hostExecutionApprovals.issue(event.sender.id, params)
+  })
   ipcMain.handle('skills:user-exec', (event, params: UserExecParams & { hostApprovalToken?: string }) => {
-    hostApprovals.consume(event.sender.id, params)
+    requireAppSender(event)
+    hostExecutionApprovals.consume(event.sender.id, params)
     return userExecRunner.run(params)
   })
-  ipcMain.handle('skills:resolve-user-exec-cwd', (_event, params: Pick<UserExecParams, 'cwd' | 'baseCwd'>) =>
-    resolveUserExecCwd(params)
-  )
+  ipcMain.handle('skills:resolve-user-exec-cwd', (event, params: Pick<UserExecParams, 'cwd' | 'baseCwd'>) => {
+    requireAppSender(event)
+    return resolveUserExecCwd(params)
+  })
   ipcMain.handle(
     'skills:resolve-command-retry',
     (
-      _event,
+      event,
       params: { sessionId: string; retryOf?: string; command: string; cwd: string; shell: 'bash' | 'powershell' }
-    ) => resolveFailedCommandRetry(params)
+    ) => {
+      requireAppSender(event)
+      return resolveFailedCommandRetry(params)
+    }
   )
-  ipcMain.handle('skills:user-exec-cancel', (_event, params: Pick<UserExecParams, 'sessionId' | 'toolCallId'>) =>
-    cancelUserExecCommand(params)
-  )
+  ipcMain.handle('skills:user-exec-cancel', (event, params: Pick<UserExecParams, 'sessionId' | 'toolCallId'>) => {
+    requireAppSender(event)
+    return cancelUserExecCommand(params)
+  })
 
   ipcMain.handle('skills:check-updates-batch', async () => {
     try {

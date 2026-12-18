@@ -1,7 +1,7 @@
 import type { ChildProcess } from 'node:child_process'
 import { spawn } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
-import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs'
 import {
   copyFile as fsCopyFile,
   readFile as fsReadFile,
@@ -85,6 +85,7 @@ import {
   safeRealpathSync,
 } from './path-safety'
 import { effectiveSandboxBackend, getSandboxBackendStatus } from './preferences'
+import { isSandboxSessionId } from './session-id'
 import { headTruncate, tailTruncate } from './truncate'
 
 export { resetWindowsPowerShellResolutionCache, resolveWindowsPowerShell } from '../windows-powershell'
@@ -272,7 +273,7 @@ function createExistingDirectoryGrant(root: string): WritePathGrant | null {
   }
 }
 
-function getSafeUserWriteGrants(userWritePaths: string[]): WritePathGrant[] {
+function getSafeUserWriteGrants(userWritePaths: string[], ownScratch?: string): WritePathGrant[] {
   const safeGrants: WritePathGrant[] = []
   for (const userPath of userWritePaths) {
     const normalized = normalizeWindowsShellPath(userPath)
@@ -292,6 +293,9 @@ function getSafeUserWriteGrants(userWritePaths: string[]): WritePathGrant[] {
     if (
       isUnsafeResolvedPath(grant.root) ||
       isUnsafeResolvedPath(grant.canonicalRoot) ||
+      (grant.root !== ownScratch &&
+        (isSandboxStoragePath(grant.canonicalRoot) ||
+          getSandboxStorageRoots().some((root) => isWithinSandboxPath(grant.canonicalRoot, root)))) ||
       sensitiveRoot.test(grant.root) ||
       sensitiveRoot.test(grant.canonicalRoot)
     ) {
@@ -638,7 +642,10 @@ export async function initSandbox(
     session = getOrCreateSession(sessionId)
   }
 
-  const safeUserWriteGrants = getSafeUserWriteGrants(userWritePaths)
+  const safeUserWriteGrants = getSafeUserWriteGrants(
+    userWritePaths,
+    sessionId ? path.join(getSandboxTmpRoot(), sessionId) : undefined
+  )
   const workingDirectoryGrant = createWritePathGrant(workDir)
 
   // Native Windows and HarmonyOS paths skip @anthropic-ai/sandbox-runtime. HarmonyOS reports
@@ -1105,6 +1112,7 @@ export async function execCode(params: {
     buildOperationStartLog({
       operationId,
       kind: 'sandbox_exec_code',
+      executionMode: legacyWindows ? 'legacy' : 'sandbox',
       approvalSource: params.approvalSource ?? 'workspace',
       approvalScope: params.fileAccess?.path ?? cwd,
       sessionId: params.sessionId,
@@ -1127,7 +1135,7 @@ export async function execCode(params: {
         stderr,
       })
     )
-    return { stdout: '', stderr, exitCode: 127, errorCode }
+    return { stdout: '', stderr, exitCode: 127, errorCode, ...(legacyWindows ? { sandboxed: false } : {}) }
   }
 
   if (isHarmonyBuild()) {
@@ -1968,7 +1976,7 @@ export async function initSandboxWithTempDir(
   error?: string
 }> {
   // Validate sessionId to prevent path traversal
-  if (!sessionId || /[/\\]/.test(sessionId) || sessionId === '.' || sessionId === '..') {
+  if (!isSandboxSessionId(sessionId)) {
     return { success: false, error: 'Invalid session ID' }
   }
 
@@ -1979,7 +1987,10 @@ export async function initSandboxWithTempDir(
         success: false,
         error: 'The sandbox temporary root must be a local filesystem without remote reparse targets',
       }
-    mkdirSync(tempBase, { recursive: true })
+    mkdirSync(getSandboxTmpRoot(), { recursive: true })
+    createSandboxStorageDirectory(tempBase)
+    if (!getOwnedSandboxDirectory(getSandboxTmpRoot(), sessionId))
+      return { success: false, error: 'The session temporary directory must belong to this chat' }
     const workingDirectory = getSafeUserWriteGrants(userWritePaths)[0]?.root ?? tempBase
     const result = await initSandbox(workingDirectory, sessionId, [...userWritePaths, tempBase])
     if (result.success) {
@@ -2005,7 +2016,7 @@ export async function initSandboxWithTempDir(
  * sandbox lazily initializes on first tool call. Returns null for invalid session ids.
  */
 export function resolveSandboxWorkingDir(sessionId: string, userWritePaths: string[] = []): string | null {
-  if (!sessionId || /[/\\]/.test(sessionId) || sessionId === '.' || sessionId === '..') {
+  if (!isSandboxSessionId(sessionId)) {
     return null
   }
   return getSafeUserWriteGrants(userWritePaths)[0]?.root ?? path.join(getSandboxTmpRoot(), sessionId)
@@ -2290,38 +2301,59 @@ export function getSandboxArtifactsRoot(): string {
   )
 }
 
-/**
- * All directory roots that may legitimately contain sandbox files, with symlinks
- * resolved (macOS: /var → /private/var). Used by export/read/preview security checks.
- * The artifacts root is listed first so previews of persisted files resolve to the
- * durable copy rather than a same-named transient temp file.
- */
-export function getSandboxAllowedRoots(): string[] {
-  const roots = new Set<string>()
-  // Persisted artifacts are always accessible (listed first so previews resolve to the
-  // durable copy rather than a same-named transient temp file).
-  roots.add(safeRealpathSync(getSandboxArtifactsRoot()))
-  // Existing chat downloads retain their paths after the storage prefix change.
-  const legacyArtifacts = path.join(app.getPath('userData'), 'chatbox-sandbox', 'artifacts')
-  if (!getChatboxQaPaths() && existsSync(legacyArtifacts)) roots.add(safeRealpathSync(legacyArtifacts))
-  // Live sessions: scope to each session's own working directory (per-session isolation).
-  let hasLiveSession = false
-  for (const session of sessions.values()) {
-    if (session.workingDirectory) {
-      roots.add(safeRealpathSync(session.workingDirectory))
-      if (session.temporaryDirectory) roots.add(safeRealpathSync(session.temporaryDirectory))
-      hasLiveSession = true
-    }
+/** Resolve a storage directory only if the named chat owns the actual directory entry. */
+export function getOwnedSandboxDirectory(root: string, sessionId: string): string | undefined {
+  if (!isSandboxSessionId(sessionId)) return undefined
+  try {
+    const canonicalRoot = realpathSync.native(root)
+    const candidate = path.join(canonicalRoot, sessionId)
+    if (!lstatSync(candidate).isDirectory()) return undefined
+    const directory = realpathSync.native(candidate)
+    if (directory === candidate) return directory
+  } catch (error) {
+    if (!['ENOENT', 'ENOTDIR'].includes((error as NodeJS.ErrnoException).code ?? '')) throw error
   }
-  // Post-restart fallback only: the sessions Map is empty but temp dirs still exist on
-  // disk. Add the shared temp root solely to recover those — never alongside live
-  // sessions, so one active session can't read another's working directory.
-  if (!hasLiveSession) {
-    roots.add(safeRealpathSync(getSandboxTmpRoot()))
-    const legacyTemp = path.join(tmpdir(), 'chatbox-sandbox')
-    if (!getChatboxQaPaths() && existsSync(legacyTemp)) roots.add(safeRealpathSync(legacyTemp))
+}
+
+export function createSandboxStorageDirectory(directory: string): void {
+  try {
+    mkdirSync(directory)
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
   }
-  return [...roots]
+}
+
+function getSandboxStorageRoots(): string[] {
+  return [
+    getSandboxArtifactsRoot(),
+    getSandboxTmpRoot(),
+    ...(!getChatboxQaPaths()
+      ? [path.join(app.getPath('userData'), 'chatbox-sandbox', 'artifacts'), path.join(tmpdir(), 'chatbox-sandbox')]
+      : []),
+  ].map(safeRealpathSync)
+}
+
+export function isSandboxStoragePath(file: string): boolean {
+  return getSandboxStorageRoots().some((root) => isWithinSandboxPath(root, file))
+}
+
+/** A project's approved root plus this chat's current and older on-disk storage. */
+export function getSandboxAllowedRoots(sessionId: string): string[] {
+  if (!isSandboxSessionId(sessionId)) return []
+  const storageRoots = getSandboxStorageRoots()
+  const roots = storageRoots.flatMap((root) => {
+    const owned = getOwnedSandboxDirectory(root, sessionId)
+    return owned ? [owned] : []
+  })
+  const project = getSession(sessionId)?.workingDirectoryGrant?.canonicalRoot
+  if (project && !storageRoots.some((root) => isWithinSandboxPath(root, project) || isWithinSandboxPath(project, root)))
+    roots.push(project)
+  return [...new Set(roots)]
+}
+
+function isWithinSandboxPath(root: string, file: string): boolean {
+  const relative = path.relative(root, file)
+  return relative === '' || (relative !== '..' && !relative.startsWith('..' + path.sep) && !path.isAbsolute(relative))
 }
 
 /**
@@ -2346,44 +2378,20 @@ export function getSandboxExtraWriteRoots(): string[] {
  */
 export async function exportFileFromSandbox(
   sandboxPath: string,
+  sessionId: string,
   suggestedName?: string
 ): Promise<{ success: boolean; localPath?: string; error?: string }> {
   try {
     const { dialog } = await import('electron')
 
-    // Resolve path relative to a sandbox session's working directory.
-    // Security: only files inside a known sandbox root are allowed.
-    let resolvedPath: string | null = null
-    const sandboxRoots = getSandboxAllowedRoots()
-
-    if (path.isAbsolute(sandboxPath)) {
-      resolvedPath = safeRealpathSync(sandboxPath)
-    } else {
-      for (const session of sessions.values()) {
-        if (session.workingDirectory) {
-          const candidate = path.join(session.workingDirectory, sandboxPath)
-          if (existsSync(candidate)) {
-            resolvedPath = safeRealpathSync(candidate)
-            break
-          }
-        }
-      }
-    }
-
-    if (!resolvedPath) {
-      return { success: false, error: 'Cannot resolve relative path: sandbox not initialized' }
-    }
-
-    // Security: ensure resolved path is inside a known sandbox working directory
-    const isInsideSandbox = sandboxRoots.some(
-      (root) => resolvedPath === root || resolvedPath?.startsWith(root + path.sep)
-    )
-    if (!isInsideSandbox) {
-      return { success: false, error: 'Access denied: path is outside the sandbox' }
-    }
-
-    if (!existsSync(resolvedPath)) {
-      return { success: false, error: `File not found: ${sandboxPath}` }
+    const input = normalizeWindowsShellPath(sandboxPath)
+    const root = getSessionWorkingDirectory(sessionId) ?? path.join(getSandboxTmpRoot(), sessionId)
+    const candidate = path.resolve(root, input)
+    if (process.platform === 'win32' && !isLocalWindowsPath(candidate))
+      return { success: false, error: 'Network filesystem access is unavailable through Work Mode' }
+    const resolvedPath = await fsRealpath(candidate)
+    if (!getSandboxAllowedRoots(sessionId).some((allowed) => isWithinSandboxPath(allowed, resolvedPath))) {
+      return { success: false, error: 'Access denied: path is outside this chat’s sandbox' }
     }
 
     const defaultPath = suggestedName || path.basename(resolvedPath)

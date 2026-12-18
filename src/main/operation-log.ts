@@ -4,6 +4,7 @@ import type { UserExecApprovalSource } from '@shared/types/user-exec'
 export interface OperationStartRecord {
   operationId: string
   kind: 'sandbox_exec' | 'sandbox_exec_code' | 'user_exec'
+  executionMode?: 'sandbox' | 'legacy' | 'host'
   sessionId?: string
   toolCallId?: string
   approvalSource?: UserExecApprovalSource | 'unknown'
@@ -57,7 +58,7 @@ export function buildOperationStartLog(record: OperationStartRecord): string {
   const payload = {
     operationId: record.operationId,
     kind: record.kind,
-    executionMode: record.kind === 'user_exec' ? 'host' : 'sandbox',
+    executionMode: record.executionMode ?? (record.kind === 'user_exec' ? 'host' : 'sandbox'),
     sessionId: record.sessionId,
     toolCallId: record.toolCallId,
     approvalSource: record.approvalSource,

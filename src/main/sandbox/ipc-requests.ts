@@ -1,8 +1,9 @@
 import { z } from 'zod'
 import { FileAccessCapabilitySchema } from '../../shared/work-mode-policy'
+import { isSandboxSessionId } from './session-id'
 
 const filePath = z.string().min(1).refine((value) => !value.includes('\0'))
-const sessionId = z.string().min(1).refine((value) => value !== '.' && value !== '..' && !/[\\/\0]/.test(value))
+const sessionId = z.string().refine(isSandboxSessionId)
 const session = { sessionId: sessionId.optional() }
 const workingDirectories = z.array(filePath).optional()
 const toolCallId = z.string().min(1)
@@ -14,7 +15,7 @@ const commandIdentity = z.string().regex(/^[a-f0-9]{64}$/).optional()
 const approvalSource = z.enum(['whitelist', 'ai', 'user', 'full_access', 'workspace', 'persistent']).optional()
 const invocation = { sessionId, toolCallId }
 const file = { filePath, ...session }
-const filePreview = z.strictObject({ filePath, maxBytes: z.number().int().positive().optional() })
+const filePreview = z.strictObject({ filePath, sessionId, maxBytes: z.number().int().positive().optional() })
 const blob = z.strictObject({ blobKey: z.string().min(1), targetFilename: filePath })
 const edit = z.strictObject({ search: z.string(), replace: z.string() })
 const editOptions = { dryRun: z.boolean().optional(), expectedVersion: z.string().optional() }
@@ -61,11 +62,11 @@ export const sandboxRequests = {
   'sandbox:copy-file': z.strictObject({ content: z.string(), targetFilename: filePath, ...session }),
   'sandbox:copy-blob': z.strictObject({ ...blob.shape, ...session }),
   'sandbox:seed-blobs': z.strictObject({ items: z.array(blob), ...session }),
-  'sandbox:export-file': z.strictObject({ sandboxPath: filePath, suggestedName: z.string().optional() }),
+  'sandbox:export-file': z.strictObject({ sandboxPath: filePath, sessionId, suggestedName: z.string().optional() }),
   'sandbox:persist-artifact': z.strictObject({ sandboxPath: filePath, sessionId, displayName: z.string().optional() }),
   'sandbox:has-artifacts': z.strictObject({ sessionId }),
   'sandbox:remove-artifacts': z.strictObject({ sessionId }),
   'sandbox:read-file-base64': filePreview,
   'sandbox:read-file-bytes': filePreview,
-  'sandbox:create-html-preview': z.strictObject({ filePath }),
+  'sandbox:create-html-preview': z.strictObject({ filePath, sessionId }),
 } as const

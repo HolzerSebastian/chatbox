@@ -3,14 +3,12 @@ import { lstat, readFile, realpath, stat } from 'node:fs/promises'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import path from 'node:path'
 import { getSandboxAllowedRoots } from './manager'
+import { isLocalWindowsPath } from './mxc'
 
 let server: Server | null = null
-let port: number | null = null
-
-// All roots a preview may serve from (transient temp working dirs + persisted artifacts).
-function getSandboxRoots(): string[] {
-  return getSandboxAllowedRoots()
-}
+let listening: Promise<number> | undefined
+const previews = new Map<string, { sessionId: string; root: string }>()
+const MAX_PREVIEWS = 256
 
 function isInside(parent: string, child: string): boolean {
   return child === parent || child.startsWith(parent + path.sep)
@@ -66,9 +64,9 @@ function decodeUrlPath(urlPath: string): string {
     .join(path.sep)
 }
 
-function rewriteRootRelativeRefs(html: string, relativeDir: string): string {
+function rewriteRootRelativeRefs(html: string, token: string, relativeDir: string): string {
   const urlDir = encodeRelativePath(relativeDir)
-  const prefix = urlDir ? `/sandbox/${urlDir}/` : '/sandbox/'
+  const prefix = urlDir ? `/sandbox/${token}/${urlDir}/` : `/sandbox/${token}/`
   return html
     .replace(/\b(src|href)=(["'])\/(?!\/)([^"']+)\2/gi, (_full, attr: string, quote: string, ref: string) => {
       return `${attr}=${quote}${prefix}${ref}${quote}`
@@ -78,57 +76,40 @@ function rewriteRootRelativeRefs(html: string, relativeDir: string): string {
     })
 }
 
-function getRefererRelativeDir(req: IncomingMessage): string | null {
-  const referer = req.headers.referer
-  if (!referer) return null
-  try {
-    const url = new URL(referer)
-    if (!url.pathname.startsWith('/sandbox/')) return null
-    const relativePath = decodeUrlPath(url.pathname.slice('/sandbox/'.length))
-    return path.dirname(relativePath)
-  } catch {
-    return null
-  }
+function parsePreviewPath(pathname: string) {
+  const match = /^\/sandbox\/([\da-f-]{36})\/(.+)$/.exec(pathname)
+  if (!match) throw new Error('Not found')
+  return { token: match[1], relativePath: decodeUrlPath(match[2]) }
 }
 
-async function resolveRequestPath(
-  req: IncomingMessage,
-  sandboxRoots: string[]
-): Promise<{
-  relativePath: string
-  resolvedPath: string
-}> {
-  const url = new URL(req.url || '/', 'http://127.0.0.1')
-  let relativePath: string
+async function resolveRequestPath(req: IncomingMessage) {
+  const origin = `http://127.0.0.1:${req.socket.localPort}`
+  if (req.headers.host !== new URL(origin).host) throw new Error('Not found')
+  const url = new URL(req.url || '/', origin)
+  if (url.origin !== origin) throw new Error('Not found')
 
-  if (url.pathname.startsWith('/sandbox/')) {
-    relativePath = decodeUrlPath(url.pathname.slice('/sandbox/'.length))
-  } else {
-    const refererDir = getRefererRelativeDir(req)
-    if (!refererDir) throw new Error('Not found')
-    relativePath = path.join(refererDir, decodeUrlPath(url.pathname))
-  }
-
-  // The relative path is resolved against each root; the first match that stays inside
-  // its root and exists wins. Single self-contained artifacts resolve unambiguously.
-  for (const sandboxRoot of sandboxRoots) {
-    const targetPath = path.resolve(sandboxRoot, relativePath)
-    try {
-      const resolvedPath = await realpath(targetPath)
-      if (isInside(sandboxRoot, resolvedPath)) {
-        return { relativePath: path.relative(sandboxRoot, resolvedPath), resolvedPath }
-      }
-    } catch {
-      // Not in this root — try the next.
+  let target = url.pathname.startsWith('/sandbox/') ? parsePreviewPath(url.pathname) : undefined
+  if (!target && req.headers.referer) {
+    const referer = new URL(req.headers.referer)
+    if (referer.origin === origin) {
+      const { token, relativePath } = parsePreviewPath(referer.pathname)
+      target = { token, relativePath: path.join(path.dirname(relativePath), decodeUrlPath(url.pathname)) }
     }
   }
-  throw new Error('Not found')
+  if (!target) throw new Error('Not found')
+  const preview = previews.get(target.token)
+  if (!preview || !getSandboxAllowedRoots(preview.sessionId).includes(preview.root)) throw new Error('Not found')
+  const candidate = path.resolve(preview.root, target.relativePath)
+  if (!isInside(preview.root, candidate) || (process.platform === 'win32' && !isLocalWindowsPath(candidate)))
+    throw new Error('Not found')
+  const resolvedPath = await realpath(candidate)
+  if (!isInside(preview.root, resolvedPath) || previews.get(target.token) !== preview) throw new Error('Not found')
+  return { token: target.token, relativePath: path.relative(preview.root, resolvedPath), resolvedPath }
 }
 
 async function handleRequest(req: IncomingMessage, res: ServerResponse): Promise<void> {
   try {
-    const sandboxRoots = getSandboxRoots()
-    const { relativePath, resolvedPath } = await resolveRequestPath(req, sandboxRoots)
+    const { token, relativePath, resolvedPath } = await resolveRequestPath(req)
     const fileStat = await stat(resolvedPath)
     if (!fileStat.isFile()) {
       res.writeHead(404).end('Not found')
@@ -136,11 +117,12 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse): Promise
     }
 
     res.setHeader('Cache-Control', 'no-store')
+    res.setHeader('Referrer-Policy', 'same-origin')
     res.setHeader('Content-Type', getMimeType(resolvedPath))
 
     if (['.html', '.htm'].includes(path.extname(resolvedPath).toLowerCase())) {
       const html = await readFile(resolvedPath, 'utf8')
-      res.writeHead(200).end(rewriteRootRelativeRefs(html, path.dirname(relativePath)))
+      res.writeHead(200).end(rewriteRootRelativeRefs(html, token, path.dirname(relativePath)))
       return
     }
 
@@ -150,35 +132,37 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse): Promise
   }
 }
 
-async function ensurePreviewServer(): Promise<number> {
-  if (server && port !== null) return port
-
-  server = createServer((req, res) => {
+function ensurePreviewServer(): Promise<number> {
+  if (listening) return listening
+  const instance = createServer((req, res) => {
     void handleRequest(req, res)
   })
-
-  await new Promise<void>((resolve, reject) => {
-    server?.once('error', reject)
-    server?.listen(0, '127.0.0.1', () => {
-      const address = server?.address()
+  server = instance
+  listening = new Promise<number>((resolve, reject) => {
+    instance.once('error', reject)
+    instance.listen(0, '127.0.0.1', () => {
+      const address = instance.address()
       if (address && typeof address === 'object') {
-        port = address.port
-        resolve()
+        resolve(address.port)
       } else {
         reject(new Error('Failed to start preview server'))
       }
     })
+  }).catch((error) => {
+    if (server === instance) stopSandboxHtmlPreviewServer()
+    throw error
   })
-
-  if (port === null) throw new Error('Failed to start preview server')
-  return port
+  return listening
 }
 
 export async function createSandboxHtmlPreviewUrl(
-  filePath: string
+  filePath: string,
+  sessionId: string
 ): Promise<{ success: boolean; url?: string; error?: string }> {
   try {
-    const sandboxRoots = getSandboxRoots()
+    const sandboxRoots = getSandboxAllowedRoots(sessionId)
+    if (!path.isAbsolute(filePath) || (process.platform === 'win32' && !isLocalWindowsPath(filePath)))
+      return { success: false, error: 'Preview requires an absolute local file path' }
     const fileStat = await lstat(filePath)
     if (fileStat.isSymbolicLink()) {
       return { success: false, error: 'Access denied: symlinks not allowed' }
@@ -198,9 +182,15 @@ export async function createSandboxHtmlPreviewUrl(
 
     const listenPort = await ensurePreviewServer()
     const relativePath = path.relative(sandboxRoot, resolvedPath)
+    const token = randomUUID()
+    previews.set(token, { sessionId, root: sandboxRoot })
+    if (previews.size > MAX_PREVIEWS) {
+      const oldest = previews.keys().next()
+      if (!oldest.done) previews.delete(oldest.value)
+    }
     return {
       success: true,
-      url: `http://127.0.0.1:${listenPort}/sandbox/${encodeRelativePath(relativePath)}`,
+      url: `http://127.0.0.1:${listenPort}/sandbox/${token}/${encodeRelativePath(relativePath)}`,
     }
   } catch (error: unknown) {
     const msg = error instanceof Error ? error.message : String(error)
@@ -208,8 +198,14 @@ export async function createSandboxHtmlPreviewUrl(
   }
 }
 
+export function revokeSandboxHtmlPreviews(sessionId: string): void {
+  for (const [token, preview] of previews) if (preview.sessionId === sessionId) previews.delete(token)
+}
+
 export function stopSandboxHtmlPreviewServer(): void {
   server?.close()
   server = null
-  port = null
+  listening = undefined
+  previews.clear()
 }
+import { randomUUID } from 'node:crypto'
