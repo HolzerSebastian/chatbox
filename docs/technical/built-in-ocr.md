@@ -10,7 +10,7 @@ Desktop users can also select [Docling (remote)](./docling-serve.md) to convert 
 | Mode | Automatic | Reads PDF pages with missing or unusable text and pages with substantial raster content. For chat images, it supplies text when the chat model lacks vision. |
 | Mode | Forced | Reads every PDF page and recognizes chat images even for a vision-capable model. |
 | Mode | Disabled | Uses normal PDF text extraction and skips new image recognition. Saved attachment text and existing indexes remain readable. |
-| Language | Multilingual | RapidOCR uses the Latin model. Tesseract uses German and English simultaneously. Both offer an English-only option. |
+| Language | Multilingual | RapidOCR offers English, German, and English, German and other Latin-script languages. German uses the Latin recognition model. Tesseract offers English, German, and English and German using the corresponding language packs. |
 | PDF resolution | 180 DPI | Accepts 96–300 DPI, subject to the raster size limit. |
 | OCR workers | 1 | Accepts 1–4 concurrent utility processes. Each runs one job at a time with one OCR engine. |
 
@@ -32,11 +32,11 @@ Local preferences live at `settings.builtInOcr` in the desktop configuration sto
 }
 ```
 
-Set `provider` to `"tesseract"` to manage Tesseract deployments. The existing `"built-in"` value continues to select RapidOCR. The shared `"latin"` language value selects Tesseract's combined German and English models. Use `"en"` for English only.
+Set `provider` to `"tesseract"` to manage Tesseract deployments. The existing `"built-in"` value continues to select RapidOCR. Use `"en"` for English, `"de"` for German, and `"latin"` for the multilingual option.
 
 ## Processing and storage
 
-The Local parser shares the existing PDF.js text extractor and page markers. Automatic mode checks each page's native text and image paint operators. A large raster is a candidate even when there is digital text, as with a scanned receipt below a digital heading. PDF.js renders one candidate page at a time to a Skia canvas. OCR records quadrilaterals and confidence scores in rendered pixel coordinates. Mixed pages use positional overlap to suppress duplicate lines, preserve native text and order new lines. The worker includes page-numbered OCR boxes within its layout budget. Chat attachments and knowledge-base chunks consume the established page-marked plain text format.
+The Local parser shares the existing PDF.js text extractor and page markers. Automatic mode checks each page's native text and image paint operators. A large raster is a candidate even when there is digital text, as with a scanned receipt below a digital heading. PDF.js renders one candidate page at a time to a Skia canvas. OCR records quadrilaterals and confidence scores in rendered pixel coordinates. Mixed pages use positional overlap to suppress duplicate lines, preserve native text and order new lines. The formatter joins closely aligned prose and leaves paragraph gaps, list items and separate columns readable. Chat attachments and knowledge-base chunks consume the page-marked text. The worker retains page-numbered OCR boxes within its layout budget.
 
 Chat file preprocessing uses the existing size and capability rules for inline context and session attachment retrieval. Knowledge bases continue using the configured chunking, embedding, vector retrieval and reranking pipeline. An in-progress knowledge-base file retains its OCR text until indexing completes so pausing, restarting or changing settings does not shift chunk offsets. Embedding, reranking and chat models retain their own network requirements.
 

@@ -1,3 +1,4 @@
+import type { AttachmentReadProgress } from '@chatbox/core/application/attachments'
 import type { BuiltInOcrConfig, Settings } from './types/settings'
 
 export type LocalOcrProvider = 'built-in' | 'tesseract'
@@ -17,13 +18,13 @@ export const DESKTOP_OCR_NAMES: Record<DesktopOcrProvider, string> = {
 
 export const DEFAULT_DOCLING_SETTINGS: DoclingSettings = {
   baseUrl: '',
-  engine: 'auto',
-  languages: [],
+  engine: 'tesseract',
+  languages: ['deu', 'eng'],
   tables: true,
   timeoutSeconds: 300,
 }
 
-export const DOCLING_CACHE_PREFIX = 'docling-v1-'
+export const DOCLING_CACHE_PREFIX = 'docling-v2-'
 
 export function isDoclingCacheKey(value: unknown): value is string {
   return (
@@ -63,13 +64,13 @@ export function doclingBaseUrl(value: string): string {
 }
 
 export function imageOcrCacheKey(config: LocalOcrConfig): string {
-  return `${config.provider}-${OCR_REVISIONS[config.provider]}-${config.language}`
+  return `${config.provider}-${OCR_REVISIONS[config.provider]}-${config.language}-format-v2`
 }
 
 export function pdfOcrCacheKey(
   config: BuiltInOcrConfig & { provider: Exclude<BuiltInOcrConfig['provider'], 'docling'> }
 ): string {
-  return `ocr-v2-${config.provider}-${OCR_REVISIONS[config.provider]}-${config.mode}-${config.language}-${config.pdfDpi}`
+  return `ocr-v3-${config.provider}-${OCR_REVISIONS[config.provider]}-${config.mode}-${config.language}-${config.pdfDpi}`
 }
 
 export function hasReusableImageOcr(
@@ -97,10 +98,7 @@ export function resolveBuiltInOcr(settings: Pick<Settings, 'builtInOcr' | 'ocrMo
   )
 }
 
-export interface OcrProgress {
-  completed: number
-  total: number
-}
+export type OcrProgress = AttachmentReadProgress
 
 export interface OcrOperation {
   signal?: AbortSignal

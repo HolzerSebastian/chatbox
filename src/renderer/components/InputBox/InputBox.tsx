@@ -6,6 +6,7 @@ import { autoUpdate, computePosition, flip, offset, shift, size } from '@floatin
 import { ActionIcon, Box, Button, Flex, Loader, Menu, Stack, Text, UnstyledButton } from '@mantine/core'
 import { useViewportSize } from '@mantine/hooks'
 import { TestId } from '@shared/automation/testids'
+import type { OcrProgress } from '@shared/built-in-ocr'
 import { type ComposerEnterAction, resolveComposerEnterAction } from '@shared/composer-enter-action'
 import {
   getFileAcceptConfig,
@@ -88,6 +89,7 @@ import { useSessionSettings } from '@/stores/session/session-settings'
 import { resolveWebBrowsingMode } from '@/stores/session/web-browsing'
 import { settingsStore, useSettingsStore } from '@/stores/settingsStore'
 import { useUIStore } from '@/stores/uiStore'
+import { getOcrProgressLabel } from '@/utils/ocr-progress'
 import { confirmModelSwitchIfNeeded } from '@/utils/prompt-cache-confirm'
 import { getSessionLockNotice, notifySessionLockBlocked } from '@/utils/session-lock-copy'
 import { trackEvent } from '@/utils/track'
@@ -431,7 +433,7 @@ const InputBox = forwardRef<InputBoxRef, InputBoxProps>(
     preConstructedMessageRef.current = preConstructedMessage
     const activeFilePreprocessingKeysRef = useRef(new Set<string>())
     const ocrControllers = useRef(new Map<string, AbortController>())
-    const [ocrProgress, setOcrProgress] = useState<Record<string, { completed: number; total: number }>>({})
+    const [ocrProgress, setOcrProgress] = useState<Record<string, OcrProgress>>({})
     useEffect(() => {
       const controllers = ocrControllers.current
       return () => {
@@ -2129,7 +2131,7 @@ const InputBox = forwardRef<InputBoxRef, InputBoxProps>(
                             : getSessionAttachmentStageLabel(indexingStage, t)
                         : status === 'processing'
                           ? reading
-                            ? t('Reading page {{completed}} of {{total}}', reading)
+                            ? getOcrProgressLabel(reading, t)
                             : t('Preparing')
                           : undefined
                   return (
@@ -2149,7 +2151,10 @@ const InputBox = forwardRef<InputBoxRef, InputBoxProps>(
                       statusText={statusText}
                       parserType={preprocessedFile?.parserType}
                       progressValue={
-                        progressValue ?? (reading ? Math.round((reading.completed / reading.total) * 100) : undefined)
+                        progressValue ??
+                        (reading && 'completed' in reading
+                          ? Math.round((reading.completed / reading.total) * 100)
+                          : undefined)
                       }
                       isTakingLong={isSessionAttachmentTakingLong}
                       errorMessage={effectiveAttachmentError}

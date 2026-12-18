@@ -1,5 +1,5 @@
 import { Alert, Button, Group, NumberInput, PasswordInput, Stack, Switch, TagsInput, TextInput } from '@mantine/core'
-import { doclingBaseUrl, type DoclingSettings } from '@shared/built-in-ocr'
+import { DEFAULT_DOCLING_SETTINGS, doclingBaseUrl, type DoclingSettings } from '@shared/built-in-ocr'
 import { DOCLING_ERRORS } from '@shared/file-parse-errors'
 import { type ReactNode, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -163,6 +163,9 @@ export function DoclingSettingsFields({
       <SettingRow
         settingId="docling-engine"
         label={t('Server OCR engine')}
+        description={t(
+          'Tesseract is recommended for German and English scans when those language packs are installed on the server.'
+        )}
         controlLayout="block"
         control={(id) => (
           <AdaptiveSelect
@@ -171,7 +174,12 @@ export function DoclingSettingsFields({
             value={settings.engine}
             data={ENGINES.map(({ value, label }) => ({ value, label: t(label) }))}
             onChange={(engine) => {
-              if (engine) update({ engine: engine as DoclingSettings['engine'], languages: [] })
+              if (engine) {
+                update({
+                  engine: engine as DoclingSettings['engine'],
+                  languages: engine === 'tesseract' ? DEFAULT_DOCLING_SETTINGS.languages : [],
+                })
+              }
             }}
           />
         )}

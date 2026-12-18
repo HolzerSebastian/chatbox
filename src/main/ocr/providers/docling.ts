@@ -25,6 +25,7 @@ const REQUIRED_FIELDS = [
   'md_page_break_placeholder',
 ]
 const MAX_JSON_BYTES = 24 * 1024 * 1024
+const MAX_PDF_LAYOUT_INPUT_BYTES = 8 * 1024 * 1024
 
 export class DoclingError extends Error {
   constructor(readonly code: DoclingErrorCode) {
@@ -38,9 +39,24 @@ const task = z.object({
   task_type: z.literal('convert'),
   task_status: z.enum(['pending', 'started', 'success', 'failure']),
 })
+const pdfLayout = z.object({
+  pages: object.optional(),
+  texts: z
+    .array(
+      z.object({
+        label: z.string(),
+        text: z.string(),
+        prov: z.array(z.object({ page_no: z.number().int().positive() })).optional(),
+      })
+    )
+    .optional(),
+})
 const conversion = z.object({
   status: z.enum(['success', 'partial_success', 'failure', 'skipped', 'started', 'pending']),
-  document: z.object({ md_content: z.string().nullable().optional() }),
+  document: z.object({
+    md_content: z.string().nullish(),
+    json_content: pdfLayout.nullish(),
+  }),
 })
 
 export type DoclingInputFormat = 'pdf' | 'image' | 'docx' | 'pptx' | 'xlsx' | 'md'
@@ -107,6 +123,7 @@ export interface DoclingCapabilities {
   revision: string
   sync: boolean
   async: boolean
+  tesseractPreset?: { sync: boolean; async: boolean }
 }
 
 const openApi = z.object({
@@ -120,7 +137,7 @@ const openApi = z.object({
   }),
 })
 
-function supportsFileEndpoint(spec: z.infer<typeof openApi>, name: string) {
+function fileEndpointFields(spec: z.infer<typeof openApi>, name: string) {
   const endpoint = z
     .object({
       post: z.object({
@@ -130,10 +147,53 @@ function supportsFileEndpoint(spec: z.infer<typeof openApi>, name: string) {
       }),
     })
     .safeParse(spec.paths[`/${name}`])
-  if (!endpoint.success) return false
+  if (!endpoint.success) return undefined
   const ref = endpoint.data.post.requestBody.content['multipart/form-data'].schema.$ref
   const schema = z.object({ properties: object }).safeParse(spec.components.schemas[ref.split('/').at(-1) ?? ''])
-  return schema.success && REQUIRED_FIELDS.every((field) => Object.hasOwn(schema.data.properties, field))
+  const fields = schema.data?.properties
+  return fields && REQUIRED_FIELDS.every((field) => Object.hasOwn(fields, field)) ? fields : undefined
+}
+
+function matchableText(value: string) {
+  return value
+    .normalize('NFKC')
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]/gu, '')
+}
+
+function cleanMarkdown(value: string) {
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: discard non-text control characters
+  return value.replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g, '').replace(/^[ \t]*<!-- image -->[ \t]*\r?$\n?/gm, '')
+}
+
+type LayoutTexts = NonNullable<z.infer<typeof pdfLayout>['texts']>
+
+function groupPageNotes(items: LayoutTexts) {
+  const notes = new Map<number, LayoutTexts>()
+  for (const item of items) {
+    if (!['page_header', 'page_footer', 'footnote'].includes(item.label)) continue
+    for (const page of new Set(item.prov?.map(({ page_no }) => page_no))) {
+      const current = notes.get(page)
+      if (current) current.push(item)
+      else notes.set(page, [item])
+    }
+  }
+  return notes
+}
+
+function addPageNotes(markdown: string, items: LayoutTexts) {
+  const header: string[] = []
+  const notes: string[] = []
+  const present = new Set([matchableText(markdown)])
+  for (const item of items) {
+    const text = cleanMarkdown(item.text).trim()
+    const key = matchableText(text)
+    if (!key || [...present].some((line) => line.includes(key))) continue
+    present.add(key)
+    const target = item.label === 'page_header' ? header : notes
+    target.push(text)
+  }
+  return [header.join('\n'), markdown, notes.join('\n')].filter(Boolean).join('\n\n')
 }
 
 function parseResult(data: unknown, format: DoclingInputFormat): OcrResult {
@@ -141,12 +201,31 @@ function parseResult(data: unknown, format: DoclingInputFormat): OcrResult {
   if (result.status !== 'success') throw new DoclingError('docling_conversion')
   if (typeof result.document.md_content !== 'string') throw new DoclingError('docling_invalid_response')
   // Keep Markdown as document data. The client never renders HTML or fetches links from the response.
-  // biome-ignore lint/suspicious/noControlCharactersInRegex: discard non-text control characters
-  let text = result.document.md_content.replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g, '').trim()
+  let text = result.document.md_content.trim()
   if (format === 'pdf' && text) {
     const pages = text.split(PAGE_BREAK)
     if (!pages.at(-1)?.trim() && pages.length > 1) pages.pop()
-    text = pages.map((page, index) => `==== Page ${index + 1} ====\n\n${page.trim()}`).join('\n\n')
+    const layout = result.document.json_content
+    const pageNumbers = Object.keys(layout?.pages ?? {})
+      .filter((key) => /^[1-9]\d{0,7}$/.test(key))
+      .map(Number)
+      .sort((a, b) => a - b)
+    const hasPageMapping = pageNumbers.length === pages.length
+    const notes = hasPageMapping && layout?.texts ? groupPageNotes(layout.texts) : undefined
+    const contents = pages.map((page, index) => {
+      const markdown = cleanMarkdown(page).trim()
+      const number = hasPageMapping ? pageNumbers[index] : index + 1
+      const items = notes?.get(number)
+      return {
+        number,
+        text: items ? addPageNotes(markdown, items) : markdown,
+      }
+    })
+    text = contents.some((page) => page.text)
+      ? contents.map((page) => `==== Page ${page.number} ====\n\n${page.text}`.trimEnd()).join('\n\n')
+      : ''
+  } else {
+    text = cleanMarkdown(text).trim()
   }
   return { text, lines: [] }
 }
@@ -194,9 +273,11 @@ export class DoclingClient {
     const parsed = openApi.safeParse(raw)
     if (!parsed.success) throw new DoclingError('docling_incompatible')
     const spec = parsed.data
-    const sync = supportsFileEndpoint(spec, SYNC)
+    const syncFields = fileEndpointFields(spec, SYNC)
+    const asyncFields = fileEndpointFields(spec, ASYNC)
+    const sync = Boolean(syncFields)
     const async =
-      supportsFileEndpoint(spec, ASYNC) &&
+      Boolean(asyncFields) &&
       z.object({ get: object }).safeParse(spec.paths[`/${POLL}{task_id}`]).success &&
       z.object({ get: object }).safeParse(spec.paths[`/${RESULT}{task_id}`]).success
     if (!sync && !async) throw new DoclingError('docling_incompatible')
@@ -212,7 +293,13 @@ export class DoclingClient {
           .sort(([a], [b]) => a.localeCompare(b)),
       ])
     }
-    return { version: spec.info.version, revision, sync, async }
+    return {
+      version: spec.info.version,
+      revision,
+      sync,
+      async,
+      tesseractPreset: { sync: Boolean(syncFields?.ocr_preset), async: Boolean(asyncFields?.ocr_preset) },
+    }
   }
 
   async testConnection(capabilities: DoclingCapabilities, signal: AbortSignal) {
@@ -239,6 +326,7 @@ export class DoclingClient {
     preferAsync: boolean
   ): Promise<OcrResult> {
     const { signal, onProgress } = options
+    const useAsync = capabilities.async && (preferAsync || !capabilities.sync)
     const form = new FormData()
     form.set('files', new Blob([input.bytes]), `document.${input.extension}`)
     const fields = {
@@ -255,15 +343,28 @@ export class DoclingClient {
       md_page_break_placeholder: PAGE_BREAK,
     }
     for (const [key, value] of Object.entries(fields)) form.set(key, String(value))
-    if (mode !== 'disabled') for (const language of settings.languages) form.append('ocr_lang', language)
+    if (input.format === 'pdf' && input.bytes.byteLength <= MAX_PDF_LAYOUT_INPUT_BYTES) {
+      form.append('to_formats', 'json')
+    }
+    if (mode !== 'disabled') {
+      if (settings.engine === 'tesseract' && capabilities.tesseractPreset?.[useAsync ? 'async' : 'sync']) {
+        form.set('ocr_preset', 'tesseract')
+      }
+      for (const language of settings.languages) form.append('ocr_lang', language)
+    }
 
-    onProgress?.({ completed: 0, total: 1 })
     let data: unknown
-    if (capabilities.async && (preferAsync || !capabilities.sync)) {
+    if (useAsync) {
+      onProgress?.({ stage: 'uploading' })
       let status = validate(task, await this.request(ASYNC, signal, form))
       const id = status.task_id
+      let previousStatus: typeof status.task_status | undefined
       let failures = 0
       while (status.task_status === 'pending' || status.task_status === 'started') {
+        if (status.task_status !== previousStatus) {
+          onProgress?.({ stage: status.task_status === 'pending' ? 'queued' : 'processing' })
+          previousStatus = status.task_status
+        }
         await delay(this.pollIntervalMs * (failures + 1), undefined, { signal })
         try {
           status = validate(task, await this.request(`${POLL + id}?wait=2`, signal))
@@ -280,12 +381,14 @@ export class DoclingClient {
         if (status.task_id !== id) throw new DoclingError('docling_invalid_response')
       }
       if (status.task_status !== 'success') throw new DoclingError('docling_conversion')
+      onProgress?.({ stage: 'downloading' })
       data = await this.request(RESULT + id, signal)
     } else {
+      onProgress?.({ stage: 'processing' })
       data = await this.request(SYNC, signal, form)
     }
     const result = parseResult(data, input.format)
-    onProgress?.({ completed: 1, total: 1 })
+    onProgress?.({ stage: 'complete' })
     return result
   }
 }

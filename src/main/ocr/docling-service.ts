@@ -307,7 +307,7 @@ export async function runDocling(input: Input, config: BuiltInOcrConfig, options
         if (stored) {
           cache.delete(key)
           cache.set(key, stored)
-          options.onProgress?.({ completed: 1, total: 1 })
+          options.onProgress?.({ stage: 'complete' })
           return stored.result
         }
         // PDF layout and OCR may take appreciable time even when the encoded file is small.

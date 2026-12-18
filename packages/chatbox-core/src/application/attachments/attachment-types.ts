@@ -62,11 +62,15 @@ export interface AttachmentAnalysisPort {
   }): Promise<AttachmentAnalysis>
 }
 
+export type AttachmentReadProgress =
+  | { completed: number; total: number }
+  | { stage: 'uploading' | 'queued' | 'processing' | 'downloading' | 'complete' }
+
 export interface AttachmentPreparationOptions {
   agentMode?: boolean
   source?: 'pasted-text'
   signal?: AbortSignal
-  onProgress?: (progress: { completed: number; total: number }) => void
+  onProgress?: (progress: AttachmentReadProgress) => void
   parsedCacheSuffix?: string
   parsedCacheParserType?: string
 }

@@ -84,7 +84,7 @@ app.whenReady().then(async () => {
     assert.deepEqual((await recognize(child, image, tesseract)).updates, [{ completed: 1, total: 1 }])
 
     for (const [name, language, lines] of [
-      ['german', 'latin', ['Überprüfung für Köln', 'Grüße aus München']],
+      ['german', 'de', ['Überprüfung für Köln', 'Grüße aus München']],
       ['english', 'en', ['Invoice total EUR 123.45', 'Payment due in 30 days']],
     ]) {
       const scan = drawScan(createCanvas, lines)
@@ -92,6 +92,10 @@ app.whenReady().then(async () => {
       fs.writeFileSync(filePath, makePdf(scan.toBuffer('image/jpeg'), 'scan'))
       const recognized = await recognize(child, { kind: 'pdf', filePath }, { ...tesseract, language })
       assert.equal(recognized.text, ['==== Page 1 ====', '', ...lines].join('\n'))
+      if (language === 'de') {
+        const rapidGerman = await recognize(child, { kind: 'pdf', filePath }, { language })
+        assert.match(rapidGerman.text, /Überprüfung für Köln/)
+      }
     }
 
     const noModels = path.join(scratch, 'unavailable-models')
@@ -124,6 +128,7 @@ app.whenReady().then(async () => {
         assert.equal(recognized.pages[0].lines[0].box.length, 4)
         assert.equal(recognized.updates.at(-1).total, mixed ? 2 : 1)
         if (mixed) {
+          assert.deepEqual((await recognize(child, input, { provider })).updates, [{ completed: 2, total: 2 }])
           assert.match(recognized.text, /Born digital page[\s\S]+==== Page 2 ====/)
           assert.equal(recognized.text.match(/Native heading/g)?.length, 1)
           const forced = await recognize(child, input, { provider, mode: 'forced' })

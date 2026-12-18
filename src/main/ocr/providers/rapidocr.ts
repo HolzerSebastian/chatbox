@@ -4,6 +4,7 @@ import type { OcrEngine } from './types'
 
 export async function createRapidOcr(modelDir: string, language: LocalOcrConfig['language']): Promise<OcrEngine> {
   const { RapidOCR } = await import('rapidocr-node')
+  // The Latin recognition model includes German. RapidOCR ships no dedicated German model.
   const english = language === 'en'
   const engine = await RapidOCR.create({
     autoDownloadModels: false,

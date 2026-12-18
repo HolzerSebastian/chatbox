@@ -6,6 +6,8 @@ import { DEFAULT_DOCLING_SETTINGS, doclingBaseUrl } from '../../src/shared/built
 
 const enabled = process.env.RUN_DOCLING_SERVE_TESTS === '1'
 const requireFixture = createRequire(import.meta.url)
+// Tesseract can read the umlaut in the sample as two narrow Latin glyphs.
+const germanSample = /berpr(?:ü|u|ii)fung/i
 
 describe.skipIf(!enabled)('Docling Serve live conversion with generated fixtures', () => {
   let client: DoclingClient
@@ -43,7 +45,7 @@ describe.skipIf(!enabled)('Docling Serve live conversion with generated fixtures
       if (kind !== 'scanned') expect(result.text.match(/Born digital page/g)).toHaveLength(1)
       if (kind !== 'text') {
         expect(result.text).toMatch(/Invoice total/i)
-        expect(result.text).toMatch(/berpr.fung/i)
+        expect(result.text).toMatch(germanSample)
       }
       if (kind === 'mixed') {
         expect(result.text).toContain('==== Page 2 ====')
@@ -61,7 +63,7 @@ describe.skipIf(!enabled)('Docling Serve live conversion with generated fixtures
       { signal: AbortSignal.timeout(120_000) },
       false
     )
-    expect(text).toMatch(/berpr.fung/i)
+    expect(text).toMatch(germanSample)
     expect(text).toMatch(/Invoice total/i)
 
     const table = new TextEncoder().encode('# Table\n\n| Value | Wert |\n| --- | --- |\n| One | Eins |')

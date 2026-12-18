@@ -4,12 +4,13 @@ import { imageOcrCacheKey, pdfOcrCacheKey, type OcrProgress, type OcrResult } fr
 import { LOCAL_PARSER_FILE_TOO_LARGE_ERROR, LOCAL_PARSER_MAX_PDF_FILE_SIZE } from '../../shared/file-parse-errors'
 import { readRegularFileBytesBounded } from '../bounded-file-read'
 import { readOcrPixels } from './image'
+import { formatOcrLines } from './page-layout'
 import type { OcrReply, OcrRequest } from './protocol'
 import { type OcrEngine, OcrEngineStartupError } from './providers/types'
 
 const MAX_IMAGE_BYTES = 24 * 1024 * 1024
 const MAX_CACHE_BYTES = 8 * 1024 * 1024
-const cache = new Map<string, { result: OcrResult; size: number }>()
+const cache = new Map<string, { result: OcrResult; size: number; progress: OcrProgress }>()
 let cacheBytes = 0
 let activeEngine: { key: string; engine: OcrEngine } | undefined
 
@@ -65,7 +66,7 @@ async function recognize(request: OcrRequest, onProgress: (progress: OcrProgress
   if (cached) {
     cache.delete(key)
     cache.set(key, cached)
-    onProgress({ completed: 1, total: 1 })
+    onProgress(cached.progress)
     return cached.result
   }
 
@@ -74,6 +75,11 @@ async function recognize(request: OcrRequest, onProgress: (progress: OcrProgress
     return engine.recognize(await readOcrPixels(bytes))
   }
 
+  let progress: OcrProgress = { completed: 1, total: 1 }
+  const report = (update: OcrProgress) => {
+    progress = update
+    onProgress(update)
+  }
   let result: OcrResult
   if (input.kind === 'pdf') {
     const { recognizePdf } = await import('./pdf')
@@ -83,12 +89,13 @@ async function recognize(request: OcrRequest, onProgress: (progress: OcrProgress
       config.pdfDpi,
       config.mode === 'forced',
       recognizeImage,
-      onProgress
+      report
     )
   } else {
-    onProgress({ completed: 0, total: 1 })
+    report({ completed: 0, total: 1 })
     result = await recognizeImage(imageBytes)
-    onProgress({ completed: 1, total: 1 })
+    result.text = formatOcrLines(result.lines) || result.text
+    report({ completed: 1, total: 1 })
   }
 
   const size = Buffer.byteLength(JSON.stringify(result))
@@ -98,7 +105,7 @@ async function recognize(request: OcrRequest, onProgress: (progress: OcrProgress
       cache.delete(oldKey)
       cacheBytes -= oldEntry.size
     }
-    cache.set(key, { result, size })
+    cache.set(key, { result, size, progress })
     cacheBytes += size
   }
   return result

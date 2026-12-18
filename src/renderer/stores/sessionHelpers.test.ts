@@ -183,7 +183,7 @@ vi.mock('./session/agent-mode', () => ({ getSessionAgentModeEntry: mockGetSessio
 
 import type { SessionSearchResult } from '@chatbox/core/application/session'
 import { InMemorySessionRepository } from '@chatbox/core/testing'
-import { DEFAULT_BUILT_IN_OCR } from '@shared/built-in-ocr'
+import { DEFAULT_BUILT_IN_OCR, DOCLING_CACHE_PREFIX } from '@shared/built-in-ocr'
 import { ChatboxAIAPIError } from '@shared/models/errors'
 import type { Session } from '@shared/types'
 import {
@@ -264,7 +264,7 @@ describe('preprocessFile local parser fallback', () => {
   it('routes Docling results through attachment caching and retrieval without a Chatbox AI fallback', async () => {
     const platform = (await import('@/platform')).default
     const previous = { getOcrSettings: platform.getOcrSettings, getDoclingCacheKey: platform.getDoclingCacheKey }
-    const cacheKey = 'docling-v1-' + 'a'.repeat(64)
+    const cacheKey = DOCLING_CACHE_PREFIX + 'a'.repeat(64)
     Object.assign(platform, { getOcrSettings: vi.fn(), getDoclingCacheKey: vi.fn().mockResolvedValue(cacheKey) })
     try {
       const file = createFile('report.pdf')

@@ -11,10 +11,15 @@ const MAX_TRAINEDDATA_BYTES = 8 * 1024 * 1024
 
 export async function createTesseract(modelDir: string, language: LocalOcrConfig['language']): Promise<OcrEngine> {
   const directory = path.resolve(modelDir, 'tesseract')
-  const languages = language === 'en' ? (['eng'] as const) : (['eng', 'deu'] as const)
+  const languages = {
+    en: ['eng'],
+    de: ['deu'],
+    latin: ['eng', 'deu'],
+  } as const
+  const models = languages[language]
   // Verify the model before starting the thread. The Node worker only reads these
   // local files, and disabling its cache prevents writes or a stale model overriding them.
-  for (const lang of languages) {
+  for (const lang of models) {
     const file = `${lang}.traineddata` as const
     const model = await readRegularFileBytesBounded(path.join(directory, file), MAX_TRAINEDDATA_BYTES).catch(
       (error) => {
@@ -39,7 +44,7 @@ export async function createTesseract(modelDir: string, language: LocalOcrConfig
     rejectStartup = reject
   })
   const worker = await Promise.race([
-    createWorker(languages.join('+'), OEM.LSTM_ONLY, {
+    createWorker(models.join('+'), OEM.LSTM_ONLY, {
       langPath: directory,
       gzip: false,
       cacheMethod: 'none',

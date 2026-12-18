@@ -51,6 +51,7 @@ import { toastError } from '@/packages/toast'
 import platform from '@/platform'
 import { useSettingsStore } from '@/stores/settingsStore'
 import { isDesktopOcrConfig, resolveBuiltInOcr } from '@shared/built-in-ocr'
+import { getOcrProgressLabel } from '@/utils/ocr-progress'
 import { trackEvent } from '@/utils/track'
 import ChunksPreviewModal from './ChunksPreviewModal'
 import { KnowledgeBaseFileErrorButton } from './KnowledgeBaseFileErrorButton'
@@ -966,15 +967,14 @@ const KnowledgeBaseDocuments: React.FC<KnowledgeBaseDocumentsProps> = ({ knowled
                                 {doc.status === 'processing' && doc.ocrProgress && (
                                   <Box style={{ minWidth: 100 }}>
                                     <Text size="xs" c="dimmed">
-                                      {t('Reading page {{completed}} of {{total}}', {
-                                        completed: doc.ocrProgress.completed,
-                                        total: doc.ocrProgress.total,
-                                      })}
+                                      {getOcrProgressLabel(doc.ocrProgress, t)}
                                     </Text>
-                                    <Progress
-                                      size="xs"
-                                      value={getProgressPercentage(doc.ocrProgress.completed, doc.ocrProgress.total)}
-                                    />
+                                    {'completed' in doc.ocrProgress && (
+                                      <Progress
+                                        size="xs"
+                                        value={getProgressPercentage(doc.ocrProgress.completed, doc.ocrProgress.total)}
+                                      />
+                                    )}
                                   </Box>
                                 )}
                                 {(doc.status === 'processing' || doc.status === 'paused') && doc.total_chunks > 0 && (

@@ -5,7 +5,13 @@ import { DoclingClient, type DoclingCapabilities, type DoclingInput } from './do
 
 const endpoint = 'https://docling.example.org/internal/'
 const options = () => ({ signal: new AbortController().signal, onProgress: vi.fn() })
-const capabilities: DoclingCapabilities = { version: '1.16.1', revision: '1.16.1', async: true, sync: true }
+const capabilities: DoclingCapabilities = {
+  version: '1.16.1',
+  revision: '1.16.1',
+  async: true,
+  sync: true,
+  tesseractPreset: { sync: true, async: true },
+}
 const fields = Object.fromEntries(
   [
     'files',
@@ -15,6 +21,7 @@ const fields = Object.fromEntries(
     'do_ocr',
     'force_ocr',
     'ocr_engine',
+    'ocr_preset',
     'ocr_lang',
     'do_table_structure',
     'include_images',
@@ -64,7 +71,12 @@ describe('Docling Serve API', () => {
     const client = new DoclingClient(fetch, endpoint, 'test-key')
     const { signal } = options()
     const discovered = await client.discover(signal)
-    expect(discovered).toMatchObject({ version: '1.16.1', async: true, sync: true })
+    expect(discovered).toMatchObject({
+      version: '1.16.1',
+      async: true,
+      sync: true,
+      tesseractPreset: { sync: true, async: true },
+    })
     expect(discovered.revision).toContain('3.13.0')
     await expect(client.testConnection(discovered, signal)).resolves.toBe('ok')
     expect(fetch.mock.calls.map(([url]) => String(url).slice(endpoint.length))).toEqual([
@@ -118,17 +130,54 @@ describe('Docling Serve API', () => {
       const form = request?.body as FormData
       expect(form.get('do_ocr')).toBe(String(doOcr))
       expect(form.get('force_ocr')).toBe(String(forceOcr))
+      expect(form.get('ocr_preset')).toBe(doOcr ? 'tesseract' : null)
       expect(form.get('from_formats')).toBe('pdf')
       expect(form.get('do_table_structure')).toBe('true')
       expect(form.get('include_images')).toBe('false')
       expect(form.getAll('ocr_lang')).toEqual(doOcr ? ['deu', 'eng'] : [])
+      expect(form.getAll('to_formats')).toEqual(['md', 'json'])
       const file = form.get('files') as File
       expect(file.name).toBe('document.pdf')
       expect(new Uint8Array(await file.arrayBuffer())).toEqual(input().bytes)
       expect(result.text).toBe(`==== Page 1 ====\n\n${text}\n\n==== Page 2 ====\n\n- Page two`)
-      expect(current.onProgress.mock.calls).toEqual([[{ completed: 0, total: 1 }], [{ completed: 1, total: 1 }]])
+      expect(current.onProgress.mock.calls).toEqual([[{ stage: 'processing' }], [{ stage: 'complete' }]])
     }
   )
+
+  it('drops image placeholders and preserves omitted headers, footnotes and footers on the original pages', async () => {
+    const fetch = vi.fn<FetchImplementation>().mockResolvedValueOnce(
+      Response.json({
+        status: 'success',
+        document: {
+          md_content:
+            '<!-- image -->\n\n## Title\n\nNote already **included**.\n\n<!-- chatbox-page-break -->\n\n| Fee |\n| --- |\n| 32 € |',
+          json_content: {
+            pages: { 2: {}, 4: {} },
+            texts: [
+              { label: 'page_header', text: 'Reference C2', prov: [{ page_no: 2 }] },
+              { label: 'footnote', text: 'Note already included.', prov: [{ page_no: 2 }] },
+              { label: 'page_footer', text: 'Office number 14', prov: [{ page_no: 4 }] },
+              { label: 'page_footer', text: 'Office number 14', prov: [{ page_no: 4 }] },
+            ],
+          },
+        },
+      })
+    )
+    const client = new DoclingClient(fetch, endpoint, undefined)
+    const result = await client.convert(input(), DEFAULT_DOCLING_SETTINGS, 'automatic', capabilities, options(), false)
+    expect(result.text).toBe(
+      '==== Page 2 ====\n\nReference C2\n\n## Title\n\nNote already **included**.\n\n==== Page 4 ====\n\n| Fee |\n| --- |\n| 32 € |\n\nOffice number 14'
+    )
+  })
+
+  it('treats PDFs with only image placeholders as empty and limits layout JSON to smaller inputs', async () => {
+    const fetch = vi.fn<FetchImplementation>().mockResolvedValueOnce(document('<!-- image -->'))
+    const client = new DoclingClient(fetch, endpoint, undefined)
+    const file = { ...input(), bytes: new Uint8Array(8 * 1024 * 1024 + 1) }
+    const result = await client.convert(file, DEFAULT_DOCLING_SETTINGS, 'automatic', capabilities, options(), false)
+    expect(result.text).toBe('')
+    expect((fetch.mock.calls[0][1]?.body as FormData).getAll('to_formats')).toEqual(['md'])
+  })
 
   it('submits images and reports partial or invalid conversions without exposing server content', async () => {
     const fetch = vi
@@ -155,8 +204,9 @@ describe('Docling Serve API', () => {
       .mockResolvedValueOnce(reply('success'))
       .mockResolvedValueOnce(document('Completed'))
     const client = new DoclingClient(fetch, endpoint, undefined, 1)
+    const current = options()
     await expect(
-      client.convert(input(), DEFAULT_DOCLING_SETTINGS, 'automatic', capabilities, options(), true)
+      client.convert(input(), DEFAULT_DOCLING_SETTINGS, 'automatic', capabilities, current, true)
     ).resolves.toMatchObject({ text: expect.stringContaining('Completed') })
     expect(fetch.mock.calls.map(([url]) => String(url).slice(endpoint.length))).toEqual([
       'v1/convert/file/async',
@@ -164,6 +214,13 @@ describe('Docling Serve API', () => {
       'v1/status/poll/job-123?wait=2',
       'v1/status/poll/job-123?wait=2',
       'v1/result/job-123',
+    ])
+    expect(current.onProgress.mock.calls.flat()).toEqual([
+      { stage: 'uploading' },
+      { stage: 'queued' },
+      { stage: 'processing' },
+      { stage: 'downloading' },
+      { stage: 'complete' },
     ])
   })
 

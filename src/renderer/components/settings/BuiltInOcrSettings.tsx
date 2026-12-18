@@ -109,6 +109,11 @@ export function BuiltInOcrSettings() {
           <SettingRow
             settingId="ocr-language"
             label={t('Recognition language')}
+            description={
+              config.provider === 'built-in' && config.language === 'de'
+                ? t('RapidOCR recognizes German with its multilingual Latin-script model.')
+                : undefined
+            }
             controlLayout="block"
             control={(id) => (
               <AdaptiveSelect
@@ -116,14 +121,15 @@ export function BuiltInOcrSettings() {
                 disabled={disabled}
                 value={config.language}
                 data={[
+                  { value: 'en', label: t('English') },
+                  { value: 'de', label: t('German') },
                   {
                     value: 'latin',
                     label:
                       config.provider === 'tesseract'
-                        ? t('German and English')
-                        : t('German, English and other Latin-script languages'),
+                        ? t('English and German')
+                        : t('English, German and other Latin-script languages'),
                   },
-                  { value: 'en', label: t('English') },
                 ]}
                 onChange={(language) => {
                   if (language) update({ language: language as BuiltInOcrConfig['language'] })

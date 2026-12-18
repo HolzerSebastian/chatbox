@@ -11,8 +11,8 @@ Docling receives the contents of PDFs, DOCX, PPTX, XLSX and supported images (PN
 | Base URL | Empty | HTTP and HTTPS are supported. Use HTTPS with your organization's trusted certificates to protect traffic in transit. |
 | API key | Empty | Set a key if the server requires its `X-Api-Key` header. Chatbox encrypts it with the operating system's credential facilities and binds it to the normalized server address. |
 | OCR mode | Automatic | Auto detects raster content. Forced asks Docling to replace the PDF text layer with OCR. Disabled still converts document layout and text layers and skips image OCR. Chat images in automatic mode use OCR when the chat model lacks vision. |
-| Server OCR engine | Server default | Select RapidOCR, EasyOCR, Tesseract or Tesserocr if deployed on the server. |
-| Recognition languages | Server defaults | Enter engine-specific codes, for example `de` and `en` for EasyOCR or `deu` and `eng` for Tesseract. |
+| Server OCR engine | Tesseract for new desktop configurations | The server needs the Tesseract engine and language packs. Choose Server default or another installed engine to match your deployment. Saved engine choices are retained. |
+| Recognition languages | German and English with the new Tesseract configuration | Enter engine-specific codes, for example `de` and `en` for EasyOCR or `deu` and `eng` for Tesseract. Leaving the list empty uses the server's language defaults. |
 | Table structure | On | Requests structured tables using the server's table model. |
 | Timeout | 300 seconds | Accepts 10–1800 seconds. The client deadline includes waiting, upload, polling and download. The request also carries a server-side document timeout. |
 
@@ -51,18 +51,18 @@ Use the existing `builtInOcr` policy to lock the provider and OCR mode. It accep
 }
 ```
 
-Enter any API key from each desktop profile through Settings. Managed JSON and normal settings exports carry the endpoint and options only.
+Enter any API key from each desktop profile through Settings. Managed JSON and normal settings exports carry the endpoint and options only. A managed endpoint with no explicit engine or languages uses the server defaults.
 
 ## API and deployment
 
 Verified against Docling Serve **1.16.1** with Docling **2.89.0**. The client checks compatible 1.x deployments against the published OpenAPI schema at the configured base URL. Expose `/openapi.json`, `/ready`, and `/version` when declared. Configure the Docling server's model assets, OCR engines, language packs, request size limits, page limits and result retention on the server. The desktop application bundles only the client integration.
 
 - Synchronous conversion uses `POST /v1/convert/file`. Asynchronous conversion uses `POST /v1/convert/file/async`, `GET /v1/status/poll/{task_id}`, and `GET /v1/result/{task_id}`. PDFs and other files of at least 1 MiB prefer asynchronous conversion when available.
-- Requests use multipart `files`, format, OCR, table, image export and timeout fields. Chatbox expects an inline JSON conversion result with `document.md_content`. Embedded images and external result downloads are excluded. Partial results surface an error so an incomplete document is visible to the user.
-- PDF page references follow the breaks emitted by Docling's Markdown exporter. Blank pages omitted by the exporter can affect the displayed numbering.
+- Requests use multipart `files`, format, OCR, table, image export and timeout fields. Chatbox reads `document.md_content` and strips image placeholders. For PDFs up to 8 MiB, Chatbox also requests structured layout to restore headers, footers and footnotes omitted from Markdown when page mapping is available. Partial results surface an error so an incomplete document is visible to the user.
+- PDF page references follow Docling's Markdown breaks and use the original page numbers when the layout response maps to those breaks. Blank pages omitted by the exporter can affect numbering when only Markdown is available.
 - The desktop HTTP session applies application proxy settings and Chromium certificate validation. Chatbox rejects redirects and sends the optional key only to the configured endpoint. The original filename is replaced by a generic name in the upload. HTTP sends content and the optional key in cleartext.
 - Conversion requests run one at a time per desktop process and the in-memory result cache is bounded. Cache identity includes the server address, available package/model versions, credential revision, processing settings and input bytes. Updated server model weights with identical reported versions may require a client restart or explicit reimport to refresh saved text.
-- Client input limits are 50 MiB for documents and 24 MiB for images. A server or reverse proxy can impose lower limits. Progress covers submission and completion of each document. Docling Serve 1.16.1 exposes no per-job cancellation or cleanup endpoint. Cancelling stops the client upload, wait or download. Server jobs already accepted remain subject to server timeouts and retention settings.
+- Client input limits are 50 MiB for documents and 24 MiB for images. A server or reverse proxy can impose lower limits. The desktop shows upload, queue, processing and retrieval stages for asynchronous jobs. Docling Serve 1.16.1 reports job states for a single uploaded document. Cancelling stops the client upload, wait or download. Server jobs already accepted remain subject to server timeouts and retention settings.
 - Extracted Markdown flows through attachment and knowledge-base processing as document content. Chatbox does not follow links from Docling responses. A failed conversion surfaces an error and does not trigger a cloud parser or a different OCR provider.
 
 [Docling Serve project and deployment documentation](https://github.com/docling-project/docling-serve)
