@@ -111,6 +111,7 @@ We highly encourage you to contribute directly to the upstream project. If you w
 
 ### 📖 Documentation
 
+- Browse the [KID documentation](docs/index.md).
 - Improve README, API documentation, or user guides
 - Fix typos or clarify unclear instructions
 - Add examples and tutorials
