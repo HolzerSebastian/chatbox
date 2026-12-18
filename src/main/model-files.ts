@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import { createReadStream, createWriteStream } from 'node:fs'
-import { mkdir, rename, rm, stat } from 'node:fs/promises'
+import { lstat, mkdir, mkdtemp, readFile, rename, rm, stat } from 'node:fs/promises'
 import path from 'node:path'
 import { Writable } from 'node:stream'
 import type { FetchImplementation } from '../shared/request/request'
@@ -40,6 +40,17 @@ export async function areModelFilesInstalled(files: ModelFile[]) {
   return sizes.every((size, index) => size === files[index].size)
 }
 
+export async function readVerifiedModelFile(file: Pick<ModelFile, 'path' | 'size' | 'sha256'>): Promise<Buffer> {
+  const info = await lstat(file.path)
+  if (!info.isFile() || info.size !== file.size) throw new Error('Invalid local model runtime file')
+  const bytes = await readFile(file.path)
+  const view = new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+  if (bytes.length !== file.size || createHash('sha256').update(view).digest('hex') !== file.sha256) {
+    throw new Error('Local model runtime file failed integrity verification')
+  }
+  return bytes
+}
+
 async function sha256OfFile(file: string) {
   const hash = createHash('sha256')
   for await (const chunk of createReadStream(file)) hash.update(chunk)
@@ -53,7 +64,8 @@ async function downloadFile(
 ): Promise<string[]> {
   const errors: string[] = []
   for (const url of file.urls) {
-    const partial = `${file.path}.part`
+    const stagingDir = await mkdtemp(path.join(path.dirname(file.path), '.download-'))
+    const partial = path.join(stagingDir, 'data')
     let received = 0
     const controller = new AbortController()
     const watchStall = () =>
@@ -63,13 +75,14 @@ async function downloadFile(
       const response = await fetchImpl(url, { signal: controller.signal })
       if (!response.ok || !response.body) throw new Error(`HTTP ${response.status}`)
       const hash = createHash('sha256')
-      const output = Writable.toWeb(createWriteStream(partial))
+      const output = Writable.toWeb(createWriteStream(partial, { flags: 'wx' }))
       await response.body
         .pipeThrough(
           new TransformStream<Uint8Array, Uint8Array>({
             transform(chunk, stream) {
               clearTimeout(stallTimer)
               stallTimer = watchStall()
+              if (received + chunk.byteLength > file.size) throw new Error('download exceeds expected size')
               hash.update(chunk)
               received += chunk.byteLength
               onBytes(chunk.byteLength)
@@ -78,15 +91,15 @@ async function downloadFile(
           })
         )
         .pipeTo(output, { signal: controller.signal })
-      if (hash.digest('hex') !== file.sha256) throw new Error('checksum mismatch')
+      if (received !== file.size || hash.digest('hex') !== file.sha256) throw new Error('checksum mismatch')
       await rename(partial, file.path)
       return []
     } catch (error) {
-      await rm(partial, { force: true })
       onBytes(-received)
       errors.push(`${new URL(url).host}: ${error instanceof Error ? error.message : String(error)}`)
     } finally {
       clearTimeout(stallTimer)
+      await rm(stagingDir, { recursive: true, force: true })
     }
   }
   return errors
@@ -113,8 +126,8 @@ export async function downloadModelFiles(
     onProgress(done / total)
   }
   for (const file of files) {
-    const existing = await stat(file.path).catch(() => undefined)
-    if (existing?.size === file.size && (await sha256OfFile(file.path)) === file.sha256) {
+    const existing = await lstat(file.path).catch(() => undefined)
+    if (existing?.isFile() && existing.size === file.size && (await sha256OfFile(file.path)) === file.sha256) {
       done += file.size
       report()
       continue

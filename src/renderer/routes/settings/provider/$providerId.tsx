@@ -15,7 +15,6 @@ import {
 import { TestId } from '@shared/automation/testids'
 import { SystemProviders } from '@shared/defaults'
 import { type OAuthProviderInfo, toOAuthProviderId, toOAuthSettingsProviderId } from '@shared/oauth'
-import { getProviderDefinition } from '@shared/providers'
 import { fetchImageModelCatalog } from '@shared/providers/definitions/models/image-model-catalog-api'
 import {
   asCustomProviderApiType,
@@ -74,7 +73,7 @@ import { SettingRow, SettingSwitchRow, SettingsPage, SettingsSection } from '@/c
 import { AppTooltip as Tooltip } from '@/components/ui/tooltip'
 import { useOAuth } from '@/hooks/useOAuth'
 import { useOAuthProviders } from '@/hooks/useOAuthProviders'
-import { enrichModelsFromRegistry, forceRefreshRegistry, useModelRegistryVersion } from '@/packages/model-registry'
+import { enrichModelsFromRegistry, useModelRegistryVersion } from '@/packages/model-registry'
 import { getModelSettingUtil } from '@/packages/model-setting-utils'
 import platform from '@/platform'
 import { settingsStore, useLanguage, useProviderSettings, useSettingsStore } from '@/stores/settingsStore'
@@ -426,12 +425,6 @@ function ProviderSettings({ providerId }: { providerId: string }) {
     try {
       setFetchedModels(undefined)
       setFetchingModels(true)
-      const providerDefinition = getProviderDefinition(baseInfo.id)
-      if (providerDefinition?.modelsDevProviderId) {
-        try {
-          await forceRefreshRegistry()
-        } catch (error) {}
-      }
       const modelConfig = getModelSettingUtil(baseInfo.id, baseInfo.isCustom ? baseInfo.type : undefined)
       const mergedSettings = {
         ...baseInfo?.defaultSettings,
@@ -1183,7 +1176,10 @@ function ProviderSettings({ providerId }: { providerId: string }) {
           displayedModelIds={displayModels.map((m) => m.modelId)}
           onAddModel={(model) =>
             setProviderSettings({
-              models: [...rawModels, prepareFetchedModel(fetchedModels?.find((m) => m.modelId === model.modelId) ?? model)],
+              models: [
+                ...rawModels,
+                prepareFetchedModel(fetchedModels?.find((m) => m.modelId === model.modelId) ?? model),
+              ],
             })
           }
           onRemoveModel={(modelId) => setProviderSettings({ models: rawModels.filter((m) => m.modelId !== modelId) })}

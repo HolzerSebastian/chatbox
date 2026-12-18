@@ -127,7 +127,7 @@ export function ProviderDirectoryDetail({ siteId }: { siteId: string }) {
   const navigate = useNavigate()
   const touch = useSettingsDensity() === 'touch'
   const { ref: metricsRef, width: metricsWidth } = useElementSize()
-  const detail = useQuery(providerDirectorySiteQuery(siteId))
+  const detail = useQuery({ ...providerDirectorySiteQuery(siteId), enabled: false })
   const setSettings = useSettingsStore((s) => s.setSettings)
   const providers = useSettingsStore((s) => s.providers)
   const customProviders = useSettingsStore((s) => s.customProviders)
@@ -161,7 +161,11 @@ export function ProviderDirectoryDetail({ siteId }: { siteId: string }) {
     return (
       <SettingsPage title={t('Provider Directory')} titleOnTouch>
         {back}
-        {detail.isPending ? (
+        {detail.isPending && !detail.isFetching ? (
+          <Button variant="light" onClick={() => void detail.refetch()}>
+            {t('Load provider details from Chatbox')}
+          </Button>
+        ) : detail.isPending ? (
           <Flex justify="center" py="xl">
             <Loader size="sm" />
           </Flex>

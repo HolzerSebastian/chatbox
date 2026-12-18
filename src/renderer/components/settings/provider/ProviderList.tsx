@@ -1,3 +1,4 @@
+import { isRemoteResource } from '@/utils/remote-resource'
 import { Button, Flex, Image, Indicator, Menu, ScrollArea, Stack, Text } from '@mantine/core'
 import { AutomationAdjacentAttr, TestId } from '@shared/automation/testids'
 import { getVisibleSettingsProviders } from '@shared/provider-settings-presentation'
@@ -113,7 +114,7 @@ export function ProviderList({ providers, onAddProvider }: ProviderListProps) {
                 )}
               >
                 {provider.isCustom ? (
-                  provider.iconUrl ? (
+                  provider.iconUrl && !isRemoteResource(provider.iconUrl) ? (
                     <Image w={32} h={32} src={provider.iconUrl} alt={provider.name} />
                   ) : (
                     <CustomProviderIcon providerId={provider.id} providerName={provider.name} size={32} />

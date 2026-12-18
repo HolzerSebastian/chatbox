@@ -1,3 +1,4 @@
+import { OnDemandImage } from '@/components/OnDemandImage'
 import NiceModal, { useModal } from '@ebay/nice-modal-react'
 import {
   Box,
@@ -311,7 +312,11 @@ const CopilotSettingsModal = NiceModal.create(
                             className="h-full w-full object-cover object-center"
                           />
                         ) : (
-                          <img src={formData.backgroundImage.url} alt="" className="h-full w-full object-cover" />
+                          <OnDemandImage
+                            src={formData.backgroundImage.url}
+                            alt=""
+                            className="h-full w-full object-cover"
+                          />
                         )}
                       </div>
                     )}

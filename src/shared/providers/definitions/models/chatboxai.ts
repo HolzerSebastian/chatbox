@@ -96,10 +96,15 @@ export default class ChatboxAI extends AbstractAISDKModel implements ModelInterf
   }
 
   private async chatboxAIFetch(url: RequestInfo | URL, options?: RequestInit) {
+    if (!this.options.licenseKey?.trim()) throw new Error('Activate a Chatbox AI license before using this provider')
     const urlString = url.toString()
-    const response = await this.dependencies.request.fetchWithOptions(urlString, options, {
-      parseChatboxRemoteError: true,
-    })
+    const response = await this.dependencies.request.fetchWithOptions(
+      urlString,
+      { ...options, redirect: 'error' },
+      {
+        parseChatboxRemoteError: true,
+      }
+    )
     // @ai-sdk/google silently strips mid-stream {"error":...} SSE; intercept before the SDK.
     // Intentionally ChatboxAI-gateway-only: the mid-stream error frames come from our
     // backend's graceful-shutdown coordination (chatbox-backend #548). Direct Gemini

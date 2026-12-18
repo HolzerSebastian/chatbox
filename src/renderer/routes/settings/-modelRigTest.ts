@@ -33,8 +33,6 @@ export type ModelRigTestDeps = {
   getSystemSpeechStatus: () => Promise<SystemSpeechStatus>
 }
 
-const CHATBOX_OCR_MODEL_ID = 'chatbox-ocr-1'
-
 async function timed(run: () => Promise<void>): Promise<{ latencyMs: number }> {
   const started = performance.now()
   await run()
@@ -89,13 +87,7 @@ async function testChatSlot(slotId: 'llm' | 'fast', deps: ModelRigTestDeps): Pro
 async function testOcrSlot(deps: ModelRigTestDeps): Promise<SlotTestResult> {
   const selection = deps.settings.ocrModel
   if (!selection) {
-    if (!deps.hasLicense) {
-      return fail('No OCR model is available', 'Activate Chatbox AI, or pick a vision model of your own.')
-    }
-    const { latencyMs } = await timed(() =>
-      pingResolvedChat(deps, ModelProviderEnum.ChatboxAI, CHATBOX_OCR_MODEL_ID, true)
-    )
-    return ok(latencyMs)
+    return fail('No OCR model is selected', 'Choose a vision model in Default Models.')
   }
   const { latencyMs } = await timed(() => pingResolvedChat(deps, selection.provider, selection.model, true))
   return ok(latencyMs)
@@ -103,7 +95,10 @@ async function testOcrSlot(deps: ModelRigTestDeps): Promise<SlotTestResult> {
 
 function testMemorySlot(slotId: 'embedding' | 'rerank', deps: ModelRigTestDeps): SlotTestResult {
   const selection = slotId === 'embedding' ? deps.settings.defaultEmbeddingModel : deps.settings.defaultRerankModel
-  if (!selection || isChatboxProviderSafe(selection.provider)) {
+  if (!selection) {
+    return fail('No model is selected', 'Choose a model in Default Models.')
+  }
+  if (isChatboxProviderSafe(selection.provider)) {
     if (!deps.hasLicense) {
       return fail(
         'Chatbox AI is not activated',
@@ -150,12 +145,12 @@ async function testVoiceInputSlot(deps: ModelRigTestDeps): Promise<SlotTestResul
 }
 
 async function testParserSlot(deps: ModelRigTestDeps): Promise<SlotTestResult> {
-  const type = effectiveParserType(deps.settings, deps.isDesktopLike ? 'local' : 'chatbox-ai')
-  if (type === 'local') {
+  const type = effectiveParserType(deps.settings, deps.isDesktopLike ? 'local' : 'none')
+  if (type === 'local' || type === 'none') {
     return ok(0)
   }
   if (type === 'chatbox-ai') {
-    if (!deps.hasLicense && !deps.isDesktopLike) {
+    if (!deps.hasLicense) {
       return fail(
         'Chatbox AI is not activated',
         'Activate Chatbox AI for cloud parsing, or switch to local parsing on desktop.'
@@ -226,7 +221,10 @@ function testImageSlot(
       )
     picture = { provider: selected.provider, modelId: selected.model }
   }
-  if (!picture || isChatboxProviderSafe(picture.provider)) {
+  if (!picture) {
+    return fail('No image model is selected', 'Choose an image model in Default Models.')
+  }
+  if (isChatboxProviderSafe(picture.provider)) {
     if (!deps.hasLicense) {
       return fail('Chatbox AI is not activated', 'Activate Chatbox AI, or pick an image model from another provider.')
     }

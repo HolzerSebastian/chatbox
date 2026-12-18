@@ -11,6 +11,10 @@ import {
   modelScopeFileUrl,
 } from '../model-files'
 
+import { ORT_RUNTIME_FILES } from './runtime-files'
+
+export { ORT_RUNTIME_FILES } from './runtime-files'
+
 /** The INT8 ONNX export of intfloat/multilingual-e5-small (MIT), at the revision the model ID names. */
 const MODEL_REPO = 'Xenova/multilingual-e5-small'
 const MODEL_REVISION = '761b726dd34fb83930e26aab4e9ac3899aa1fa78'
@@ -42,19 +46,6 @@ const ORT_HOSTS = [
   `https://cdn.jsdelivr.net/npm/onnxruntime-web@${ORT_VERSION}/dist`,
   `https://registry.npmmirror.com/onnxruntime-web/${ORT_VERSION}/files/dist`,
 ]
-export const ORT_RUNTIME_FILES = [
-  {
-    name: 'ort-wasm-simd-threaded.wasm',
-    size: 14_239_897,
-    sha256: '3398c10d07d229bd91b364548e130e0e51a8e5704b88c7c083ebbeb78842dee2',
-  },
-  {
-    name: 'ort-wasm-simd-threaded.mjs',
-    size: 24_381,
-    sha256: 'e13f7f94fc51b4ca72b12faeb1ee95f4ace6dfbc8939bc718aabdc0a27c4299b',
-  },
-]
-
 export interface OnDeviceEmbeddingDirs {
   modelDir: string
   runtimeDir: string

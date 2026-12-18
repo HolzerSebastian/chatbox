@@ -116,7 +116,7 @@ describe('model rig slot settings', () => {
     expect(isSlotPresetOn('image', settings(), { provider: 'openai', modelId: 'gpt-image-1' })).toBe(false)
   })
 
-  test('applying Chatbox presets clears custom models and restores built-in parser and search', () => {
+  test('reset clears model selections and restores local parsing and Bing search', () => {
     const current = settings({
       defaultChatModel: { provider: 'openai', model: 'gpt-4.1' },
       extension: {
@@ -133,8 +133,8 @@ describe('model rig slot settings', () => {
       defaultRerankModel: undefined,
       voiceInputModel: undefined,
     })
-    expect(applyAllPresetsExtension(current).webSearch.provider).toBe('build-in')
-    expect(applyAllPresetsExtension(current).documentParser?.type).toBe('chatbox-ai')
+    expect(applyAllPresetsExtension(current).webSearch.provider).toBe('bing')
+    expect(applyAllPresetsExtension(current).documentParser?.type).toBe('local')
     expect(applyAllPresetsExtension(current).webSearch.tavilyApiKey).toBe('secret')
   })
 

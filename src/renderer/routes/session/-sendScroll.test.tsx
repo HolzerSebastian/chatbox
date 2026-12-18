@@ -135,7 +135,7 @@ vi.mock('@/platform', () => ({
 }))
 vi.mock('@/presentation/session/session-archive-notification', () => ({ showSessionArchiveUndo: vi.fn() }))
 vi.mock('@/stores/authInfoStore', () => ({ useAuthInfoStore: () => false }))
-vi.mock('@/stores/defaultChatModel', () => ({ applyChatboxLicenseDefaultModelToSession: vi.fn() }))
+vi.mock('@/stores/defaultChatModel', () => ({ applyDefaultChatModelToSession: vi.fn() }))
 vi.mock('@/stores/lastUsedModelStore', () => ({ lastUsedModelStore: {} }))
 vi.mock('@/stores/session/agent-mode', () => ({ useSessionAgentMode: () => ({ value: h.fullscreen ? 'on' : 'off' }) }))
 vi.mock('@/stores/session/crud', () => ({ switchCurrentSession: vi.fn() }))

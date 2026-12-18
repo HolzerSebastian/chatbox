@@ -39,11 +39,9 @@ export interface NativeWebSearchSettings {
   apiHost: string
 }
 
-// Web parity (defaults.ts extension.webSearch.provider): the Chatbox search API
-// is the default. Bare Bing scraping is unreliable from native HTTP clients --
-// without a real browser UA/cookies Bing serves a JS shell with zero results.
+// Keep native settings aligned with KID's Bing default. Search runs only after the user enables it.
 export const defaultNativeWebSearchSettings: NativeWebSearchSettings = {
-  provider: 'build-in',
+  provider: 'bing',
   apiKey: '',
   apiHost: '',
 }
@@ -383,9 +381,11 @@ async function searchNativeChatbox(
 ): Promise<NativeWebSearchResultItem[]> {
   const fetchFn = options.fetchFn ?? fetch
   const origin = resolveChatboxAPIOrigin(options.chatboxApiOrigin)
+  if (!options.licenseKey?.trim()) throw new Error('A Chatbox AI license is required for this search provider')
 
   const response = await fetchFn(`${origin}/api/tool/web-search`, {
     method: 'POST',
+    redirect: 'error',
     headers: {
       Authorization: options.licenseKey ?? '',
       'Content-Type': 'application/json',

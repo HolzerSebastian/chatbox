@@ -50,7 +50,7 @@ import {
 import platform from '@/platform'
 import type { BuiltInBrowser } from '@/platform/interfaces'
 import { showSessionArchiveUndo } from '@/presentation/session/session-archive-notification'
-import { applyChatboxLicenseDefaultModelToSession } from '@/stores/defaultChatModel'
+import { applyDefaultChatModelToSession } from '@/stores/defaultChatModel'
 import { lastUsedModelStore } from '@/stores/lastUsedModelStore'
 import { useSessionAgentMode } from '@/stores/session/agent-mode'
 import { switchCurrentSession } from '@/stores/session/crud'
@@ -307,10 +307,6 @@ function RouteComponent() {
   useEffect(() => {
     if (searchTarget) clearSessionSearchTarget(searchTarget)
   }, [searchTarget])
-  const licenseKey = useSettingsStore((s) => s.licenseKey)
-  const licenseDetail = useSettingsStore((s) => s.licenseDetail)
-  const licensePlanName = useSettingsStore((s) => s.licensePlanName)
-  const hasExpiredLicense = useSettingsStore((s) => s.hasExpiredLicense)
   const autoScrollNewMessagesToTop = useSettingsStore((s) => s.autoScrollNewMessagesToTop)
   const defaultPanelWidthPercent = useSettingsStore((s) => (s.messageLayout === 'bubble' ? 45 : 36))
   const widthFull = useUIStore((s) => s.widthFull)
@@ -644,17 +640,13 @@ function RouteComponent() {
     () => Boolean(currentSession && builtInTemplateSessionIds.has(currentSession.id) && welcomeCardMode !== 'none'),
     [currentSession, welcomeCardMode]
   )
+  const defaultChatModel = useSettingsStore((s) => s.defaultChatModel)
   const currentSessionWithDefaultModel = useMemo(() => {
     if (!currentSession || !builtInTemplateSessionIds.has(currentSession.id)) {
       return currentSession
     }
-    return applyChatboxLicenseDefaultModelToSession(currentSession, {
-      licenseKey,
-      hasExpiredLicense,
-      licenseDetail,
-      licensePlanName,
-    })
-  }, [currentSession, hasExpiredLicense, licenseDetail, licenseKey, licensePlanName])
+    return applyDefaultChatModelToSession(currentSession, defaultChatModel)
+  }, [currentSession, defaultChatModel])
   const goHome = useCallback(() => {
     navigate({ to: '/', replace: true })
   }, [navigate])

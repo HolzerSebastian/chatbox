@@ -513,6 +513,7 @@ async function createWindow() {
     icon: getAssetPath('icon.png'),
     webPreferences: {
       spellcheck: false,
+      devTools: !app.isPackaged,
       webSecurity: true,
       sandbox: true,
       contextIsolation: true,

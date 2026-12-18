@@ -29,6 +29,7 @@ describe('createAfetch', () => {
     })
 
     expect(fetchMock).toHaveBeenCalledWith(url, {
+      redirect: 'error',
       headers: {
         'chatbox-session-id': 'session-123',
         'chatbox-agent-mode': 'true',

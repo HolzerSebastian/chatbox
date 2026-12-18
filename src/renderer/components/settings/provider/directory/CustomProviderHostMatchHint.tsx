@@ -10,7 +10,7 @@ import type { ModelProviderType, ProviderModelInfo, ProviderSettings } from '@sh
 import { IconX } from '@tabler/icons-react'
 import { useQuery } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { v4 as uuidv4 } from 'uuid'
 import { ScalableIcon } from '@/components/common/ScalableIcon'
@@ -29,8 +29,6 @@ interface CustomProviderHostMatchHintProps {
   directoryListingId: string | undefined
 }
 
-const MATCH_DEBOUNCE_MS = 400
-
 export function CustomProviderHostMatchHint({
   providerId,
   providerType,
@@ -42,32 +40,41 @@ export function CustomProviderHostMatchHint({
 }: CustomProviderHostMatchHintProps) {
   const { t } = useTranslation()
   const navigate = useNavigate()
-  const [debouncedHost, setDebouncedHost] = useState(apiHost)
+  const [requestedApiHost, setRequestedApiHost] = useState<string>()
   const [dismissedSiteIds, setDismissedSiteIds] = useState<string[]>([])
   const [importing, setImporting] = useState(false)
 
-  useEffect(() => {
-    const timer = setTimeout(() => setDebouncedHost(apiHost), MATCH_DEBOUNCE_MS)
-    return () => clearTimeout(timer)
-  }, [apiHost])
-
-  const normalizedHost = extractMatchableDirectoryHost(debouncedHost)
+  const normalizedHost = extractMatchableDirectoryHost(apiHost)
 
   const matchQuery = useQuery({
     ...providerDirectoryMatchQuery(normalizedHost ?? ''),
-    enabled: Boolean(normalizedHost),
+    enabled: false,
   })
 
   const site = matchQuery.data
-  if (!site) return null
-  if (apiHost !== debouncedHost) return null
+  if (!normalizedHost) return null
+  if (requestedApiHost !== apiHost || !site) {
+    return (
+      <Button
+        variant="subtle"
+        size="compact-sm"
+        loading={requestedApiHost === apiHost && matchQuery.isFetching}
+        onClick={() => {
+          setRequestedApiHost(apiHost)
+          void matchQuery.refetch()
+        }}
+      >
+        {t('Look up this host in the online Chatbox provider directory')}
+      </Button>
+    )
+  }
   if (directoryListingId === site.id || dismissedSiteIds.includes(site.id)) return null
 
   const blank = isCustomProviderBlankForDirectoryFill({ apiHost, apiPath, models, endpoints, site })
   const keepsKey = directoryImportKeepsKeyFor(site, { apiHost, apiPath, type: providerType })
 
   const handleApply = () => {
-    if (importing || apiHost !== debouncedHost) return
+    if (importing || requestedApiHost !== apiHost) return
     setImporting(true)
     try {
       const currentSettings = settingsStore.getState()

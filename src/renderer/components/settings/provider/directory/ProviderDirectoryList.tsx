@@ -97,7 +97,7 @@ function SiteRow({ site, onOpen }: { site: DirectorySite; onOpen: () => void }) 
 export function ProviderDirectoryList() {
   const { t } = useTranslation()
   const navigate = useNavigate()
-  const query = useQuery(providerDirectoryQuery())
+  const query = useQuery({ ...providerDirectoryQuery(), enabled: false })
   const [search, setSearch] = useState('')
   const sites = useMemo(() => filterDirectorySites(query.data?.sites ?? [], search), [query.data, search])
 
@@ -115,7 +115,11 @@ export function ProviderDirectoryList() {
         value={search}
         onChange={(event) => setSearch(event.currentTarget.value)}
       />
-      {query.isPending ? (
+      {query.isPending && !query.isFetching ? (
+        <Button variant="light" onClick={() => void query.refetch()}>
+          {t('Load the online Chatbox provider directory')}
+        </Button>
+      ) : query.isPending ? (
         <Flex justify="center" py="xl" gap="xs" align="center">
           <Loader size="sm" />
           <Text fz={13} c="chatbox-tertiary">

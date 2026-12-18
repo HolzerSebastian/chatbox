@@ -81,6 +81,7 @@ async function requestJson(
 ): Promise<{ response: Response; payload: unknown }> {
   const response = await (options.fetchFn ?? fetch)(`${resolveChatboxAPIOrigin(options.apiOrigin)}${path}`, {
     ...init,
+    redirect: 'error',
     headers: { ...options.headers, ...init.headers },
     signal: options.signal as NativeFetchInit['signal'],
   } as NativeFetchInit)

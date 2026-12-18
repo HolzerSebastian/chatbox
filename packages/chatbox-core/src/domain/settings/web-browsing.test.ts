@@ -3,7 +3,7 @@ import { resolveWebBrowsing } from './web-browsing'
 
 describe('resolveWebBrowsing', () => {
   it.each([
-    { explicit: undefined, expected: true, provider: 'chatbox-ai' },
+    { explicit: undefined, expected: false, provider: 'chatbox-ai' },
     { explicit: undefined, expected: false, provider: 'openai' },
     { explicit: undefined, expected: false, provider: undefined },
     { explicit: true, expected: true, provider: 'openai' },

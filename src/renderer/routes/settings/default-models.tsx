@@ -189,7 +189,7 @@ export function RouteComponent() {
     picture?.provider ?? '',
     picture?.modelId ?? ''
   )
-  const preferredEditing = pictureEditing ?? picture
+  const preferredEditing = pictureEditing ?? (picture?.provider !== ModelProviderEnum.ChatboxAI ? picture : undefined)
   const editingSelection = resolveImageModelSelection(
     imageModelGroups,
     preferredEditing?.provider ?? '',
@@ -200,9 +200,6 @@ export function RouteComponent() {
   const [results, setResults] = useState(idleResults)
   const [running, setRunning] = useState(false)
   const runningRef = useRef(false)
-
-  const licenseKey = settings.licenseKey
-  const chatboxAIAutoText = licenseKey ? t('Auto (Use Chatbox AI)')! : t('None')!
 
   const chatboxImageGroups = useMemo(
     () => imageModelGroups.filter((group) => group.providerId === ModelProviderEnum.ChatboxAI),
@@ -293,23 +290,11 @@ export function RouteComponent() {
     const current = settingsStore.getState()
     setSettings({
       ...applyAllPresetsSettings(),
-      extension: applyAllPresetsExtension(current),
+      extension: applyAllPresetsExtension(current, getPlatformDefaultDocumentParser().type),
     })
-    const firstChatboxImage = filterImageModelGroups(imageModelGroups, 'generation').find(
-      (group) => group.providerId === ModelProviderEnum.ChatboxAI
-    )?.models[0]
-    const firstChatboxEditingImage = filterImageModelGroups(imageModelGroups, 'editing').find(
-      (group) => group.providerId === ModelProviderEnum.ChatboxAI
-    )?.models[0]
-    if (firstChatboxImage) {
-      setPictureModel(ModelProviderEnum.ChatboxAI, firstChatboxImage.modelId)
-    } else {
-      lastUsedModelStore.setState({ picture: undefined })
-    }
-    if (firstChatboxEditingImage) setPictureEditingModel(ModelProviderEnum.ChatboxAI, firstChatboxEditingImage.modelId)
-    else lastUsedModelStore.setState({ pictureEditing: undefined })
+    lastUsedModelStore.setState({ picture: undefined, pictureEditing: undefined })
     setResults(idleResults())
-  }, [imageModelGroups, setPictureModel, setPictureEditingModel, setSettings])
+  }, [setSettings])
 
   const setModelSlot = useCallback(
     (slotId: ModelSlotId, provider?: string, model?: string) => {
@@ -429,8 +414,6 @@ export function RouteComponent() {
                 }
                 chatboxImageGroups={chatboxImageGroups}
                 customImageGroups={customImageGroups}
-                licenseKey={licenseKey}
-                chatboxAIAutoText={chatboxAIAutoText}
                 running={running}
                 onTest={() => void testSlot(slotId)}
                 onSelectModel={(provider, model) => {
@@ -482,7 +465,7 @@ export function RouteComponent() {
           void NiceModal.show('confirm', {
             title: t('Reset model selections?'),
             message: t(
-              'This replaces your selections on this page with automatic models and Chatbox services. Your provider credentials are kept. Some services require Chatbox AI.'
+              'This clears your model selections and restores the default document parser and Bing search. Your provider credentials are kept.'
             ),
             confirmText: t('Reset selections'),
             cancelText: t('Cancel'),
@@ -507,8 +490,6 @@ function SlotCard(props: {
   picture?: { provider: string; modelId: string }
   chatboxImageGroups: ImageModelGroup[]
   customImageGroups: ImageModelGroup[]
-  licenseKey?: string
-  chatboxAIAutoText: string
   running: boolean
   onTest: () => void
   onSelectModel: (provider?: string, model?: string) => void
@@ -524,10 +505,9 @@ function SlotCard(props: {
   const imagePurpose =
     props.slotId === 'image-editing' ? 'editing' : props.slotId === 'image' ? 'generation' : undefined
   const autoText =
-    imagePurpose &&
-    !filterImageModelGroups([...props.chatboxImageGroups, ...props.customImageGroups], imagePurpose).length
+    imagePurpose && !filterImageModelGroups(props.customImageGroups, imagePurpose).length
       ? t('None')!
-      : autoTextForSlot(props.slotId, props.licenseKey, t, props.chatboxAIAutoText)
+      : autoTextForSlot(props.slotId, t)
   const modelText = displayTextForSlot(props, autoText, t)
 
   return (
@@ -799,16 +779,10 @@ function isModelSlot(slotId: ModelRigSlotId): slotId is ModelSlotId {
   return slotId === 'llm' || slotId === 'fast' || slotId === 'ocr' || slotId === 'embedding' || slotId === 'rerank'
 }
 
-function autoTextForSlot(
-  slotId: ModelRigSlotId,
-  licenseKey: string | undefined,
-  t: (key: string) => string,
-  chatboxAIAutoText: string
-) {
+function autoTextForSlot(slotId: ModelRigSlotId, t: (key: string) => string) {
   if (slotId === 'llm') return t('Auto (Use Last Used)')
   if (slotId === 'fast') return t('Auto (Use Chat Model)')
-  if (slotId === 'image' || slotId === 'image-editing') return licenseKey ? t('Chatbox AI / Image model') : t('None')
-  return chatboxAIAutoText
+  return t('None')
 }
 
 function displayTextForSlot(props: Parameters<typeof SlotCard>[0], autoText: string, t: (key: string) => string) {

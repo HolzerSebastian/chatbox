@@ -112,7 +112,7 @@ export function createAfetch(
     const retry = options.retry || 0
     for (let i = 0; i < retry + 1; i++) {
       try {
-        const res = await fetchImplementation(url, init)
+        const res = await fetchImplementation(url, isChatboxAPI(url) ? { ...init, redirect: 'error' } : init)
         // 状态码不在 200～299 之间，一般是接口报错了，这里也需要抛错后重试
         if (!res.ok) {
           const response = await res.text().catch((e: unknown) => {
@@ -281,6 +281,7 @@ export function createAuthenticatedAfetch(config: AuthenticatedAfetchConfig) {
     init = {
       ...init,
       headers: buildHeaders(tokens.accessToken),
+      redirect: 'error',
     }
 
     let requestError: BaseError | null = null

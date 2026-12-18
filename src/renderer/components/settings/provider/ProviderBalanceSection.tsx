@@ -83,12 +83,12 @@ export function ProviderBalanceSection({ providerId }: { providerId: string }) {
           <div className={styles.footer}>
             <div className={styles.status}>
               {status}
-              <Tooltip label={t('Refresh')}>
+              <Tooltip label={t('Check balance with provider')}>
                 <ActionIcon
                   size="sm"
                   variant="subtle"
                   color="chatbox-secondary"
-                  aria-label={t('Refresh')}
+                  aria-label={t('Check balance with provider')}
                   loading={loading}
                   disabled={paused}
                   onClick={() => void refresh()}

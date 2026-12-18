@@ -103,6 +103,23 @@ function createModel(
 }
 
 describe('ChatboxAI apiStyle fallback', () => {
+  it('rejects inference without a license before sending a request', async () => {
+    const dependencies = createDependencies()
+    const model = new TestChatboxAI(
+      {
+        licenseKey: '',
+        model: { modelId: 'deepseek-v4.1-flash', apiStyle: 'openai', type: 'chat' },
+        language: 'en',
+        dalleStyle: 'vivid',
+      },
+      { uuid: 'test' },
+      dependencies
+    )
+    await expect(model.chat([{ role: 'user', content: 'Local test' }], {})).rejects.toThrow()
+    expect(dependencies.request.fetchWithOptions).not.toHaveBeenCalled()
+    expect(dependencies.request.apiRequest).not.toHaveBeenCalled()
+  })
+
   it('retains gateway DeepSeek cached tokens in the shared model stream', async () => {
     const dependencies = createDependencies()
     vi.mocked(dependencies.request.fetchWithOptions).mockResolvedValue(

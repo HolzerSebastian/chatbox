@@ -49,17 +49,20 @@ it('shows the balance of the provider being edited with its details', async () =
     )
   )
   expect(screen.getByText('Balance')).toBeTruthy()
+  expect(fetchFn).not.toHaveBeenCalled()
+  fireEvent.click(screen.getByRole('button', { name: 'Check balance with provider' }))
   expect(await screen.findByText(/42\.18/)).toBeTruthy()
   expect(screen.getByText('Cash balance CN¥40.00 · Granted balance CN¥2.18')).toBeTruthy()
   expect(screen.getByText(/Last checked/)).toBeTruthy()
   expect(fetchFn).toHaveBeenCalledTimes(1)
-  fireEvent.click(screen.getByRole('button', { name: 'Refresh' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Check balance with provider' }))
   await vi.waitFor(() => expect(fetchFn).toHaveBeenCalledTimes(2))
 })
 
 it('shows the remaining key allowance and reports a failed refresh', async () => {
   state.providers = { openrouter: { apiKey: 'sk-fixture' } }
   renderSection('openrouter', vi.fn<typeof fetch>().mockResolvedValue(json({ error: 'denied' }, 401)))
+  fireEvent.click(screen.getByRole('button', { name: 'Check balance with provider' }))
   expect(await screen.findByRole('status')).toBeTruthy()
   expect(screen.getByText(/Key allowance/)).toBeTruthy()
 })
@@ -68,7 +71,7 @@ it('offers only the billing dashboard when the provider has no balance query', (
   state.providers = { openai: { apiKey: 'sk-fixture' } }
   const fetchFn = renderSection('openai')
   expect(screen.getByRole('button', { name: 'Billing dashboard' })).toBeTruthy()
-  expect(screen.queryByRole('button', { name: 'Refresh' })).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Check balance with provider' })).toBeNull()
   expect(fetchFn).not.toHaveBeenCalled()
 })
 

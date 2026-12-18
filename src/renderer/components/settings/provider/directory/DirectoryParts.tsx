@@ -1,3 +1,4 @@
+import { isRemoteResource } from '@/utils/remote-resource'
 import { Image, Text } from '@mantine/core'
 import {
   DIRECTORY_MIN_USERS,
@@ -14,7 +15,7 @@ import { StatusPill } from '@/components/settings/local-models/LocalModelsParts'
 
 export function DirectoryLogo({ id, name, url, size }: { id: string; name: string; url?: string; size: number }) {
   const [failed, setFailed] = useState(false)
-  if (!url || failed) {
+  if (!url || failed || isRemoteResource(url)) {
     return <CustomProviderIcon providerId={id} providerName={name} size={size} />
   }
   return (

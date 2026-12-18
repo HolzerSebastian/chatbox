@@ -27,6 +27,22 @@ const providers: ImageModelProvider[] = [
 const capabilities = { aspectRatio: { values: ['16:9'] }, inputReferences: { min: 1, max: 2 } }
 
 describe('shared image catalog', () => {
+  it('requires an explicit Chatbox AI model selection even when it is the only provider', () => {
+    const groups = [
+      {
+        providerId: ModelProviderEnum.ChatboxAI,
+        label: 'Chatbox AI',
+        models: [{ modelId: 'image', displayName: 'Image' }],
+      },
+    ]
+    expect(resolveImageModelSelection(groups, '', '')).toBeNull()
+    expect(resolveImageModelSelection(groups, ModelProviderEnum.ChatboxAI, 'previous-model')).toBeNull()
+    expect(resolveImageModelSelection(groups, ModelProviderEnum.ChatboxAI, 'image')).toEqual({
+      provider: ModelProviderEnum.ChatboxAI,
+      model: 'image',
+    })
+  })
+
   it('defaults old image models to both modes and respects each explicit checkbox', () => {
     expect(supportsImageModelPurpose({}, 'generation')).toBe(true)
     expect(supportsImageModelPurpose({}, 'editing')).toBe(true)

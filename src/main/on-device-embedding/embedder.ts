@@ -2,6 +2,8 @@ import { readFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { readVerifiedModelFile } from '../model-files'
+import { ORT_RUNTIME_FILES } from './runtime-files'
 
 export type EmbeddingInputType = 'query' | 'passage'
 
@@ -74,8 +76,12 @@ async function readBytes(file: string) {
 export async function loadEmbedder(modelDir: string, runtimeDir: string): Promise<Embedder> {
   const [ort, { Tokenizer }] = await Promise.all([import('onnxruntime-web'), import('@huggingface/tokenizers')])
   ort.env.wasm.numThreads = threadCount()
-  ort.env.wasm.wasmPaths = { mjs: pathToFileURL(path.join(runtimeDir, 'ort-wasm-simd-threaded.mjs')).href }
-  ort.env.wasm.wasmBinary = await readBytes(path.join(runtimeDir, 'ort-wasm-simd-threaded.wasm'))
+  const [wasm, loader] = ORT_RUNTIME_FILES
+  const loaderPath = path.join(runtimeDir, loader.name)
+  await readVerifiedModelFile({ ...loader, path: loaderPath })
+  const binary = await readVerifiedModelFile({ ...wasm, path: path.join(runtimeDir, wasm.name) })
+  ort.env.wasm.wasmPaths = { mjs: pathToFileURL(loaderPath).href }
+  ort.env.wasm.wasmBinary = new Uint8Array(binary.buffer, binary.byteOffset, binary.byteLength)
   const [model, tokenizerJson, tokenizerConfig] = await Promise.all([
     readBytes(path.join(modelDir, 'onnx/model_quantized.onnx')),
     readFile(path.join(modelDir, 'tokenizer.json'), 'utf8'),

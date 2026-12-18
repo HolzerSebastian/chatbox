@@ -97,9 +97,10 @@ function renderHint(props: HintProps) {
   return { ...view, rerenderHint: (next: HintProps) => view.rerender(hintElement(next, client)) }
 }
 
-async function flushDebounceAndQueries() {
+async function lookUpHost() {
   await act(async () => {
-    await vi.advanceTimersByTimeAsync(450)
+    fireEvent.click(screen.getByRole('button', { name: 'Look up this host in the online Chatbox provider directory' }))
+    await vi.advanceTimersByTimeAsync(1)
   })
 }
 
@@ -113,7 +114,7 @@ describe('CustomProviderHostMatchHint', () => {
     })),
   })
 
-  it('auto-fills a blank custom provider in place and keeps its API key', async () => {
+  it('looks up the hostname on request and keeps the API key when filling the same origin', async () => {
     vi.useFakeTimers()
     mocks.state.customProviders = [{ id: 'custom-1', name: 'My Relay', type: ModelProviderType.Claude, isCustom: true }]
     mocks.state.providers = {
@@ -122,7 +123,8 @@ describe('CustomProviderHostMatchHint', () => {
     mocks.fetchProviderDirectoryMatch.mockResolvedValue(singleHostSiteDetail)
 
     renderHint({ providerId: 'custom-1', apiHost: 'https://api.relay.example.com/v1' })
-    await flushDebounceAndQueries()
+    expect(mocks.fetchProviderDirectoryMatch).not.toHaveBeenCalled()
+    await lookUpHost()
 
     expect(mocks.fetchProviderDirectoryMatch).toHaveBeenCalledWith('api.relay.example.com', expect.anything())
     expect(screen.getByText('Matched Example Relay in provider directory')).toBeTruthy()
@@ -171,7 +173,7 @@ describe('CustomProviderHostMatchHint', () => {
       apiPath: '/custom/chat',
       models: [{ modelId: 'my-model', type: 'chat' }],
     })
-    await flushDebounceAndQueries()
+    await lookUpHost()
 
     expect(screen.getByText('Matched Example Relay in provider directory')).toBeTruthy()
     expect(
@@ -217,12 +219,12 @@ describe('CustomProviderHostMatchHint', () => {
     })
   })
 
-  it('hides the prompt while the API host input is ahead of the debounced value', async () => {
+  it('requires a new lookup after the API address changes', async () => {
     vi.useFakeTimers()
     mocks.fetchProviderDirectoryMatch.mockResolvedValue(siteDetail)
 
     const view = renderHint({ providerId: 'custom-1', apiHost: 'https://api.relay.example.com/v1' })
-    await flushDebounceAndQueries()
+    await lookUpHost()
     expect(screen.getByText('Matched Example Relay in provider directory')).toBeTruthy()
 
     act(() => {
@@ -236,7 +238,8 @@ describe('CustomProviderHostMatchHint', () => {
     mocks.fetchProviderDirectoryMatch.mockRejectedValue(new Error('Provider directory request failed with status 404'))
 
     renderHint({ providerId: 'custom-1', apiHost: 'https://api.relay.example.com/v1' })
-    await flushDebounceAndQueries()
+    expect(mocks.fetchProviderDirectoryMatch).not.toHaveBeenCalled()
+    await lookUpHost()
 
     expect(screen.queryByText('Matched Example Relay in provider directory')).toBeNull()
     expect(mocks.toast).not.toHaveBeenCalled()
@@ -250,7 +253,8 @@ describe('CustomProviderHostMatchHint', () => {
     })
 
     renderHint({ providerId: 'custom-1', apiHost: 'https://api.relay.example.com/v1' })
-    await flushDebounceAndQueries()
+    expect(mocks.fetchProviderDirectoryMatch).not.toHaveBeenCalled()
+    await lookUpHost()
 
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Auto-fill & import' }))
@@ -266,17 +270,17 @@ describe('CustomProviderHostMatchHint', () => {
     mocks.fetchProviderDirectoryMatch.mockResolvedValue(siteDetail)
 
     renderHint({ providerId: 'custom-1', apiHost: 'http://127.0.0.1:8080' })
-    await flushDebounceAndQueries()
+    expect(screen.queryByRole('button')).toBeNull()
     expect(mocks.fetchProviderDirectoryMatch).not.toHaveBeenCalled()
     cleanup()
 
     renderHint({ providerId: 'custom-1', apiHost: 'https://api.relay.example.com', directoryListingId: '1' })
-    await flushDebounceAndQueries()
+    await lookUpHost()
     expect(screen.queryByText('Matched Example Relay in provider directory')).toBeNull()
     cleanup()
 
     renderHint({ providerId: 'custom-1', apiHost: 'https://api.relay.example.com' })
-    await flushDebounceAndQueries()
+    await lookUpHost()
     expect(screen.getByText('Matched Example Relay in provider directory')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }))
     expect(screen.queryByText('Matched Example Relay in provider directory')).toBeNull()

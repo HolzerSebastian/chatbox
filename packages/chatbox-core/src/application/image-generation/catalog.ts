@@ -225,7 +225,7 @@ export function resolveImageModelSelection(
   ) {
     return { provider: selectedProvider, model: selectedModel }
   }
-  const group = eligibleGroups.find((group) => group.models.length)
+  const group = eligibleGroups.find((group) => group.providerId !== ModelProviderEnum.ChatboxAI && group.models.length)
   const model = group?.models[0]
   return group && model ? { provider: group.providerId, model: model.modelId } : null
 }

@@ -1,6 +1,6 @@
 import { z } from 'zod'
 
-export const DEFAULT_ENABLED_BUILTIN_SKILL_NAMES = ['vibedrop'] as const
+export const DEFAULT_ENABLED_BUILTIN_SKILL_NAMES: readonly string[] = []
 
 // ===== Skill Source Types =====
 

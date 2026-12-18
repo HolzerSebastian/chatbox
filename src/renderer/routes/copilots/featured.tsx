@@ -13,19 +13,30 @@ const PAGE_SIZE = 18
 
 function FeaturedCopilots() {
   const { t } = useTranslation()
-  const { tags } = useRemoteCopilotTags(true)
+  const [loadOnline, setLoadOnline] = useState(false)
+  const { tags } = useRemoteCopilotTags(loadOnline)
   const [selectedTag, setSelectedTag] = useState<string | undefined>()
   const { copilots, fetchNextPage, hasNextPage, isFetchingNextPage, isLoading } = useRemoteCopilotsByCursor(
     {
       limit: PAGE_SIZE,
       tag: selectedTag,
     },
-    true
+    loadOnline
   )
 
   const handleTagChange = useCallback((tag: string | undefined) => {
     setSelectedTag((prev) => (prev === tag ? undefined : tag))
   }, [])
+
+  if (!loadOnline) {
+    return (
+      <Stack align="start" p="sm">
+        <Button variant="light" onClick={() => setLoadOnline(true)}>
+          {t('Load online copilots from Chatbox')}
+        </Button>
+      </Stack>
+    )
+  }
 
   return (
     <Stack px="sm" py="xl" gap="lg" className="max-w-7xl">

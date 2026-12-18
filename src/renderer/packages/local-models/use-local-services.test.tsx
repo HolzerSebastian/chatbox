@@ -123,6 +123,8 @@ describe('useLocalServiceDiscovery', () => {
     serveOllama(['qwen3:8b', 'gemma3:4b'])
     const { result } = renderHook(() => useLocalServiceDiscovery({}))
 
+    expect(mocks.requests).toEqual([])
+    act(() => result.current.recheck())
     await waitFor(() => expect(result.current.state?.phase).toBe('done'))
     expect(result.current.state).toEqual({ phase: 'done', found: [{ service: ollama, modelCount: 2 }] })
     expect(mocks.requests).toContain('GET http://127.0.0.1:1234/api/v0/models')
@@ -130,13 +132,16 @@ describe('useLocalServiceDiscovery', () => {
 
   it('skips services that are already connected', async () => {
     const { result } = renderHook(() => useLocalServiceDiscovery({ ollama: { models: [{ modelId: 'qwen3:8b' }] } }))
+    expect(mocks.requests).toEqual([])
+    act(() => result.current.recheck())
     await waitFor(() => expect(result.current.state?.phase).toBe('done'))
     expect(mocks.requests.some((request) => request.includes(':11434'))).toBe(false)
   })
 
   it('starts a new pass on recheck', async () => {
     const { result } = renderHook(() => useLocalServiceDiscovery({}))
-    await waitFor(() => expect(result.current.state).toEqual({ phase: 'done', found: [] }))
+    expect(result.current.state).toBeNull()
+    expect(mocks.requests).toEqual([])
 
     serveOllama(['qwen3:8b'])
     act(() => result.current.recheck())
@@ -158,6 +163,8 @@ describe('empty service configuration', () => {
     expect(isServiceConfigured({})).toBe(false)
     mocks.requests.length = 0
     const { result } = renderHook(() => useLocalServiceDiscovery(providers))
+    expect(mocks.requests).toEqual([])
+    act(() => result.current.recheck())
     await waitFor(() => expect(result.current.state?.phase).toBe('done'))
     expect(mocks.requests.some((request) => request.includes(':11434'))).toBe(false)
   })
@@ -180,6 +187,8 @@ describe('service refresh ownership', () => {
     )
     const { result, unmount } = renderHook(() => useLocalServiceStatuses(providers), { wrapper })
     try {
+      expect(mocks.requests).toEqual([])
+      act(() => result.current[0].refresh())
       await waitFor(() => expect(mocks.requests).toContain('GET http://old:11434/api/tags'))
       const next = {
         ollama: { ...providers.ollama, ...(changed === 'host' ? { apiHost: 'http://new:11434' } : { useProxy: true }) },

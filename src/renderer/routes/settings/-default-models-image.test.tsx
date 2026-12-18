@@ -171,7 +171,7 @@ describe('Default image models', () => {
     )
   })
 
-  it('resets generation and editing selections to models with the corresponding checkbox enabled', () => {
+  it('clears both image selections even when there is a Chatbox license', () => {
     mocks.chatbox = true
     mocks.settings.licenseKey = 'test-license'
     render(
@@ -180,7 +180,7 @@ describe('Default image models', () => {
       </MantineProvider>
     )
     fireEvent.click(screen.getByRole('button', { name: 'Reset selections' }))
-    expect(mocks.models.getState().picture).toEqual({ provider: 'chatbox-ai', modelId: 'chatbox-generator' })
-    expect(mocks.models.getState().pictureEditing).toEqual({ provider: 'chatbox-ai', modelId: 'chatbox-editor' })
+    expect(mocks.models.getState().picture).toBeUndefined()
+    expect(mocks.models.getState().pictureEditing).toBeUndefined()
   })
 })

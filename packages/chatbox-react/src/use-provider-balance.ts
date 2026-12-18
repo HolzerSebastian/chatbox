@@ -5,7 +5,7 @@ export function useProviderBalance(target: ProviderBalanceTarget | undefined, fe
   const query = target?.query
   const balance = useQuery({
     queryKey: ['provider-balance', target?.providerId ?? '', query?.scopeId ?? ''],
-    enabled: !!query,
+    enabled: false,
     queryFn: ({ signal }) => {
       if (!query) throw new Error('Provider balance is unavailable')
       return query.load(fetchFn, signal)

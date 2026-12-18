@@ -3,7 +3,7 @@ import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { downloadModelFiles, type ModelFile } from './model-files'
+import { downloadModelFiles, type ModelFile, readVerifiedModelFile } from './model-files'
 
 let dir: string
 
@@ -29,7 +29,27 @@ function modelFile(name: string, content: Uint8Array): ModelFile {
 const serve = (files: Record<string, Uint8Array<ArrayBuffer>>) =>
   vi.fn(async (url: RequestInfo | URL) => new Response(files[path.basename(new URL(String(url)).pathname)]))
 
+describe('readVerifiedModelFile', () => {
+  it('rejects a modified runtime file even when its size is unchanged', async () => {
+    const content = new Uint8Array([1, 2, 3, 4])
+    const file = modelFile('runtime.mjs', content)
+    await writeFile(file.path, content)
+    expect(new Uint8Array(await readVerifiedModelFile(file))).toEqual(content)
+    await writeFile(file.path, new Uint8Array([1, 2, 3, 5]))
+    await expect(readVerifiedModelFile(file)).rejects.toThrow('failed integrity verification')
+  })
+})
+
 describe('downloadModelFiles', () => {
+  it('discards oversized downloads without reporting or installing the excess bytes', async () => {
+    const file = modelFile('weights.bin', new Uint8Array([1, 2, 3, 4]))
+    const fetchImpl = serve({ 'weights.bin': new Uint8Array(5) })
+    const progress = vi.fn()
+    await expect(downloadModelFiles(fetchImpl, [file], progress, 'failed')).rejects.toThrow('exceeds expected size')
+    expect(await readdir(dir)).toEqual([])
+    expect(progress.mock.calls).toEqual([[0]])
+  })
+
   it('reuses files whose content matches', async () => {
     const content = new Uint8Array([1, 2, 3, 4])
     const file = modelFile('weights.bin', content)

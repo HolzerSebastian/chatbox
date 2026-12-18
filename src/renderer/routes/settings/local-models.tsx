@@ -68,7 +68,7 @@ export function RouteComponent() {
     <SettingsPage
       title={t('Local Models')}
       description={t(
-        'Run chat, knowledge search, and speech recognition on this device or your own server. Data stays local and does not use Chatbox AI points.'
+        'Run chat, knowledge search, and speech recognition on this device or your own server. Remote services receive data when you use them.'
       )}
       action={<ConnectServiceMenu />}
     >
@@ -128,6 +128,8 @@ function Overview({
     <StatusDot tone="success">{t('Connected')}</StatusDot>
   ) : anyChecking ? (
     <StatusDot tone="brand">{t('Checking')}</StatusDot>
+  ) : statuses.some(({ snapshot }) => !snapshot) ? (
+    <StatusDot tone="neutral">{t('Not checked')}</StatusDot>
   ) : (
     <StatusDot tone="error">{t("Can't connect")}</StatusDot>
   )
@@ -324,7 +326,7 @@ function ChatModelsPanel({ statuses, panelRef }: { statuses: ServiceStatus[]; pa
   const [connecting, setConnecting] = useState<string | null>(null)
   const [creating, setCreating] = useState<string | null>(null)
   const ignoredIds = ignored.run === run ? ignored.ids : []
-  const isChecking = !state || state.phase === 'checking'
+  const isChecking = state?.phase === 'checking'
   const found =
     state?.phase === 'done'
       ? state.found.filter(
@@ -345,7 +347,11 @@ function ChatModelsPanel({ statuses, panelRef }: { statuses: ServiceStatus[]; pa
     }
   }
 
-  const scanAction = isChecking ? (
+  const scanAction = !state ? (
+    <Button variant="subtle" size="compact-sm" onClick={recheck}>
+      {t('Scan this device')}
+    </Button>
+  ) : isChecking ? (
     <span
       role="status"
       className="inline-flex items-center gap-1.5 text-xs text-chatbox-tint-tertiary whitespace-nowrap"
@@ -447,12 +453,16 @@ function ChatModelsPanel({ statuses, panelRef }: { statuses: ServiceStatus[]; pa
                   <Button variant="default" size="compact-xs" loading={serviceChecking} onClick={refresh}>
                     {t('Reconnect')}
                   </Button>
+                ) : !snapshot ? (
+                  <Button variant="default" size="compact-xs" loading={serviceChecking} onClick={refresh}>
+                    {t('Check connection')}
+                  </Button>
                 ) : (
                   <Button
                     variant="default"
                     size="compact-xs"
                     px={6}
-                    loading={serviceChecking && !!snapshot}
+                    loading={serviceChecking}
                     aria-label={t('Refresh {{name}} model list', { name: service.name })}
                     onClick={refresh}
                   >

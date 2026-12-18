@@ -268,10 +268,11 @@ export function ImageCreatorPage() {
   const [showMobileHistory, setShowMobileHistory] = useState(false)
   const generationSelection = resolveImageModelSelection(
     imageModelGroups,
-    picture?.provider ?? ModelProviderEnum.ChatboxAI,
+    picture?.provider ?? '',
     picture?.modelId ?? ''
   )
-  const preferredEditingModel = pictureEditing ?? picture
+  const preferredEditingModel =
+    pictureEditing ?? (picture?.provider !== ModelProviderEnum.ChatboxAI ? picture : undefined)
   const editingSelection = resolveImageModelSelection(
     imageModelGroups,
     preferredEditingModel?.provider ?? '',

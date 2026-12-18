@@ -32,6 +32,7 @@ async function postLicense(
   const fetchFn = options.fetchFn ?? fetch
   const response = await fetchFn(`${resolveChatboxAPIOrigin(options.apiOrigin)}${path}`, {
     method: 'POST',
+    redirect: 'error',
     headers: { 'Content-Type': 'application/json', ...options.headers },
     body: JSON.stringify(body),
     signal: options.signal as NativeFetchInit['signal'],
@@ -125,6 +126,7 @@ async function fetchLicenseDetail(
 ): Promise<NativeLicenseDetailResult> {
   const fetchFn = options.fetchFn ?? fetch
   const response = await fetchFn(`${resolveChatboxAPIOrigin(options.apiOrigin)}/api/license/detail/${endpoint}`, {
+    redirect: 'error',
     headers: { Authorization: licenseKey, ...options.headers },
     signal: options.signal as NativeFetchInit['signal'],
   } as NativeFetchInit)

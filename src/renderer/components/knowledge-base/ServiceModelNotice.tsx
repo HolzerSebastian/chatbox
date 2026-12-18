@@ -15,6 +15,14 @@ export function ServiceModelNotice({ embeddingModel }: { embeddingModel: string 
   const { t } = useTranslation()
   const { availability, recheck, isChecking } = useServiceModelAvailability(embeddingModel)
 
+  if (availability.state === 'unchecked' || availability.state === 'checking') {
+    return (
+      <Button variant="light" size="compact-sm" loading={isChecking} onClick={recheck}>
+        {t('Check embedding model with {{service}}', { service: availability.service.name })}
+      </Button>
+    )
+  }
+
   if (availability.state === 'service-unreachable') {
     const name = availability.service.name
     return (

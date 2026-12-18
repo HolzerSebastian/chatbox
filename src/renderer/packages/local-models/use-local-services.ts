@@ -50,7 +50,7 @@ export interface ServiceStatus {
 }
 
 /**
- * Live connection state and models of every configured service. Models the service reports are
+ * Connection state and models from the user’s last explicit check. Models the service reports are
  * added to its provider list so model pickers and knowledge bases can use them.
  */
 export function useLocalServiceStatuses(
@@ -75,6 +75,7 @@ export function useLocalServiceStatuses(
           }
           return snapshot
         },
+        enabled: false,
         staleTime: 30_000,
         refetchOnWindowFocus: false,
         retry: false,
@@ -95,8 +96,7 @@ export type DiscoveryState =
   | { phase: 'done'; found: Array<{ service: LocalServiceDefinition; modelCount: number }> }
 
 /**
- * Checks the default local address of every service that isn't connected yet. Runs when the page opens
- * and on `recheck()`; reports which service is being checked so the page can show progress.
+ * Checks unconfigured services at their default loopback addresses when the user starts a scan.
  */
 export function useLocalServiceDiscovery(providerSettings: Record<string, ProviderSettings | undefined>) {
   const [state, setState] = useState<DiscoveryState | null>(null)
@@ -106,6 +106,7 @@ export function useLocalServiceDiscovery(providerSettings: Record<string, Provid
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: `run` changes on recheck() to start a new pass
   useEffect(() => {
+    if (run === 0) return
     let cancelled = false
     const candidates = LOCAL_SERVICES.filter((service) => !isServiceConfigured(settingsRef.current[service.providerId]))
     const found: Array<{ service: LocalServiceDefinition; modelCount: number }> = []
@@ -166,6 +167,7 @@ export function isSameServiceModel(a: string, b: string): boolean {
 
 export type ServiceModelAvailability =
   | { state: 'not-service-model' }
+  | { state: 'unchecked'; service: LocalServiceDefinition; modelId: string }
   | { state: 'checking'; service: LocalServiceDefinition; modelId: string }
   | { state: 'available'; service: LocalServiceDefinition; modelId: string }
   | { state: 'service-unreachable'; service: LocalServiceDefinition; modelId: string }
@@ -186,14 +188,14 @@ export function useServiceModelAvailability(modelString: string | null | undefin
       ? localServiceQueryKey(service.providerId, apiHost, settings?.useProxy)
       : ['local-service-snapshot', 'none'],
     queryFn: () => (service ? probe(service, apiHost, settings?.useProxy) : Promise.resolve(null)),
-    enabled: !!service && !!modelId,
+    enabled: false,
     staleTime: 0,
     refetchOnWindowFocus: false,
     retry: false,
   })
   let availability: ServiceModelAvailability
   if (!service || !modelId) availability = { state: 'not-service-model' }
-  else if (!query.data) availability = { state: 'checking', service, modelId }
+  else if (!query.data) availability = { state: query.isFetching ? 'checking' : 'unchecked', service, modelId }
   else if (query.data.status === 'unreachable') availability = { state: 'service-unreachable', service, modelId }
   else if (query.data.models.some((model) => isSameServiceModel(model.modelId, modelId)))
     availability = { state: 'available', service, modelId }
