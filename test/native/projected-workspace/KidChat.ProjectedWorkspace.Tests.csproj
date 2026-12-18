@@ -8,5 +8,6 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../../native/mxc-runner/KidChat.MxcRunner.csproj" />
+    <Compile Include="../../../native/mxc-runner/ConfinementScopeLease.cs" Link="ConfinementScopeLease.cs" />
   </ItemGroup>
 </Project>

@@ -64,6 +64,30 @@ for the exact candidate. See [release acceptance](work-mode-release-acceptance.m
 See Microsoft's [notification callback](https://learn.microsoft.com/windows/win32/api/projectedfslib/nc-projectedfslib-prj_notification_cb)
 and [rename and hard-link notification contracts](https://learn.microsoft.com/windows/win32/api/projectedfslib/ne-projectedfslib-prj_notification).
 
+### End-to-end project file edit
+
+- The [project file edit probe](../../test/native/projected-workspace/ProjectFileEdit.cs)
+  stages one approved existing file from a native handle that verifies local
+  ancestors and file identity. The MXC workload reads the staged contents and
+  writes through a relative path. The original project is outside the granted
+  view and is read and written by the probe's host process.
+- After MXC completes, write-back compares both the original file identity
+  and bytes using the same handle it writes through. The probe passed on
+  Windows x64 for an approved update, an unchanged unapproved sibling, refusal
+  after a user content edit, and refusal after the original was replaced with a
+  different object containing identical bytes. The displaced file also kept
+  its contents.
+- The prototype supports in-place edits of one existing file up to 64 KiB in
+  an owned fixture. The host holds the staged file open throughout the command.
+  The destination write is in-place with best-effort restoration on an I/O
+  failure. Atomic, crash-safe write-back, staged replacements, new files, and
+  provider lifetime still need implementation and qualification before app
+  integration. The app launch path continues to refuse directory and writable
+  scopes.
+- Verification passed with `dotnet run --project test/native/projected-workspace/KidChat.ProjectedWorkspace.Tests.csproj -c Release --no-restore`.
+  The Windows x64 runner build passed with zero warnings or errors. The strict
+  Windows x64 reports below predate this probe and remain the application QA record.
+
 ### Strict Windows x64 source QA
 
 - Frozen source SHA-256 `423643398e8674c1f88dc5b44b582e6eeded6e63324c2b3f8e37353cfa8dc0d6`.
@@ -84,22 +108,65 @@ and [rename and hard-link notification contracts](https://learn.microsoft.com/wi
   verified Deny but timed out waiting for the file after Allow Once. Native,
   Python and the exact-source release gate all rejected the candidate.
 
+### Write-back interruption and workspace lifetime
+
+- The probe flushes a recovery record with the destination identity and both
+  versions before modifying the approved file. A separate process exited
+  before the destination write and again after flushing it. Both records
+  survived, and the observed destination contents matched each checkpoint.
+  This preserves the evidence needed for reconciliation. A power loss,
+  automated recovery, and atomic replacement remain unqualified.
+- The same projected workspace probe passed MXC cancellation and timeout with
+  a real child process. The child exited before the provider was released.
+  The separate provider-stop check returned exit 1. An already-running MXC
+  command could still read an owned, fully materialized fixture after the
+  provider stopped. The projection cannot serve as the only enforcement layer
+  when its provider fails.
+- A two-volume probe ran the edit and write-back without a projection provider.
+  Windows refused a cross-volume hard link between the owned fixtures, and
+  MXC edited the working copy. Distinct local volumes were verified by native
+  identity. The host test volumes are shared with other data, so this only
+  establishes the volume boundary and the edit flow.
+- The imported builder's vTPM protector could not be unwrapped. A separate
+  generation-2 recovery VM booted a copy of the active checkpoint disk with a
+  fresh vTPM. PowerShell Direct authenticated using the existing host-bound
+  credential. The guest reported Windows x64 build 26300.9974. The original VM
+  and its disks were preserved. The recovery disk retains the original base
+  disk as a read-only parent.
+- The dedicated-volume script passed in that guest on a newly created NTFS
+  VHDX. The earlier guest attempt exposed a .NET drive-root directory creation
+  error. The corrected source was staged in a new run and passed the edit,
+  cross-volume link refusal, write-back, and VHDX cleanup. Evidence is retained
+  in `test/output/windows-qa/KidChatSandbox-dedicated-volume-20261218-retry/`.
+- Extended the volume probe to use PowerShell, standalone Node, and installed
+  Python with private TEMP shared across three MXC invocations. The headless
+  recovery-guest run passed the basic volume checks but Windows PowerShell
+  exited with `0xC0000142` during startup. The same failure occurred after
+  matching the Windows environment and drive enumeration normally supplied by
+  the application. The interactive retry used the same source snapshot and
+  exited 0. All three runtimes shared the same private TEMP file, and the Node
+  and Python child processes completed. The temporary VHDX detached and the
+  owned scheduled task was removed. The log and exit receipt are retained in
+  `test/output/windows-qa/KidChatSandbox-dedicated-volume-runtimes-20261218-bootstrap/`.
+
 ### Next implementation and qualification
 
-1. Build the project view in an app-owned location. Bind backing reads to
-   validated local file handles, preserve relative paths and session TEMP, and
-   verify that existing files, links and reparse points remain within the
-   approved view. Keep the provider active until every workload descendant has
-   stopped, including after timeout, cancellation, and provider failure.
-   Validate commands that name the original workspace by absolute path as
-   well. The probe's private working directory exercises relative paths only.
+1. Integrate dedicated app-owned workspace volumes into the managed Windows
+   installation and MXC command path. The guest probe provisions a temporary
+   VHDX with an elevated QA task. Normal application commands need a trusted
+   provisioner that owns volume identity and lifecycle without a per-command
+   admin prompt. Bind backing reads to validated local file handles and keep the
+   volume attached until every workload descendant has stopped. The probe
+   establishes relative paths and stable TEMP. Raw commands that name an
+   original workspace by absolute path still need a compatible mapping or a
+   documented approval and path behavior.
 2. Implement approved write-back to the original project and exact approved
    files, including creation, atomic replacement and concurrent user edits.
    Verify that approved data persists across commands and that copy-back
    cannot change a different object or unapproved sibling. Preserve the original
    project path consistently in tool receipts.
-3. Verify compatibility on clean supported Windows installations, including
-   ProjFS availability and behavior where the project resides on ReFS. Run the
-   existing native confinement, Python and interactive UI suites on the exact
-   candidate. The [Windows QA runbook](../../scripts/windows-qa/README.md)
+3. Verify the integrated volume and project behavior on clean supported Windows
+   installations with NTFS and ReFS. Run the existing native confinement,
+   bundled Electron runtime, Python and interactive approval UI suites on the
+   exact candidate. The [Windows QA runbook](../../scripts/windows-qa/README.md)
    describes staging, execution and evidence collection.

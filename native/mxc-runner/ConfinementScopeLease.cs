@@ -9,8 +9,7 @@ using Microsoft.Win32.SafeHandles;
 // Exact files are bound to native identity and no-delete handles through use.
 internal sealed class ConfinementScopeLease : IDisposable
 {
-    private readonly List<SafeFileHandle> handles = [];
-    private readonly Dictionary<string, FileInformation> pinned = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, (SafeFileHandle Handle, FileInformation Information)> pinned = new(StringComparer.OrdinalIgnoreCase);
 
     public static ConfinementScopeLease Acquire(IEnumerable<string> readPaths, IEnumerable<string> writePaths,
         IReadOnlyDictionary<string, string> reviewedIdentities)
@@ -21,7 +20,7 @@ internal sealed class ConfinementScopeLease : IDisposable
             var writes = new HashSet<string>(writePaths.Select(Path.GetFullPath), StringComparer.OrdinalIgnoreCase);
             foreach (var path in readPaths.Concat(writes).Select(Path.GetFullPath).Distinct(StringComparer.OrdinalIgnoreCase))
             {
-                var information = lease.PinPath(path, writes.Contains(path));
+                var (_, information) = lease.PinPath(path, writes.Contains(path));
                 if ((information.Attributes & (uint)FileAttributes.Directory) != 0)
                     throw new ConfinementScopeRefusedException("directory_scope_unenforceable");
                 if (writes.Contains(path))
@@ -36,7 +35,7 @@ internal sealed class ConfinementScopeLease : IDisposable
             // handles remain alive, so a later rename cannot redirect the name.
             foreach (var (path, expected) in reviewedIdentities)
             {
-                var information = lease.PinPath(Path.GetFullPath(path), writable: false);
+                var (_, information) = lease.PinPath(Path.GetFullPath(path), writable: false);
                 if (!StringComparer.OrdinalIgnoreCase.Equals(expected, Identity(information)))
                     throw new ConfinementScopeRefusedException("reviewed_identity_changed");
             }
@@ -45,7 +44,23 @@ internal sealed class ConfinementScopeLease : IDisposable
         catch { lease.Dispose(); throw; }
     }
 
-    private FileInformation PinPath(string path, bool writable)
+    // The caller borrows the handle for reads or writes until the lease is disposed.
+    internal static ConfinementScopeLease OpenBoundFile(string path, bool writeData, out SafeFileHandle file, out string identity)
+    {
+        var lease = new ConfinementScopeLease();
+        try
+        {
+            var (handle, information) = lease.PinPath(Path.GetFullPath(path), writable: false, writeData);
+            if ((information.Attributes & (uint)FileAttributes.Directory) != 0 || information.NumberOfLinks != 1)
+                throw new ConfinementScopeRefusedException("exact_file_identity_refused");
+            file = handle;
+            identity = Identity(information);
+            return lease;
+        }
+        catch { lease.Dispose(); throw; }
+    }
+
+    private (SafeFileHandle Handle, FileInformation Information) PinPath(string path, bool writable, bool writeData = false)
     {
         var root = Path.GetPathRoot(path);
         if (root is null || root.StartsWith("\\\\") || new DriveInfo(root).DriveType != DriveType.Fixed)
@@ -58,28 +73,31 @@ internal sealed class ConfinementScopeLease : IDisposable
             current = Path.Combine(current, components[index]);
             // Ancestors may contain mutable siblings. Deny delete/rename only;
             // this does NOT prevent hard-link insertion and is not claimed to.
-            Pin(current, directory: index < components.Length - 1, writable: index < components.Length - 1 || writable);
+            var ancestor = index < components.Length - 1;
+            Pin(current, directory: ancestor, writable: ancestor || writable, writeData: !ancestor && writeData);
         }
         return pinned[path];
     }
 
-    private void Pin(string path, bool directory, bool writable)
+    private void Pin(string path, bool directory, bool writable, bool writeData = false)
     {
         if (pinned.ContainsKey(path)) return;
         // Attribute-only handles do not participate in Windows data-access
         // sharing checks and did not prevent rename in the active guest test.
         // FILE_READ_DATA / FILE_LIST_DIRECTORY makes no-delete sharing real.
-        const uint readAttributesAndData = 0x81, shareRead = 1, shareWrite = 2, openExisting = 3;
+        const uint readAttributesAndData = 0x81, writeFileData = 2, shareRead = 1, shareWrite = 2, openExisting = 3;
         const uint backupSemantics = 0x02000000, openReparsePoint = 0x00200000;
-        var handle = CreateFile(path, readAttributesAndData, shareRead | (writable ? shareWrite : 0), IntPtr.Zero,
+        var handle = CreateFile(path, readAttributesAndData | (writeData ? writeFileData : 0), shareRead | (writable ? shareWrite : 0), IntPtr.Zero,
             openExisting, backupSemantics | openReparsePoint, IntPtr.Zero);
         if (handle.IsInvalid) { handle.Dispose(); throw new ConfinementScopeRefusedException("identity_handle_unavailable"); }
-        handles.Add(handle);
         if (!GetFileInformationByHandle(handle, out var information) ||
             (information.Attributes & (uint)FileAttributes.ReparsePoint) != 0 ||
             (directory && (information.Attributes & (uint)FileAttributes.Directory) == 0))
+        {
+            handle.Dispose();
             throw new ConfinementScopeRefusedException("reparse_or_identity_refused");
-        pinned.Add(path, information);
+        }
+        pinned.Add(path, (handle, information));
     }
 
     // Node's Windows st_dev is not the native volume serial. Review and use
@@ -90,7 +108,7 @@ internal sealed class ConfinementScopeLease : IDisposable
     internal static string ReadIdentityText(string path)
     {
         using var lease = new ConfinementScopeLease();
-        return IdentityText(lease.PinPath(Path.GetFullPath(path), writable: false));
+        return IdentityText(lease.PinPath(Path.GetFullPath(path), writable: false).Information);
     }
 
     internal static string ReadIdentity(string path)
@@ -104,7 +122,11 @@ internal sealed class ConfinementScopeLease : IDisposable
         return FormattableString.Invariant($"{information.VolumeSerialNumber}:{index}:{birthNanoseconds}");
     }
 
-    public void Dispose() { foreach (var handle in handles.AsEnumerable().Reverse()) handle.Dispose(); handles.Clear(); }
+    public void Dispose()
+    {
+        foreach (var (handle, _) in pinned.Values.Reverse()) handle.Dispose();
+        pinned.Clear();
+    }
 
     [StructLayout(LayoutKind.Sequential)] private struct FileTime { public uint Low; public uint High; }
     [StructLayout(LayoutKind.Sequential)] private struct FileInformation
