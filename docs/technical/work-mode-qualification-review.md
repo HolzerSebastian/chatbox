@@ -34,9 +34,9 @@ and other-platform acceptance remain open. Current scripts and recreation steps
 are in [Windows QA orchestration](../../scripts/windows-qa/README.md); setup and
 failure evidence is under `test/output/windows-qa/`.
 
-The source branch remains `kid/feature/SmarterApproval`; `origin/HEAD` resolves
-to `origin/kid/main`, confirming the intended merge target. No merge or deployment
-was performed. The user confirmed x64 and ARM64 on Windows, macOS and Linux,
+The source branch remains `kid/feature/SmarterApproval`. The release workflow
+targets `kid/main`, the intended merge target. No merge or deployment was
+performed. The user confirmed x64 and ARM64 on Windows, macOS and Linux,
 selected main model `kidchat.responses.gpt-6.1-sol`, and deferred packaging because
 no disposable builder/deployment environment exists. Setup and a manual checklist
 are in [release acceptance](work-mode-release-acceptance.md).

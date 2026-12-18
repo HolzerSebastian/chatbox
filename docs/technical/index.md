@@ -33,8 +33,10 @@
 | [Work Mode qualification review](./work-mode-qualification-review.md) | Source QA evidence, remaining race/platform gaps and deferred deployment prerequisites |
 | [Work Mode security and deployment](./work-mode-security.md) | Containment guarantees, protected policy, trusted installation and qualification limits |
 | [Work Mode sandbox testing](./work-mode-sandbox-testing.md) | Runtime and approval prompts, strict source qualification and evidence interpretation |
+| [Remembered approvals](./remembered-approvals.md) | Approval scopes, timers, revocation and fresh consent |
 | [Fast Model assessment quality](./work-mode-assessment-quality.md) | Luna/Nano comparison, unnecessary reviews, conservative grades and live token accounting |
 | [Work Mode release acceptance](./work-mode-release-acceptance.md) | Release blockers, disposable builder setup, candidate hashes and manual package acceptance |
+| [Windows MXC implementation progress](./work-mode-mxc-progress.md) | Filesystem confinement work and Windows x64 verification results |
 | [构建与部署](./build-and-deployment.md) | 构建工具链、依赖管理、签名打包、CI/CD |
 | [自动更新系统](./auto-updater.md) | electron-updater 机制、状态管理、Feed URL Fallback、本地测试方法 |
 | [Sentry 错误上报](./sentry-error-reporting.md) | 错误覆盖范围、统一分类、采样降噪、去重与隐私规则 |

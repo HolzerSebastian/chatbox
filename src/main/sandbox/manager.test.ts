@@ -74,6 +74,7 @@ vi.mock('./mxc', () => ({
 }))
 
 import { spawnSync } from 'node:child_process'
+import { describeFileAccess } from './file-access'
 import {
   buildConfig,
   editFile,
@@ -100,24 +101,36 @@ function setPlatform(p: NodeJS.Platform) {
 
 test('an unenforceable MXC scope reports a policy refusal without issuing a host retry reference', async () => {
   setPlatform('win32')
-  const workDir = mkdtempSync(path.join(process.cwd(), '.tmp-scope-refusal-'))
+  const root = mkdtempSync(path.join(process.cwd(), '.tmp-scope-refusal-'))
+  const workDir = path.join(root, 'workspace')
+  const outsideDir = path.join(root, 'outside')
+  const target = path.join(outsideDir, 'new.txt')
+  mkdirSync(workDir)
+  mkdirSync(outsideDir)
   const sessionId = 'scope-refusal-test'
   scopeRefusal.enabled = true
   try {
     resetWindowsPowerShellResolutionCache()
     ;(spawnSync as unknown as ReturnType<typeof vi.fn>).mockReturnValue({ status: 0, stdout: '', stderr: '' })
     await initSandbox(workDir, sessionId)
-    const result = await runSandboxCommand({ sessionId, toolCallId: 'refused', command: 'Write-Output 1', shell: 'powershell' })
+    const result = await runSandboxCommand({
+      sessionId,
+      toolCallId: 'refused',
+      command: 'Write-Output 1',
+      shell: 'powershell',
+      fileAccesses: [describeFileAccess(target, 'write')],
+    })
     expect(result).toMatchObject({ exitCode: 125, policyRefused: true, errorCode: 'CONFINEMENT_SCOPE_REFUSED',
       sandbox: { denied: true, confidence: 'high' } })
     expect(result.retryOf).toBeUndefined()
+    expect(existsSync(target)).toBe(false)
   } finally {
     scopeRefusal.enabled = false
     ;(spawnSync as unknown as ReturnType<typeof vi.fn>).mockReset()
     resetWindowsPowerShellResolutionCache()
     setPlatform(originalPlatform)
     await resetSandbox(sessionId)
-    rmSync(workDir, { recursive: true, force: true })
+    rmSync(root, { recursive: true, force: true })
   }
 })
 

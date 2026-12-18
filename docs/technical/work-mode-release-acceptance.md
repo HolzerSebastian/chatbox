@@ -21,6 +21,27 @@ publish or deploy this source candidate.
 
 ## Blocking findings and release todo
 
+Use this checklist to track qualification of the Smarter Approval branch. Record
+the source commit, platform, commands and outcome for each verification round in
+[Windows MXC implementation progress](work-mode-mxc-progress.md).
+
+- [ ] Restore ordinary Windows MXC workspace reads and writes with enforceable
+  filesystem confinement. Pass the existing native confinement cases and the
+  separate identity lease suite, then pass strict Windows x64 source QA with
+  PowerShell, bundled Node, installed Python and the isolated approval UI.
+- [ ] Complete approval IPC runtime validation, sender/frame and session-ownership
+  checks, replay stress testing and handle-bound deletion. Qualify real Windows
+  policy changes, fallback, revocation and restart persistence, and enterprise
+  DNS/proxy/TLS in disposable installations.
+- [ ] Review the outstanding Fast Model classification finding and qualify live
+  unnecessary-prompt and corrective-retry rates beyond the bounded Sol/Luna sample.
+- [ ] Resolve signing, publisher and update feed configuration, Windows ARM64
+  installer prerequisites, and macOS notarization. Qualify signed installations,
+  upgrades, repairs and updates on Windows, macOS and Linux for x64 and ARM64.
+- [ ] Provision the ephemeral Windows MXC runner, require the source check on
+  `kid/main`, add native platform and package gates, and resolve or explicitly
+  review the remaining documentation checks.
+
 ### Connected disposable builder follow-up
 
 The disposable Windows workflow uses PowerShell Direct, guest-local NTFS storage

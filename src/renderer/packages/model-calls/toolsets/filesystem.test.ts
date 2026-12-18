@@ -78,7 +78,7 @@ vi.mock('./file-mutation-stats', async (importOriginal) => {
 })
 
 import platform from '@/platform'
-import { describeFileAccess, FileAccessApprovals, prepareMxcFileAccess } from '../../../../main/sandbox/file-access'
+import { describeFileAccess, FileAccessApprovals, validateMxcFileWrite } from '../../../../main/sandbox/file-access'
 import { runMxc } from '../../../../main/sandbox/mxc'
 import { buildFilesystemTools, SANDBOX_EDIT_RESULT_PREFIX } from './filesystem'
 
@@ -194,7 +194,7 @@ describe('filesystem write to sandbox-writable temp (/tmp)', () => {
         const { code } = args[0] as { code: string }
         const token = approvals.issue(1, 'scoped-write', 'tool-call-id', approvedCapability)
         const capability = approvals.consume(1, 'scoped-write', 'tool-call-id', token)
-        prepareMxcFileAccess(capability)
+        validateMxcFileWrite(capability)
         const result = await runMxc({
           argv: [process.execPath],
           script: code,

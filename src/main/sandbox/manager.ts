@@ -66,7 +66,7 @@ import {
 } from './attachment-seed-store'
 import { assertCommandIdentity } from './command-identity'
 import { buildSandboxStdinScript, stripCodesignNoise } from './exec-script'
-import { prepareMxcFileAccess } from './file-access'
+import { validateMxcFileWrite } from './file-access'
 import { buildSandboxReadScript } from './file-read'
 import { getLoginShellPath } from './login-shell-env'
 import {
@@ -1253,13 +1253,12 @@ export async function execCode(params: {
     )
     try {
       for (const capability of [params.fileAccess, ...(params.fileAccesses ?? [])])
-        if (capability) prepareMxcFileAccess(capability)
+        if (capability) validateMxcFileWrite(capability)
     } catch (error) {
-      log.warn('MXC scoped file preparation failed', error)
+      log.warn('MXC scoped file validation failed', error)
       return {
         stdout: '',
-        stderr:
-          'Could not prepare the approved file. Check that its parent directory exists and permits creation, and review the resource again.',
+        stderr: 'Could not revalidate the approved file. Review the resource and current policy before trying again.',
         exitCode: 1,
         errorCode: SANDBOX_EXEC_ERROR_CODES.SANDBOX_UNAVAILABLE,
         launchFailed: true,
