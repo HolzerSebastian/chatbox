@@ -65,6 +65,9 @@ export interface AttachmentAnalysisPort {
 export interface AttachmentPreparationOptions {
   agentMode?: boolean
   source?: 'pasted-text'
+  signal?: AbortSignal
+  onProgress?: (progress: { completed: number; total: number }) => void
+  parsedCacheSuffix?: string
 }
 
 export interface PreparedAttachment {

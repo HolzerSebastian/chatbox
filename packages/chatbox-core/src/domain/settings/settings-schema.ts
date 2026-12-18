@@ -33,6 +33,16 @@ export const DocumentParserConfigSchema = z.object({
 
 export type DocumentParserConfig = z.infer<typeof DocumentParserConfigSchema>
 
+export const BuiltInOcrConfigSchema = z.object({
+  provider: z.enum(['built-in', 'configured-model']),
+  mode: z.enum(['automatic', 'forced', 'disabled']),
+  language: z.enum(['latin', 'en']),
+  pdfDpi: z.number().int().min(96).max(300),
+  maxWorkers: z.number().int().min(1).max(4),
+})
+
+export type BuiltInOcrConfig = z.infer<typeof BuiltInOcrConfigSchema>
+
 export const DEFAULT_DOCUMENT_PARSER_CONFIG: DocumentParserConfig = {
   type: 'local',
 }
@@ -538,6 +548,7 @@ export const SettingsSchema = GlobalSessionSettingsSchema.extend({
     })
     .optional()
     .catch(undefined),
+  builtInOcr: BuiltInOcrConfigSchema.optional().catch(undefined),
   defaultEmbeddingModel: DefaultModelSelectionSchema,
   defaultRerankModel: DefaultModelSelectionSchema,
   // Unset means automatic: on-device recognition only, never a cloud service.

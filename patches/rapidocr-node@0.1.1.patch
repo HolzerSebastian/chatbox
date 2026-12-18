@@ -1,0 +1,6 @@
+diff --git a/dist/index.mjs b/dist/index.mjs
+--- a/dist/index.mjs
++++ b/dist/index.mjs
+@@ -804,1 +804,1 @@
+-			if (input.shape.length !== 4 || input.shape[1] !== CHANNELS || input.shape[2] !== IMAGE_HEIGHT) throw new Error("Recognition model input must have the PP-OCR shape [batch, 3, 48, width].");
++			if (input.shape.length !== 4 || input.shape[1] !== CHANNELS || typeof input.shape[2] === "number" && input.shape[2] !== IMAGE_HEIGHT) throw new Error("Recognition model input must have the PP-OCR shape [batch, 3, 48, width].");

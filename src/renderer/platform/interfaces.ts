@@ -217,7 +217,15 @@ export interface Platform extends Storage {
 
   ensureAutoLaunch(enable: boolean): Promise<void>
 
-  parseFileLocally(file: File): Promise<{ key?: string; isSupported: boolean; errorCode?: string }>
+  parseFileLocally(
+    file: File,
+    options?: import('@shared/built-in-ocr').OcrOperation
+  ): Promise<{ key?: string; isSupported: boolean; errorCode?: string }>
+  recognizeImage?(
+    dataUrl: string,
+    options?: import('@shared/built-in-ocr').OcrOperation
+  ): Promise<import('@shared/built-in-ocr').OcrImageResult>
+  getOcrSettings?(): Promise<{ config: import('@shared/types/settings').BuiltInOcrConfig; managed: boolean }>
   getLocalFilePath(file: File): string
   readLocalFileContent?(filePath: string): Promise<string | null>
   fsRead?(params: { filePath: string; offset?: number; limit?: number }): Promise<{

@@ -5,7 +5,7 @@ import { sentry } from '../adapters/sentry'
 import { getLogger } from '../util'
 import { getDatabase, getVectorStore, parseSQLiteTimestamp, withTransaction } from './db'
 import { isExpectedKnowledgeBaseFileStateError } from './error-reporting'
-import { readChunks, searchKnowledgeBase } from './file-loaders'
+import { cancelKnowledgeBaseOcr, getKnowledgeBaseOcrProgress, readChunks, searchKnowledgeBase } from './file-loaders'
 import { MineruParser, testMineruConnection } from './parsers'
 
 const log = getLogger('knowledge-base:ipc-handlers')
@@ -223,6 +223,8 @@ export function registerKnowledgeBaseHandlers() {
         }
 
         // 1. Delete associated files from kb_file
+        const files = await db.execute('SELECT id FROM kb_file WHERE kb_id = ? AND status = ?', [kbId, 'processing'])
+        for (const { id } of files.rows) cancelKnowledgeBaseOcr(Number(id))
         await db.execute({
           sql: 'DELETE FROM kb_file WHERE kb_id = ?',
           args: [kbId],
@@ -265,7 +267,7 @@ export function registerKnowledgeBaseHandlers() {
 
       const db = getDatabase()
       const rs = await db.execute({
-        sql: 'SELECT * FROM kb_file WHERE kb_id = ?',
+        sql: 'SELECT id, kb_id, filename, filepath, mime_type, file_size, chunk_count, total_chunks, status, error, created_at, parsed_remotely, parser_type FROM kb_file WHERE kb_id = ?',
         args: [kbId],
       })
       return rs.rows.map((row) => ({
@@ -277,6 +279,7 @@ export function registerKnowledgeBaseHandlers() {
         file_size: row.file_size || 0,
         chunk_count: row.chunk_count || 0,
         total_chunks: row.total_chunks || 0,
+        ocrProgress: getKnowledgeBaseOcrProgress(Number(row.id)),
         status: row.status,
         error: row.error,
         createdAt: parseSQLiteTimestamp(row.created_at as string),
@@ -334,7 +337,7 @@ export function registerKnowledgeBaseHandlers() {
 
       const db = getDatabase()
       const rs = await db.execute({
-        sql: 'SELECT * FROM kb_file WHERE kb_id = ? ORDER BY created_at DESC LIMIT ? OFFSET ?',
+        sql: 'SELECT id, kb_id, filename, filepath, mime_type, file_size, chunk_count, total_chunks, status, error, created_at, parsed_remotely, parser_type FROM kb_file WHERE kb_id = ? ORDER BY created_at DESC LIMIT ? OFFSET ?',
         args: [kbId, limit, offset],
       })
       return rs.rows.map((row) => ({
@@ -346,6 +349,7 @@ export function registerKnowledgeBaseHandlers() {
         file_size: row.file_size || 0,
         chunk_count: row.chunk_count || 0,
         total_chunks: row.total_chunks || 0,
+        ocrProgress: getKnowledgeBaseOcrProgress(Number(row.id)),
         status: row.status,
         error: row.error,
         createdAt: parseSQLiteTimestamp(row.created_at as string),
@@ -551,7 +555,7 @@ export function registerKnowledgeBaseHandlers() {
 
       // Reset file status to pending for reprocessing, also set use_remote_parsing flag
       await db.execute({
-        sql: 'UPDATE kb_file SET status = ?, error = NULL, chunk_count = 0, total_chunks = 0, processing_started_at = NULL, use_remote_parsing = ? WHERE id = ?',
+        sql: 'UPDATE kb_file SET status = ?, error = NULL, chunk_count = 0, total_chunks = 0, ocr_text = NULL, processing_started_at = NULL, use_remote_parsing = ? WHERE id = ?',
         args: ['pending', useRemoteParsing ? 1 : 0, fileId],
       })
 
@@ -598,6 +602,7 @@ export function registerKnowledgeBaseHandlers() {
         sql: 'UPDATE kb_file SET status = ?, processing_started_at = NULL WHERE id = ?',
         args: ['paused', fileId],
       })
+      cancelKnowledgeBaseOcr(fileId)
 
       log.info(`[IPC] File paused: ${file.filename} (id=${fileId})`)
       return { success: true }
@@ -675,6 +680,7 @@ export function registerKnowledgeBaseHandlers() {
           if (!file) {
             throw new Error('File not found')
           }
+          cancelKnowledgeBaseOcr(fileId)
 
           const indexName = `kb_${file.kb_id}`
 

@@ -52,9 +52,14 @@ async function initDB(db: Client) {
         error TEXT,
         created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
         processing_started_at DATETIME,
+        ocr_text TEXT,
         FOREIGN KEY (kb_id) REFERENCES knowledge_base(id)
       )`,
     ])
+    const columns = await db.execute('PRAGMA table_info(kb_file)')
+    if (!columns.rows.some((column) => column.name === 'ocr_text')) {
+      await db.execute('ALTER TABLE kb_file ADD COLUMN ocr_text TEXT')
+    }
     // Add total_chunks column if it doesn't exist (for existing databases)
     await db.batch([`ALTER TABLE kb_file ADD COLUMN total_chunks INTEGER DEFAULT 0`]).catch((error) => {
       if (error instanceof Error && !error.message.includes('duplicate column name')) {

@@ -228,6 +228,34 @@ describe('preprocessFile local parser fallback', () => {
     mockCleanupOrphanedBlobs.mockResolvedValue(0)
   })
 
+  it.each(['built_in_ocr_failed', undefined])('keeps desktop local PDF parsing offline (%s)', async (errorCode) => {
+    const platform = (await import('@/platform')).default
+    const old = platform.getOcrSettings
+    platform.getOcrSettings = vi.fn()
+    try {
+      if (errorCode) {
+        mockParseFileLocally.mockResolvedValueOnce({ isSupported: false, errorCode })
+      } else {
+        blobStore.set('empty-scan', '')
+        mockParseFileLocally.mockResolvedValueOnce({ isSupported: true, key: 'empty-scan' })
+      }
+      const controller = new AbortController()
+      const result = await prepareFileAttachment(
+        createFile('scan.pdf'),
+        { provider: '', modelId: '' },
+        { signal: controller.signal }
+      )
+      expect(result.error).toBe(errorCode ?? 'empty_attachment_content')
+      expect(mockParseFileLocally).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ signal: controller.signal })
+      )
+      expect(mockUploadAndCreateUserFile).not.toHaveBeenCalled()
+    } finally {
+      platform.getOcrSettings = old
+    }
+  })
+
   it.each(['local', 'chatbox-ai'] as const)(
     'parses mobile Office uploads locally with %s selected and no license',
     async (type) => {

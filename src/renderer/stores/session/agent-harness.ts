@@ -2,6 +2,7 @@ import { createMemoryToolContext, type MemoryToolContext } from '@chatbox/core/a
 import type { SessionContextBeforeTarget, SessionHeader } from '@chatbox/core/ports'
 import { type SessionResourceLibraryView, sessionFileResources } from '@chatbox/core/session/resource-library'
 import { buildAgentPersonaPrompt, buildMemoriesSection } from '@shared/agent-persona/prompt'
+import { resolveBuiltInOcr } from '@shared/built-in-ocr'
 import { buildContext, flattenToolCallPartsToText, selectMessagesBeforeTarget } from '@shared/context'
 import type { AttachmentPolicy } from '@shared/context/attachments'
 import type { AttachmentResolver } from '@shared/context/types'
@@ -288,11 +289,22 @@ export async function prepareAgentGenerationHarness(
 
   const infoParts: MessageContentParts = []
 
+  const builtIn = platform.recognizeImage ? resolveBuiltInOcr(globalSettings) : undefined
+  const mustUseOcr = !model.isSupportVision()
+  const forcedOcr = builtIn?.provider === 'built-in' && builtIn.mode === 'forced'
   if (
-    !model.isSupportVision() &&
+    (mustUseOcr || forcedOcr) &&
     promptMsgs.some((message) => message.contentParts.some((part) => part.type === 'image' && !part.ocrResult))
   ) {
-    const ocrResult = getOCRModel(globalSettings, configs, dependencies)
+    const ocrResult =
+      builtIn?.mode === 'disabled'
+        ? null
+        : builtIn?.provider === 'built-in'
+          ? {
+              providerName: 'Built-in OCR',
+              model: async (dataUrl: string) => (await platform.recognizeImage!(dataUrl, { signal })).text,
+            }
+          : getOCRModel(globalSettings, configs, dependencies, !builtIn)
     if (!ocrResult) {
       throw ChatboxAIAPIError.fromCodeName('model_not_support_image_2', 'model_not_support_image_2')
     }
@@ -301,12 +313,23 @@ export async function prepareAgentGenerationHarness(
     } catch (err) {
       throw new OCRError(ocrResult.providerName, err instanceof Error ? err : new Error(extractStreamErrorMessage(err)))
     }
-    infoParts.push({
-      type: 'info',
-      text: t('Current model {{modelName}} does not support image input, using OCR to process images', {
-        modelName: model.modelId,
-      }),
-    })
+    if (mustUseOcr)
+      infoParts.push({
+        type: 'info',
+        text: t('Current model {{modelName}} does not support image input, using OCR to process images', {
+          modelName: model.modelId,
+        }),
+      })
+  }
+  if (forcedOcr && !mustUseOcr) {
+    promptMsgs = promptMsgs.map((message) => ({
+      ...message,
+      contentParts: message.contentParts.flatMap((part) =>
+        part.type === 'image' && part.ocrResult
+          ? [part, { type: 'text' as const, text: `OCR result:\n${part.ocrResult}` }]
+          : [part]
+      ),
+    }))
   }
 
   const { promptMsgs: updatedMsgs, fallbackToolCallPart } = await applyLegacyToolFallback({

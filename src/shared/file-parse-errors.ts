@@ -15,6 +15,8 @@ export const LOCAL_PARSER_FILE_TOO_LARGE_ERROR = 'local_parser_file_too_large'
 
 /** File preprocessing completed without producing any readable attachment content. */
 export const EMPTY_ATTACHMENT_CONTENT_ERROR = 'empty_attachment_content'
+export const BUILT_IN_OCR_FAILED = 'built_in_ocr_failed'
+export const PARSING_CANCELLED = 'parsing_cancelled'
 
 /** Chatbox AI cloud parsing was requested, but no license key is configured. */
 export const CHATBOX_AI_PARSER_LICENSE_KEY_REQUIRED_ERROR = 'chatbox_ai_parser_license_key_required'
@@ -42,4 +44,6 @@ export const KNOWN_LOCAL_PARSER_ERROR_CODES: ReadonlySet<string> = new Set([
 export const NON_RECOVERABLE_LOCAL_PARSER_ERROR_CODES: ReadonlySet<string> = new Set([
   LOCAL_PARSER_PDF_PASSWORD_PROTECTED_ERROR,
   LOCAL_PARSER_FILE_TOO_LARGE_ERROR,
+  BUILT_IN_OCR_FAILED,
+  PARSING_CANCELLED,
 ])

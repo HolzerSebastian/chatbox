@@ -430,6 +430,15 @@ const InputBox = forwardRef<InputBoxRef, InputBoxProps>(
     const preConstructedMessageRef = useRef(preConstructedMessage)
     preConstructedMessageRef.current = preConstructedMessage
     const activeFilePreprocessingKeysRef = useRef(new Set<string>())
+    const ocrControllers = useRef(new Map<string, AbortController>())
+    const [ocrProgress, setOcrProgress] = useState<Record<string, { completed: number; total: number }>>({})
+    useEffect(() => {
+      const controllers = ocrControllers.current
+      return () => {
+        for (const controller of controllers.values()) controller.abort()
+        controllers.clear()
+      }
+    }, [])
     useEffect(() => {
       draftMessageIdRef.current = preConstructedMessage.draftMessageId
     }, [preConstructedMessage.draftMessageId])
@@ -1361,13 +1370,22 @@ const InputBox = forwardRef<InputBoxRef, InputBoxProps>(
     const startFilePreprocessing = (file: File, options: InsertFilesOptions = {}) => {
       const fileKey = StorageKeyGenerator.fileUniqKey(file)
       activeFilePreprocessingKeysRef.current.add(fileKey)
+      const controller = new AbortController()
+      ocrControllers.current.set(fileKey, controller)
 
       // 异步预处理文件，失败时标记为 error，并吞掉异常避免 Promise.all reject
       return sessionHelpers
         .prepareFileAttachment(
           file,
           { provider: model?.provider || '', modelId: model?.modelId || '' },
-          { agentMode: isAgentModeActive, source: options.source }
+          {
+            agentMode: isAgentModeActive,
+            source: options.source,
+            signal: controller.signal,
+            onProgress: (progress) => {
+              if (!controller.signal.aborted) setOcrProgress((current) => ({ ...current, [fileKey]: progress }))
+            },
+          }
         )
         .then(async (preprocessedFile) => {
           if (!activeFilePreprocessingKeysRef.current.has(fileKey)) {
@@ -1417,7 +1435,15 @@ const InputBox = forwardRef<InputBoxRef, InputBoxProps>(
           )
         })
         .finally(() => {
+          if (ocrControllers.current.get(fileKey) !== controller) return
+          ocrControllers.current.delete(fileKey)
           activeFilePreprocessingKeysRef.current.delete(fileKey)
+          setOcrProgress((current) => {
+            if (!(fileKey in current)) return current
+            const next = { ...current }
+            delete next[fileKey]
+            return next
+          })
         })
     }
 
@@ -2053,6 +2079,7 @@ const InputBox = forwardRef<InputBoxRef, InputBoxProps>(
                 {attachments?.map((file) => {
                   const fileKey = StorageKeyGenerator.fileUniqKey(file)
                   const status = preConstructedMessage.preprocessingStatus.files[fileKey]
+                  const reading = ocrProgress[fileKey]
                   const preprocessedFile = preConstructedMessage.preprocessedFiles.find(
                     (f) => StorageKeyGenerator.fileUniqKey(f.file) === fileKey
                   )
@@ -2101,7 +2128,9 @@ const InputBox = forwardRef<InputBoxRef, InputBoxProps>(
                             ? t('Still indexing')
                             : getSessionAttachmentStageLabel(indexingStage, t)
                         : status === 'processing'
-                          ? t('Preparing')
+                          ? reading
+                            ? t('Reading page {{completed}} of {{total}}', reading)
+                            : t('Preparing')
                           : undefined
                   return (
                     <FileMiniCard
@@ -2119,7 +2148,9 @@ const InputBox = forwardRef<InputBoxRef, InputBoxProps>(
                       }
                       statusText={statusText}
                       parserType={preprocessedFile?.parserType}
-                      progressValue={progressValue}
+                      progressValue={
+                        progressValue ?? (reading ? Math.round((reading.completed / reading.total) * 100) : undefined)
+                      }
                       isTakingLong={isSessionAttachmentTakingLong}
                       errorMessage={effectiveAttachmentError}
                       recoveryAction={recoveryAction}
@@ -2161,6 +2192,7 @@ const InputBox = forwardRef<InputBoxRef, InputBoxProps>(
                         fileKeysToRemove.add(StorageKeyGenerator.fileUniqKey(file))
                         for (const key of fileKeysToRemove) {
                           activeFilePreprocessingKeysRef.current.delete(key)
+                          ocrControllers.current.get(key)?.abort()
                         }
                         if (filePath && platform.cancelMineruParse) {
                           platform.cancelMineruParse(filePath).catch(() => {

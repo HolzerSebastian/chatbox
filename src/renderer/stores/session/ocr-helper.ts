@@ -16,10 +16,11 @@ import { createModelDependencies } from '@/adapters'
 export function getOCRModel(
   globalSettings: Settings,
   configs: { uuid: string },
-  dependencies: ModelDependencies
+  dependencies: ModelDependencies,
+  allowChatboxAIFallback = true
 ): { model: ModelInterface; providerName: string } | null {
   const hasUserOcrModel = !!(globalSettings.ocrModel?.provider && globalSettings.ocrModel?.model)
-  const hasLicenseKey = !!globalSettings.licenseKey
+  const hasLicenseKey = allowChatboxAIFallback && !!globalSettings.licenseKey
 
   if (!hasUserOcrModel && !hasLicenseKey) {
     return null
@@ -50,7 +51,7 @@ export function getOCRModel(
  */
 export async function ocrImagesInMessages(
   messages: Message[],
-  ocrModel: ModelInterface,
+  ocrModel: ModelInterface | ((dataUrl: string) => Promise<string>),
   sessionId: string,
   persistResult?: (messageId: string, storageKey: string, text: string) => Promise<void>
 ): Promise<void> {
@@ -91,11 +92,13 @@ export async function ocrImagesInMessages(
           { type: 'image' as const, image: imageData },
         ],
       }
-      const chatResult = await ocrModel.chat([ocrMsg], { sessionId })
-      const text = chatResult.contentParts
-        .filter((p) => p.type === 'text')
-        .map((p) => p.text)
-        .join('')
+      const text =
+        typeof ocrModel === 'function'
+          ? await ocrModel(imageData)
+          : (await ocrModel.chat([ocrMsg], { sessionId })).contentParts
+              .filter((p) => p.type === 'text')
+              .map((p) => p.text)
+              .join('')
 
       part.ocrResult = text
       if (text) await persistResult?.(messageId, storageKey, text)

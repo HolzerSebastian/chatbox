@@ -1,13 +1,17 @@
 import fs from 'node:fs'
 import type { ModelMessage } from 'ai'
+import type { OcrOperation } from '../../../shared/built-in-ocr'
 import {
   isEpubFilePath,
   isLegacyOfficeFilePath,
   isOfficeFilePath,
+  isPdfFilePath,
   isTextFilePath,
 } from '../../../shared/file-extensions'
 import type { DocumentParserType } from '../../../shared/types/settings'
 import { parseFile } from '../../file-parser'
+import { getOcrSettings, parseFileWithBuiltInOcr } from '../../ocr/local-parser'
+import { runBuiltInOcr } from '../../ocr/process'
 import { getVisionProvider } from '../model-providers'
 import type { DocumentParser, ParserFileMeta } from './types'
 
@@ -21,11 +25,15 @@ export class LocalParser implements DocumentParser {
 
   constructor(private kbId?: number) {}
 
-  async parse(filePath: string, meta: ParserFileMeta): Promise<string> {
+  async parse(filePath: string, meta: ParserFileMeta, options?: OcrOperation): Promise<string> {
     if (isLegacyOfficeFilePath(filePath)) {
       throw new Error(
         'Legacy Office formats (.doc/.xls/.ppt) are not supported by local parser. Please convert to .docx/.xlsx/.pptx or switch document parser to Chatbox AI.'
       )
+    }
+
+    if (isPdfFilePath(filePath) && options) {
+      return parseFileWithBuiltInOcr(filePath, options)
     }
 
     if (isOfficeFilePath(filePath)) {
@@ -33,6 +41,11 @@ export class LocalParser implements DocumentParser {
     }
 
     if (meta.mimeType.startsWith('image/')) {
+      const config = getOcrSettings()
+      if (config.mode === 'disabled') throw new Error('OCR is disabled in Document Parser settings')
+      if (config.provider === 'built-in' && options) {
+        return (await runBuiltInOcr({ kind: 'image', filePath }, config, options)).text
+      }
       return await this.parseImage(filePath, meta)
     }
 

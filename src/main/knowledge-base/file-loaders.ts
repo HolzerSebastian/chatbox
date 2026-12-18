@@ -2,6 +2,8 @@ import { setTimeout } from 'node:timers/promises'
 import type { Client } from '@libsql/client'
 import { MDocument } from '@mastra/rag'
 import { embedMany } from 'ai'
+import type { OcrOperation, OcrProgress } from '../../shared/built-in-ocr'
+import { isPdfFilePath } from '../../shared/file-extensions'
 import {
   KNOWLEDGE_BASE_MAX_PARSED_CONTENT_SIZE,
   KNOWLEDGE_BASE_PARSED_CONTENT_TOO_LARGE_ERROR,
@@ -10,6 +12,7 @@ import { rerank } from '../../shared/models/rerank'
 import { EMBEDDING_QUERY_PROVIDER_OPTIONS } from '../../shared/on-device-embedding'
 import type { DocumentParserConfig } from '../../shared/types/settings'
 import { sentry } from '../adapters/sentry'
+import { getOcrSettings } from '../ocr/local-parser'
 import { getLogger } from '../util'
 import { checkProcessingTimeouts, getDatabase, getVectorStore } from './db'
 import { isExpectedKnowledgeBaseRerankError } from './error-reporting'
@@ -18,17 +21,27 @@ import { getEmbeddingProvider, getRerankProvider } from './model-providers'
 import { getEffectiveParserConfig, type ParserFileMeta, parseFileWithRouter } from './parsers'
 
 const log = getLogger('knowledge-base:file-loaders')
+const activeOcr = new Map<number, { controller: AbortController; progress?: OcrProgress }>()
+
+export function cancelKnowledgeBaseOcr(fileId: number) {
+  activeOcr.get(fileId)?.controller.abort()
+}
+
+export function getKnowledgeBaseOcrProgress(fileId: number) {
+  return activeOcr.get(fileId)?.progress
+}
 
 // Parse file to MDocument using the parser router
 async function parseFileToDocumentWithRouter(
   filePath: string,
   fileMeta: ParserFileMeta,
   kbId: number,
-  parserConfig: DocumentParserConfig
-): Promise<{ document: MDocument; parserUsed: string }> {
+  parserConfig: DocumentParserConfig,
+  ocr?: OcrOperation
+) {
   log.info(`[FILE] Parsing ${fileMeta.filename} with ${parserConfig.type} parser`)
 
-  const result = await parseFileWithRouter(filePath, fileMeta, parserConfig, kbId)
+  const result = await parseFileWithRouter(filePath, fileMeta, parserConfig, kbId, ocr)
 
   log.info(`[FILE] Parse completed for ${fileMeta.filename}, parser used: ${result.parserUsed}`)
 
@@ -40,9 +53,7 @@ async function parseFileToDocumentWithRouter(
     throw new Error(KNOWLEDGE_BASE_PARSED_CONTENT_TOO_LARGE_ERROR)
   }
 
-  // Convert content to MDocument based on content type
-  const document = MDocument.fromText(result.content)
-  return { document, parserUsed: result.parserUsed }
+  return result
 }
 
 // Use mastra to parse, chunk, embed, and store files
@@ -61,15 +72,45 @@ export async function processFileWithMastra(
     const db = getDatabase()
 
     // Check current processing status and get processed chunk count
-    const fileRecord = await db.execute('SELECT chunk_count, total_chunks, status FROM kb_file WHERE id = ?', [
-      fileMeta.fileId,
-    ])
+    const fileRecord = await db.execute(
+      'SELECT chunk_count, total_chunks, status, ocr_text FROM kb_file WHERE id = ?',
+      [fileMeta.fileId]
+    )
     const currentChunkCount = (fileRecord.rows[0]?.chunk_count as number) || 0
     const currentTotalChunks = (fileRecord.rows[0]?.total_chunks as number) || 0
 
     // 1. Parse file using the parser router
-    const parseResult = await parseFileToDocumentWithRouter(filePath, fileMeta, kbId, parserConfig)
-    const doc = parseResult.document
+    const savedText = fileRecord.rows[0]?.ocr_text
+    const eligible =
+      parserConfig.type === 'local' && (isPdfFilePath(filePath) || fileMeta.mimeType.startsWith('image/'))
+    const config = eligible ? getOcrSettings() : undefined
+    const useOcr = config?.provider === 'built-in' && config.mode !== 'disabled' && currentChunkCount === 0
+    let parseResult: Awaited<ReturnType<typeof parseFileToDocumentWithRouter>>
+    if (parserConfig.type === 'local' && typeof savedText === 'string') {
+      parseResult = { content: savedText, parserUsed: 'local' }
+    } else if (useOcr) {
+      const job: NonNullable<ReturnType<typeof activeOcr.get>> = { controller: new AbortController() }
+      activeOcr.set(fileMeta.fileId, job)
+      try {
+        parseResult = await parseFileToDocumentWithRouter(filePath, fileMeta, kbId, parserConfig, {
+          signal: job.controller.signal,
+          onProgress: (progress) => {
+            job.progress = progress
+          },
+        })
+        job.controller.signal.throwIfAborted()
+        const saved = await db.execute({
+          sql: 'UPDATE kb_file SET ocr_text = ? WHERE id = ? AND status = ?',
+          args: [parseResult.content, fileMeta.fileId, 'processing'],
+        })
+        if (!saved.rowsAffected) return
+      } finally {
+        activeOcr.delete(fileMeta.fileId)
+      }
+    } else {
+      parseResult = await parseFileToDocumentWithRouter(filePath, fileMeta, kbId, parserConfig)
+    }
+    const doc = MDocument.fromText(parseResult.content)
     const parserUsed = parseResult.parserUsed
 
     // Update parser_type in database
@@ -113,6 +154,10 @@ export async function processFileWithMastra(
     // 3. Check if processing is already complete
     if (currentChunkCount >= allChunks.length) {
       log.info(`[FILE] File already fully processed: ${fileMeta.filename} (id=${fileMeta.fileId})`)
+      await db.execute({
+        sql: 'UPDATE kb_file SET status = ?, processing_started_at = NULL, ocr_text = NULL WHERE id = ? AND status = ?',
+        args: ['done', fileMeta.fileId, 'processing'],
+      })
       return
     }
 
@@ -206,10 +251,11 @@ export async function processFileWithMastra(
     )
     // Mark as done and clear processing timestamp
     await db.execute({
-      sql: 'UPDATE kb_file SET status = ?, processing_started_at = NULL WHERE id = ?',
-      args: ['done', fileMeta.fileId],
+      sql: 'UPDATE kb_file SET status = ?, processing_started_at = NULL, ocr_text = NULL WHERE id = ? AND status = ?',
+      args: ['done', fileMeta.fileId, 'processing'],
     })
   } catch (error: unknown) {
+    if (error instanceof Error && error.name === 'AbortError') return
     const errMsg =
       error instanceof Error
         ? error.message
@@ -321,8 +367,8 @@ async function processPendingFiles() {
         const rawErrorMessage = err instanceof Error ? err.message : String(err)
         const errorMessage = normalizeKnowledgeBaseFileError(rawErrorMessage)
         await db.execute({
-          sql: 'UPDATE kb_file SET status = ?, error = ?, processing_started_at = NULL WHERE id = ?',
-          args: ['failed', errorMessage, file.id],
+          sql: 'UPDATE kb_file SET status = ?, error = ?, processing_started_at = NULL WHERE id = ? AND status = ?',
+          args: ['failed', errorMessage, file.id, 'processing'],
         })
 
         // Report individual file processing failures

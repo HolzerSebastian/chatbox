@@ -10,6 +10,7 @@ import {
 import NiceModal from '@ebay/nice-modal-react'
 import { Anchor, Button, Flex, Stack, Text, Title } from '@mantine/core'
 import { TestId } from '@shared/automation/testids'
+import { resolveBuiltInOcr } from '@shared/built-in-ocr'
 import { SystemProviders } from '@shared/defaults'
 import { supportsModelVision } from '@shared/models/capabilities'
 import type { ProviderModelInfo } from '@shared/types'
@@ -212,6 +213,21 @@ export function RouteComponent() {
       hasLicense: Boolean(settingsStore.getState().licenseKey),
       isDesktopLike: platform.isDesktopLike,
       pingChat,
+      testLocalOcr: platform.recognizeImage
+        ? async () => {
+            const sample = document.createElement('canvas')
+            sample.width = 480
+            sample.height = 100
+            const context = sample.getContext('2d')!
+            context.fillStyle = '#fff'
+            context.fillRect(0, 0, sample.width, sample.height)
+            context.fillStyle = '#000'
+            context.font = '36px sans-serif'
+            context.fillText('Sample text 123', 25, 62)
+            const { text } = await platform.recognizeImage!(sample.toDataURL(), { signal: AbortSignal.timeout(30_000) })
+            if (!text.includes('123')) throw new Error('Built-in OCR did not read the test image')
+          }
+        : undefined,
       testMineru: async (token: string) => {
         const result = await platform.getKnowledgeBaseController().testMineruConnection(token)
         return result.success
@@ -478,7 +494,10 @@ function SlotCard(props: {
   const Icon = SLOT_ICONS[props.slotId]
   const modelSlot = isModelSlot(props.slotId) ? props.slotId : undefined
   const selection = modelSlot ? getSlotModelRef(modelSlot, settings) : undefined
-  const autoText = autoTextForSlot(props.slotId, props.licenseKey, t, props.chatboxAIAutoText)
+  const ocr = props.slotId === 'ocr' && platform.getOcrSettings ? resolveBuiltInOcr(settings) : undefined
+  const localOcrLabel =
+    ocr?.mode === 'disabled' ? t('Disabled') : ocr?.provider === 'built-in' ? t('Built-in OCR') : undefined
+  const autoText = ocr ? t('None') : autoTextForSlot(props.slotId, props.licenseKey, t, props.chatboxAIAutoText)
   const modelText = displayTextForSlot(props, autoText, t)
 
   return (
@@ -516,9 +535,15 @@ function SlotCard(props: {
       </Flex>
 
       <Flex align="center" gap="xs" wrap="wrap">
-        <fieldset className="w-full sm:w-[320px] min-w-0 m-0 p-0 border-0 [&>button]:w-full" disabled={props.running}>
-          <SlotSelector {...props} selection={selection} autoText={autoText} modelText={modelText} />
-        </fieldset>
+        {localOcrLabel ? (
+          <Text size="sm" fw={500}>
+            {localOcrLabel}
+          </Text>
+        ) : (
+          <fieldset className="w-full sm:w-[320px] min-w-0 m-0 p-0 border-0 [&>button]:w-full" disabled={props.running}>
+            <SlotSelector {...props} selection={selection} autoText={autoText} modelText={modelText} />
+          </fieldset>
+        )}
         <Button
           variant="default"
           size="sm"
@@ -526,22 +551,32 @@ function SlotCard(props: {
           disabled={props.running || props.result.status === 'testing'}
           aria-label={t('Check {{name}}', { name: props.name })}
         >
-          {t(isConnectionCheck(props.slotId, selection, props.parser) ? 'Test connection' : 'Check configuration')}
+          {t(
+            ocr?.mode === 'disabled'
+              ? 'Check configuration'
+              : localOcrLabel
+                ? 'Test OCR'
+                : isConnectionCheck(props.slotId, selection, props.parser)
+                  ? 'Test connection'
+                  : 'Check configuration'
+          )}
         </Button>
         <SlotStatus result={props.result} connection={isConnectionCheck(props.slotId, selection, props.parser)} />
       </Flex>
 
-      <Text size="xs" c="chatbox-tertiary">
-        {t(
-          sourceForSlot(
-            props.slotId,
-            props.slotId === 'image' ? props.picture?.provider : selection?.provider,
-            settings,
-            props.parser
-          )
-        )}
-      </Text>
-      {props.slotId === 'parser' && (
+      {!localOcrLabel && (
+        <Text size="xs" c="chatbox-tertiary">
+          {t(
+            sourceForSlot(
+              props.slotId,
+              props.slotId === 'image' ? props.picture?.provider : selection?.provider,
+              settings,
+              props.parser
+            )
+          )}
+        </Text>
+      )}
+      {(props.slotId === 'parser' || props.slotId === 'ocr') && (
         <Button
           component={Link}
           to="/settings/document-parser"
@@ -549,7 +584,7 @@ function SlotCard(props: {
           size="compact-xs"
           className="self-start"
         >
-          {t('Document parser settings')}
+          {t(props.slotId === 'ocr' ? 'OCR settings' : 'Document parser settings')}
         </Button>
       )}
       {props.slotId === 'search' && (

@@ -55,6 +55,7 @@ allowBuilds:
   esbuild: false
   msw: false
   protobufjs: false
+  onnxruntime-node: false
 
 overrides:
   "@tanstack/router-generator": 1.120.15
@@ -65,6 +66,7 @@ overrides:
   convict: ">=6.2.5"
   fast-xml-parser: ">=5.5.7"
   shell-quote: 1.10.0
+  rapidocr-node>onnxruntime-node: 1.23.2
 
 patchedDependencies:
   "@capacitor-community/sqlite@7.0.3": patches/@capacitor-community__sqlite@7.0.3.patch
@@ -73,3 +75,4 @@ patchedDependencies:
   fflate@0.8.3: patches/fflate@0.8.3.patch
   libsql@0.5.22: patches/libsql@0.5.22.patch
   mdast-util-gfm-autolink-literal@2.0.1: patches/mdast-util-gfm-autolink-literal@2.0.1.patch
+  rapidocr-node@0.1.1: patches/rapidocr-node@0.1.1.patch

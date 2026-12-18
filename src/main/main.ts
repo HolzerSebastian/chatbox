@@ -46,7 +46,7 @@ import * as sourceMapSupport from 'source-map-support'
 import type { ShortcutSetting } from 'src/shared/types'
 import { applyDevLaunchHashToUrl, buildDevLaunchHash, parseDevLaunchOptions } from '../shared/dev-launch'
 import type { FileEditRequest } from '../shared/file-edits'
-import { KNOWN_LOCAL_PARSER_ERROR_CODES } from '../shared/file-parse-errors'
+import { BUILT_IN_OCR_FAILED, KNOWN_LOCAL_PARSER_ERROR_CODES, PARSING_CANCELLED } from '../shared/file-parse-errors'
 import { startChatboxAPIOriginProbing } from '../shared/request/chatboxai_pool'
 import { VIEW_IMAGE_MAX_READ_BYTES } from '../shared/tools/view-image'
 import { setErrorScopeTags } from '../shared/utils/sentry_policy'
@@ -70,6 +70,10 @@ import { mainModelRegistry } from './model-registry'
 import { registerOAuthHandlers } from './oauth'
 import { registerOnDeviceEmbeddingHandlers } from './on-device-embedding/ipc-handlers'
 import { stopEmbeddingWorker } from './on-device-embedding/process'
+import { registerOcrHandlers, withOcrRequest } from './ocr/ipc'
+import { parseFileWithBuiltInOcr } from './ocr/local-parser'
+import { managedOcrSettings } from './ocr/managed-settings'
+import { stopOcrWorkers } from './ocr/process'
 import * as proxy from './proxy'
 import { getMainRuntimePolicy } from './qa-runtime'
 import { getQaWindowPlacementMode, resolveQaWindowBounds } from './qa-window'
@@ -823,6 +827,7 @@ if (quitForInstallRequested) {
         mcpIpc.closeAllTransports()
         stopQwen3AsrWorker()
         stopEmbeddingWorker()
+        stopOcrWorkers()
         destroyTray()
       })
       app.on('before-quit', (event) => {
@@ -881,8 +886,10 @@ app.on('open-url', async (_event, url) => {
 
 registerFileTransferIpc()
 registerTokenUsageHandlers()
+registerOcrHandlers()
 
 ipcMain.handle('getStoreValue', (event, key) => {
+  if (key === 'settings' && managedOcrSettings) return getSettings()
   return store.get(key)
 })
 ipcMain.handle('setStoreValue', (event, key, dataJson) => {
@@ -1047,15 +1054,26 @@ ipcMain.handle('ensureAutoLaunch', (event, enable: boolean) => {
 })
 
 ipcMain.handle('parseFileLocally', async (event, dataJSON: string) => {
-  const params: { filePath: string } = JSON.parse(dataJSON)
+  const params: { filePath: string; builtInOcr?: boolean; requestId?: string } = JSON.parse(dataJSON)
   try {
-    const data = await parseFile(params.filePath)
+    const data = params.builtInOcr
+      ? await withOcrRequest(event.sender, params.requestId, (options) =>
+          parseFileWithBuiltInOcr(params.filePath, options)
+        )
+      : await parseFile(params.filePath)
     return JSON.stringify({ text: data, isSupported: true })
   } catch (e) {
     log.error(`parseFileLocally failed: "${params.filePath}"`, e)
     // Forward a known parser error code (e.g. password-protected / too large) so
     // the renderer can show an accurate message; keep other errors generic.
-    const errorCode = e instanceof Error && KNOWN_LOCAL_PARSER_ERROR_CODES.has(e.message) ? e.message : undefined
+    const errorCode =
+      e instanceof Error && KNOWN_LOCAL_PARSER_ERROR_CODES.has(e.message)
+        ? e.message
+        : e instanceof Error && e.name === 'AbortError'
+          ? PARSING_CANCELLED
+          : params.builtInOcr
+            ? BUILT_IN_OCR_FAILED
+            : undefined
     return JSON.stringify({ isSupported: false, errorCode })
   }
 })

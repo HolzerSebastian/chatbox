@@ -371,6 +371,7 @@ export interface KnowledgeBaseFile {
   file_size: number
   chunk_count: number
   total_chunks: number
+  ocrProgress?: import('./built-in-ocr').OcrProgress
   status: string
   error: string
   createdAt: number

@@ -68,8 +68,9 @@ export class AttachmentService {
    * implement reporting or storage-quota recovery at the composition boundary.
    */
   async prepareOrThrow(asset: PickedAsset, options: AttachmentPreparationOptions = {}): Promise<PreparedAttachment> {
-    const storageKey = asset.id
-    const rawStorageKey = `${storageKey}_raw`
+    options.signal?.throwIfAborted()
+    const storageKey = options.parsedCacheSuffix ? `${asset.id}_${options.parsedCacheSuffix}` : asset.id
+    const rawStorageKey = `${asset.id}_raw`
     const storesRaw = !isTextFilePath(asset.name) || isHtmlFilePath(asset.name)
 
     const existingContent = await this.dependencies.blobs.get(storageKey).catch(() => null)
@@ -108,6 +109,7 @@ export class AttachmentService {
     }
 
     const parsed = await this.dependencies.parser.parse(asset, options)
+    options.signal?.throwIfAborted()
     if (parsed.content) {
       await this.dependencies.blobs.set(storageKey, parsed.content)
     }

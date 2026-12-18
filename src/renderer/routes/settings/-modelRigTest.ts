@@ -1,4 +1,5 @@
 import { isSystemVoiceInput, type SystemSpeechStatus } from '@chatbox/core/domain/settings'
+import { resolveBuiltInOcr } from '@shared/built-in-ocr'
 import { resolveNativeWebSearchApiKey } from '@shared/services/native-web-search'
 import type { Settings } from '@shared/types'
 import { ModelProviderEnum } from '@shared/types'
@@ -21,6 +22,7 @@ export type ModelRigTestDeps = {
   hasLicense: boolean
   isDesktopLike: boolean
   pingChat: (provider: string, modelId: string, vision?: boolean) => Promise<void>
+  testLocalOcr?: () => Promise<void>
   testMineru: (token: string) => Promise<boolean>
   searchWeb: () => Promise<void>
   getSystemSpeechStatus: () => Promise<SystemSpeechStatus>
@@ -79,6 +81,15 @@ async function testChatSlot(slotId: 'llm' | 'fast', deps: ModelRigTestDeps): Pro
 
 async function testOcrSlot(deps: ModelRigTestDeps): Promise<SlotTestResult> {
   const selection = deps.settings.ocrModel
+  if (deps.testLocalOcr) {
+    const config = resolveBuiltInOcr(deps.settings)
+    if (config.mode === 'disabled') return ok(0)
+    if (config.provider === 'built-in') {
+      const { latencyMs } = await timed(deps.testLocalOcr)
+      return ok(latencyMs)
+    }
+    if (!selection) return fail('No OCR model is available', 'Pick a vision model or select Built-in OCR.')
+  }
   if (!selection) {
     if (!deps.hasLicense) {
       return fail('No OCR model is available', 'Activate Chatbox AI, or pick a vision model of your own.')

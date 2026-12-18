@@ -5,6 +5,7 @@ const copySpeechHelper = require('./copy-speech-helper.cjs')
 const localizeMacPermissions = require('./localize-mac-permissions.cjs')
 const copyLibsqlNative = require('./copy-libsql-native.cjs')
 const copyVcRuntime = require('./copy-vc-runtime.cjs')
+const { copyOcrNotices, verifyOcrRuntime } = require('./ocr-runtime.cjs')
 
 exports.default = async function afterPack(context) {
   await copyRipgrep.default(context)
@@ -15,4 +16,6 @@ exports.default = async function afterPack(context) {
   copyVcRuntime.default(context)
   runtimeDeps.ensureUnpackedRuntimeDeps(context)
   await runtimeDeps.default(context)
+  verifyOcrRuntime(context)
+  copyOcrNotices(context)
 }
