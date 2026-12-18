@@ -1,6 +1,6 @@
 import fs from 'node:fs'
 import type { ModelMessage } from 'ai'
-import type { OcrOperation } from '../../../shared/built-in-ocr'
+import { isLocalOcrConfig, type OcrOperation } from '../../../shared/built-in-ocr'
 import {
   isEpubFilePath,
   isLegacyOfficeFilePath,
@@ -18,7 +18,7 @@ import type { DocumentParser, ParserFileMeta } from './types'
 /**
  * Local document parser
  * Uses built-in libraries for document parsing
- * Supports: Office files, images (via vision model), EPUB, text files
+ * Supports Office files, PDFs, images, EPUB and text files.
  */
 export class LocalParser implements DocumentParser {
   readonly type: DocumentParserType = 'local'
@@ -43,7 +43,7 @@ export class LocalParser implements DocumentParser {
     if (meta.mimeType.startsWith('image/')) {
       const config = getOcrSettings()
       if (config.mode === 'disabled') throw new Error('OCR is disabled in Document Parser settings')
-      if (config.provider === 'built-in' && options) {
+      if (isLocalOcrConfig(config) && options) {
         return (await runBuiltInOcr({ kind: 'image', filePath }, config, options)).text
       }
       return await this.parseImage(filePath, meta)

@@ -1,6 +1,40 @@
 import type { BuiltInOcrConfig, Settings } from './types/settings'
 
-export const DEFAULT_BUILT_IN_OCR: BuiltInOcrConfig = {
+export type LocalOcrProvider = Exclude<BuiltInOcrConfig['provider'], 'configured-model'>
+export type LocalOcrConfig = BuiltInOcrConfig & { provider: LocalOcrProvider }
+
+export const LOCAL_OCR_NAMES: Record<LocalOcrProvider, string> = {
+  'built-in': 'RapidOCR (built-in)',
+  tesseract: 'Tesseract (built-in)',
+}
+
+const OCR_REVISIONS: Record<BuiltInOcrConfig['provider'], string> = {
+  'built-in': 'rapidocr-node-0.1.1-ort-1.23.2-models-3.10.0',
+  tesseract: 'tesseract-js-7.0.0-core-7.0.0-fast-4.1.0',
+  'configured-model': 'text-layer',
+}
+
+export function isLocalOcrConfig(config: BuiltInOcrConfig | undefined): config is LocalOcrConfig {
+  return config !== undefined && config.provider !== 'configured-model'
+}
+
+export function imageOcrCacheKey(config: LocalOcrConfig): string {
+  return `${config.provider}-${OCR_REVISIONS[config.provider]}-${config.language}`
+}
+
+export function pdfOcrCacheKey(config: BuiltInOcrConfig): string {
+  return `ocr-v2-${config.provider}-${OCR_REVISIONS[config.provider]}-${config.mode}-${config.language}-${config.pdfDpi}`
+}
+
+export function hasReusableImageOcr(
+  part: { ocrResult?: string; ocrResultCacheKey?: string },
+  cacheKey?: string
+): boolean {
+  if (!cacheKey || !part.ocrResultCacheKey) return Boolean(part.ocrResult)
+  return part.ocrResult !== undefined && part.ocrResultCacheKey === cacheKey
+}
+
+export const DEFAULT_BUILT_IN_OCR: LocalOcrConfig = {
   provider: 'built-in',
   mode: 'automatic',
   language: 'latin',

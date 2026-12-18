@@ -1,5 +1,5 @@
 import { NumberInput } from '@mantine/core'
-import { resolveBuiltInOcr } from '@shared/built-in-ocr'
+import { isLocalOcrConfig, LOCAL_OCR_NAMES, resolveBuiltInOcr } from '@shared/built-in-ocr'
 import type { BuiltInOcrConfig } from '@shared/types/settings'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -55,7 +55,8 @@ export function BuiltInOcrSettings() {
             disabled={disabled}
             value={config.provider}
             data={[
-              { value: 'built-in', label: t('Built-in OCR') },
+              { value: 'built-in', label: t(LOCAL_OCR_NAMES['built-in']) },
+              { value: 'tesseract', label: t(LOCAL_OCR_NAMES.tesseract) },
               { value: 'configured-model', label: t('Configured vision model') },
             ]}
             onChange={(provider) => {
@@ -87,7 +88,7 @@ export function BuiltInOcrSettings() {
           />
         )}
       />
-      {config.provider === 'built-in' && (
+      {isLocalOcrConfig(config) && (
         <>
           <SettingRow
             settingId="ocr-language"
@@ -99,7 +100,13 @@ export function BuiltInOcrSettings() {
                 disabled={disabled}
                 value={config.language}
                 data={[
-                  { value: 'latin', label: t('German, English and other Latin-script languages') },
+                  {
+                    value: 'latin',
+                    label:
+                      config.provider === 'tesseract'
+                        ? t('German and English')
+                        : t('German, English and other Latin-script languages'),
+                  },
                   { value: 'en', label: t('English') },
                 ]}
                 onChange={(language) => {

@@ -1,7 +1,6 @@
 import path from 'node:path'
 import { app, type UtilityProcess, utilityProcess } from 'electron'
-import type { OcrOperation, OcrResult } from '../../shared/built-in-ocr'
-import type { BuiltInOcrConfig } from '../../shared/types/settings'
+import type { LocalOcrConfig, OcrOperation, OcrResult } from '../../shared/built-in-ocr'
 import type { OcrInput, OcrReply, OcrRequest } from './protocol'
 
 interface Job {
@@ -60,6 +59,10 @@ function startSlot() {
       slot.job.options.onProgress?.(message.progress)
       return
     }
+    if (message.type === 'error' && message.retire) {
+      stop(slot, new Error(message.message))
+      return
+    }
     finish(slot, message.type === 'done' ? message.result : new Error(message.message))
     slot.timer = setTimeout(() => stop(slot, new Error('OCR worker idle')), IDLE_TIMEOUT)
     dispatch()
@@ -99,7 +102,7 @@ function cancelled() {
   return new DOMException('Built-in OCR was cancelled', 'AbortError')
 }
 
-export function runBuiltInOcr(input: OcrInput, config: BuiltInOcrConfig, options: OcrOperation = {}) {
+export function runBuiltInOcr(input: OcrInput, config: LocalOcrConfig, options: OcrOperation = {}) {
   if (options.signal?.aborted) return Promise.reject(cancelled())
   const queuedBytes = pending.reduce(
     (sum, { request }) => sum + ('bytes' in request.input ? request.input.bytes.byteLength : 0),

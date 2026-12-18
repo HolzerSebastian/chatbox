@@ -34,7 +34,7 @@ export const DocumentParserConfigSchema = z.object({
 export type DocumentParserConfig = z.infer<typeof DocumentParserConfigSchema>
 
 export const BuiltInOcrConfigSchema = z.object({
-  provider: z.enum(['built-in', 'configured-model']),
+  provider: z.enum(['built-in', 'tesseract', 'configured-model']),
   mode: z.enum(['automatic', 'forced', 'disabled']),
   language: z.enum(['latin', 'en']),
   pdfDpi: z.number().int().min(96).max(300),

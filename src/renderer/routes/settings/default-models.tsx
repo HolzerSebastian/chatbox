@@ -10,7 +10,7 @@ import {
 import NiceModal from '@ebay/nice-modal-react'
 import { Anchor, Button, Flex, Stack, Text, Title } from '@mantine/core'
 import { TestId } from '@shared/automation/testids'
-import { resolveBuiltInOcr } from '@shared/built-in-ocr'
+import { isLocalOcrConfig, LOCAL_OCR_NAMES, resolveBuiltInOcr } from '@shared/built-in-ocr'
 import { SystemProviders } from '@shared/defaults'
 import { supportsModelVision } from '@shared/models/capabilities'
 import type { ProviderModelInfo } from '@shared/types'
@@ -496,7 +496,7 @@ function SlotCard(props: {
   const selection = modelSlot ? getSlotModelRef(modelSlot, settings) : undefined
   const ocr = props.slotId === 'ocr' && platform.getOcrSettings ? resolveBuiltInOcr(settings) : undefined
   const localOcrLabel =
-    ocr?.mode === 'disabled' ? t('Disabled') : ocr?.provider === 'built-in' ? t('Built-in OCR') : undefined
+    ocr?.mode === 'disabled' ? t('Disabled') : isLocalOcrConfig(ocr) ? t(LOCAL_OCR_NAMES[ocr.provider]) : undefined
   const autoText = ocr ? t('None') : autoTextForSlot(props.slotId, props.licenseKey, t, props.chatboxAIAutoText)
   const modelText = displayTextForSlot(props, autoText, t)
 

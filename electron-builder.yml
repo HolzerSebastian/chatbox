@@ -31,6 +31,8 @@ files:
   # - "!dist/**/*.map"
   # - "!dist/**/stats.html"
   - "node_modules"
+  - "!node_modules/tesseract.js/{dist,docs,examples,scripts}/**"
+  - "!node_modules/tesseract.js-core/*.wasm.js"
   - "!node_modules/@types"
   - "!node_modules/undici-types"
   - "package.json"

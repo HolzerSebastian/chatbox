@@ -1,5 +1,5 @@
 import { ipcMain, type WebContents } from 'electron'
-import type { OcrOperation } from '../../shared/built-in-ocr'
+import { isLocalOcrConfig, type OcrOperation } from '../../shared/built-in-ocr'
 import { getOcrSettings } from './local-parser'
 import { managedOcrSettings } from './managed-settings'
 import { runBuiltInOcr } from './process'
@@ -53,7 +53,7 @@ export function registerOcrHandlers() {
   ipcMain.handle('ocr:cancel', ({ sender }, id: string) => requests.get(sender)?.jobs.get(id)?.abort())
   ipcMain.handle('ocr:image', ({ sender }, id: string, data: Uint8Array) => {
     const config = getOcrSettings()
-    if (config.provider !== 'built-in' || config.mode === 'disabled') throw new Error('Built-in OCR is disabled')
+    if (!isLocalOcrConfig(config) || config.mode === 'disabled') throw new Error('Built-in OCR is disabled')
     if (!ArrayBuffer.isView(data) || data.BYTES_PER_ELEMENT !== 1) throw new Error('Invalid OCR image data')
     return withOcrRequest(sender, id, (options) => runBuiltInOcr({ kind: 'image', bytes: data }, config, options))
   })

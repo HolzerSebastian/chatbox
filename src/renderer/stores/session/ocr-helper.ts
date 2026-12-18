@@ -1,3 +1,4 @@
+import { hasReusableImageOcr } from '@shared/built-in-ocr'
 import type { ModelInterface } from '@shared/models/types'
 import { getModel } from '@shared/providers'
 import type { Message, Settings } from '@shared/types'
@@ -53,7 +54,8 @@ export async function ocrImagesInMessages(
   messages: Message[],
   ocrModel: ModelInterface | ((dataUrl: string) => Promise<string>),
   sessionId: string,
-  persistResult?: (messageId: string, storageKey: string, text: string) => Promise<void>
+  persistResult?: (messageId: string, storageKey: string, text: string, cacheKey?: string) => Promise<void>,
+  cacheKey?: string
 ): Promise<void> {
   const imageParts: Array<{
     messageId: string
@@ -62,7 +64,7 @@ export async function ocrImagesInMessages(
   }> = []
   for (const msg of messages) {
     for (const part of msg.contentParts) {
-      if (part.type === 'image' && !part.ocrResult) {
+      if (part.type === 'image' && !hasReusableImageOcr(part, cacheKey)) {
         imageParts.push({ messageId: msg.id, storageKey: part.storageKey, part })
       }
     }
@@ -101,7 +103,8 @@ export async function ocrImagesInMessages(
               .join('')
 
       part.ocrResult = text
-      if (text) await persistResult?.(messageId, storageKey, text)
+      part.ocrResultCacheKey = cacheKey
+      if (text || cacheKey) await persistResult?.(messageId, storageKey, text, cacheKey)
     },
     { concurrency: 3 }
   )

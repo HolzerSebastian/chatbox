@@ -1,0 +1,36 @@
+import { describe, expect, it } from 'vitest'
+import {
+  DEFAULT_BUILT_IN_OCR,
+  hasReusableImageOcr,
+  imageOcrCacheKey,
+  pdfOcrCacheKey,
+  resolveBuiltInOcr,
+} from './built-in-ocr'
+import { BuiltInOcrConfigSchema } from './types/settings'
+
+describe('desktop OCR configuration', () => {
+  it('defaults to RapidOCR and preserves earlier saved or managed settings', () => {
+    expect(resolveBuiltInOcr({}).provider).toBe('built-in')
+    const old = { ...DEFAULT_BUILT_IN_OCR, language: 'en', mode: 'forced', pdfDpi: 220, maxWorkers: 2 }
+    expect(resolveBuiltInOcr({ builtInOcr: BuiltInOcrConfigSchema.parse(old) })).toEqual(old)
+    expect(resolveBuiltInOcr({ ocrModel: { provider: 'existing', model: 'model' } }).provider).toBe('configured-model')
+    const managed = { ...old, provider: 'tesseract' }
+    expect(BuiltInOcrConfigSchema.parse(managed)).toEqual(managed)
+  })
+
+  it('separates image and PDF caches by provider and relevant settings', () => {
+    const rapid = DEFAULT_BUILT_IN_OCR
+    const tess = { ...rapid, provider: 'tesseract' as const }
+    expect(imageOcrCacheKey(rapid)).not.toBe(imageOcrCacheKey(tess))
+    expect(pdfOcrCacheKey(rapid)).not.toBe(pdfOcrCacheKey(tess))
+    expect(imageOcrCacheKey(tess)).not.toBe(imageOcrCacheKey({ ...tess, language: 'en' }))
+    expect(pdfOcrCacheKey(tess)).not.toBe(pdfOcrCacheKey({ ...tess, pdfDpi: 200, mode: 'forced' }))
+    expect(pdfOcrCacheKey(tess)).toBe(pdfOcrCacheKey({ ...tess, maxWorkers: 4 }))
+  })
+
+  it('retains legacy image text and recognizes a provider change for keyed results', () => {
+    expect(hasReusableImageOcr({ ocrResult: 'Saved before the upgrade' }, 'new-key')).toBe(true)
+    expect(hasReusableImageOcr({ ocrResult: 'Saved', ocrResultCacheKey: 'old-key' }, 'new-key')).toBe(false)
+    expect(hasReusableImageOcr({ ocrResult: '', ocrResultCacheKey: 'new-key' }, 'new-key')).toBe(true)
+  })
+})

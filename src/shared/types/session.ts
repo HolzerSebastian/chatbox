@@ -143,6 +143,7 @@ export const MessageImagePartSchema = z.object({
   /** Provider step that emitted this assistant part; absent on user and legacy parts. */
   stepIndex: z.number().optional().catch(undefined),
   ocrResult: z.string().optional(),
+  ocrResultCacheKey: z.string().optional(),
 })
 
 export const MessageInfoPartSchema = z.object({

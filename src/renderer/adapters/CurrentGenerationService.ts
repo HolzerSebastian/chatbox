@@ -287,7 +287,7 @@ const dependencies: GenerationServiceDependencies<ModelDependencies> = {
         compactionPoints: request.compactionPoints,
         sideEffects: {
           lockAgentMode: request.lockAgentMode,
-          persistOcrResult: async (messageId, storageKey, text) => {
+          persistOcrResult: async (messageId, storageKey, text, cacheKey) => {
             if (request.signal.aborted) return
             try {
               await rendererApplication.sessions.updateMessage(request.session.id, messageId, (current) => {
@@ -296,8 +296,10 @@ const dependencies: GenerationServiceDependencies<ModelDependencies> = {
                 return {
                   ...current,
                   contentParts: current.contentParts.map((part) =>
-                    part.type === 'image' && part.storageKey === storageKey && !part.ocrResult
-                      ? { ...part, ocrResult: text }
+                    part.type === 'image' &&
+                    part.storageKey === storageKey &&
+                    (!part.ocrResult || (cacheKey && part.ocrResultCacheKey && part.ocrResultCacheKey !== cacheKey))
+                      ? { ...part, ocrResult: text, ocrResultCacheKey: cacheKey }
                       : part
                   ),
                 }

@@ -54,7 +54,7 @@ describe('built-in OCR process', () => {
   it('cancels running and queued tasks and waits for an active process to exit before replacing it', async () => {
     const running = new AbortController()
     const queued = new AbortController()
-    const config = DEFAULT_BUILT_IN_OCR
+    const config = { ...DEFAULT_BUILT_IN_OCR, provider: 'tesseract' as const }
     const first = runBuiltInOcr(input, config, { signal: running.signal })
     const second = runBuiltInOcr(input, config, { signal: queued.signal })
     const third = runBuiltInOcr(input, config)
@@ -68,5 +68,15 @@ describe('built-in OCR process', () => {
     expect(children).toHaveLength(2)
     children[1].emit('message', { type: 'done', result })
     await expect(third).resolves.toBe(result)
+  })
+
+  it('reports a Tesseract startup failure and retires the process without trying RapidOCR', async () => {
+    const config = { ...DEFAULT_BUILT_IN_OCR, provider: 'tesseract' as const }
+    const job = runBuiltInOcr(input, config)
+    children[0].emit('message', { type: 'error', message: 'Tesseract initialization failed', retire: true })
+    await expect(job).rejects.toThrow('Tesseract initialization failed')
+    expect(children[0].kill).toHaveBeenCalledOnce()
+    expect(children[0].postMessage).toHaveBeenCalledOnce()
+    expect(children).toHaveLength(1)
   })
 })

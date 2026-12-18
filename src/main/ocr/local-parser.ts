@@ -1,4 +1,4 @@
-import { resolveBuiltInOcr, type OcrOperation } from '../../shared/built-in-ocr'
+import { isLocalOcrConfig, resolveBuiltInOcr, type OcrOperation } from '../../shared/built-in-ocr'
 import { isPdfFilePath } from '../../shared/file-extensions'
 import { BuiltInOcrConfigSchema } from '../../shared/types/settings'
 import { parseFile } from '../file-parser'
@@ -12,7 +12,7 @@ export function getOcrSettings() {
 
 export async function parseFileWithBuiltInOcr(filePath: string, options?: OcrOperation) {
   const config = getOcrSettings()
-  if (isPdfFilePath(filePath) && config.provider === 'built-in' && config.mode !== 'disabled') {
+  if (isPdfFilePath(filePath) && isLocalOcrConfig(config) && config.mode !== 'disabled') {
     return (await runBuiltInOcr({ kind: 'pdf', filePath }, config, options)).text
   }
   return parseFile(filePath)

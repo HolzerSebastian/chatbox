@@ -215,7 +215,7 @@ export default defineConfig(({ mode }) => {
         utilityProcessEntry(
           'built-in-ocr-worker',
           'src/main/ocr/worker.ts',
-          ['rapidocr-node', 'sharp', '@napi-rs/canvas'],
+          ['rapidocr-node', 'tesseract.js', 'sharp', '@napi-rs/canvas'],
           isProduction,
           // PDF.js normally excludes Electron utility processes from its Node adapter.
           { 'process.type': '"browser"' }

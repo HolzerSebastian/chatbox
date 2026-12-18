@@ -2,7 +2,13 @@ import { createMemoryToolContext, type MemoryToolContext } from '@chatbox/core/a
 import type { SessionContextBeforeTarget, SessionHeader } from '@chatbox/core/ports'
 import { type SessionResourceLibraryView, sessionFileResources } from '@chatbox/core/session/resource-library'
 import { buildAgentPersonaPrompt, buildMemoriesSection } from '@shared/agent-persona/prompt'
-import { resolveBuiltInOcr } from '@shared/built-in-ocr'
+import {
+  hasReusableImageOcr,
+  imageOcrCacheKey,
+  isLocalOcrConfig,
+  LOCAL_OCR_NAMES,
+  resolveBuiltInOcr,
+} from '@shared/built-in-ocr'
 import { buildContext, flattenToolCallPartsToText, selectMessagesBeforeTarget } from '@shared/context'
 import type { AttachmentPolicy } from '@shared/context/attachments'
 import type { AttachmentResolver } from '@shared/context/types'
@@ -68,7 +74,7 @@ Unless the user requests otherwise, all visible assistant text must be in the sa
 
 export interface AgentGenerationSideEffects {
   lockAgentMode?: (reason: Exclude<AgentModeLockReason, null>) => void
-  persistOcrResult?: (messageId: string, storageKey: string, text: string) => Promise<void>
+  persistOcrResult?: (messageId: string, storageKey: string, text: string, cacheKey?: string) => Promise<void>
   /** Persist freshly captured prompt context into the session settings. */
   persistSessionPromptContextSnapshot?: (snapshot: SessionPromptContextSnapshot) => void
 }
@@ -290,18 +296,22 @@ export async function prepareAgentGenerationHarness(
   const infoParts: MessageContentParts = []
 
   const builtIn = platform.recognizeImage ? resolveBuiltInOcr(globalSettings) : undefined
+  const localOcr = isLocalOcrConfig(builtIn) && builtIn.mode !== 'disabled' ? builtIn : undefined
+  const cacheKey = localOcr ? imageOcrCacheKey(localOcr) : undefined
   const mustUseOcr = !model.isSupportVision()
-  const forcedOcr = builtIn?.provider === 'built-in' && builtIn.mode === 'forced'
+  const forcedOcr = localOcr?.mode === 'forced'
   if (
     (mustUseOcr || forcedOcr) &&
-    promptMsgs.some((message) => message.contentParts.some((part) => part.type === 'image' && !part.ocrResult))
+    promptMsgs.some((message) =>
+      message.contentParts.some((part) => part.type === 'image' && !hasReusableImageOcr(part, cacheKey))
+    )
   ) {
     const ocrResult =
       builtIn?.mode === 'disabled'
         ? null
-        : builtIn?.provider === 'built-in'
+        : localOcr
           ? {
-              providerName: 'Built-in OCR',
+              providerName: LOCAL_OCR_NAMES[localOcr.provider],
               model: async (dataUrl: string) => (await platform.recognizeImage!(dataUrl, { signal })).text,
             }
           : getOCRModel(globalSettings, configs, dependencies, !builtIn)
@@ -309,7 +319,7 @@ export async function prepareAgentGenerationHarness(
       throw ChatboxAIAPIError.fromCodeName('model_not_support_image_2', 'model_not_support_image_2')
     }
     try {
-      await ocrImagesInMessages(promptMsgs, ocrResult.model, session.id, sideEffects?.persistOcrResult)
+      await ocrImagesInMessages(promptMsgs, ocrResult.model, session.id, sideEffects?.persistOcrResult, cacheKey)
     } catch (err) {
       throw new OCRError(ocrResult.providerName, err instanceof Error ? err : new Error(extractStreamErrorMessage(err)))
     }

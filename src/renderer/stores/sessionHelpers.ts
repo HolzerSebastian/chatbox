@@ -7,7 +7,7 @@ import {
 } from '@chatbox/core/application/attachments'
 import { projectSessionMeta, type SessionSearchOptions, SessionSearchService } from '@chatbox/core/application/session'
 import { isActionAvailableInMode, resolveSessionMode } from '@chatbox/core/session/mode-policy'
-import { resolveBuiltInOcr, type OcrOperation } from '@shared/built-in-ocr'
+import { pdfOcrCacheKey, resolveBuiltInOcr, type OcrOperation } from '@shared/built-in-ocr'
 import {
   isPdfFilePath,
   isSessionAttachmentRagSupportedFilePath,
@@ -722,7 +722,7 @@ async function prepareFileAttachmentOnce(
     const parseOptions = ocrConfig
       ? {
           ...options,
-          parsedCacheSuffix: `ocr-v1-${ocrConfig.provider}-${ocrConfig.mode}-${ocrConfig.language}-${ocrConfig.pdfDpi}`,
+          parsedCacheSuffix: pdfOcrCacheKey(ocrConfig),
         }
       : options
     const result =

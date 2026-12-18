@@ -56,6 +56,8 @@ allowBuilds:
   msw: false
   protobufjs: false
   onnxruntime-node: false
+  # The Tesseract wrapper's install script only prints a funding message.
+  tesseract.js: false
 
 overrides:
   "@tanstack/router-generator": 1.120.15
@@ -67,6 +69,7 @@ overrides:
   fast-xml-parser: ">=5.5.7"
   shell-quote: 1.10.0
   rapidocr-node>onnxruntime-node: 1.23.2
+  tesseract.js>tesseract.js-core: 7.0.0
 
 patchedDependencies:
   "@capacitor-community/sqlite@7.0.3": patches/@capacitor-community__sqlite@7.0.3.patch

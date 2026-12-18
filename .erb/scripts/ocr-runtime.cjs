@@ -1,6 +1,9 @@
 const fs = require('node:fs')
+const { createHash } = require('node:crypto')
 const path = require('node:path')
 const { Arch } = require('builder-util')
+const { statFile } = require('@electron/asar')
+const tesseractModels = require('../../src/main/ocr/providers/tesseract-models.json')
 
 function patchRapidOcr(appDir) {
   const moduleDir = path.join(appDir, 'node_modules', 'rapidocr-node')
@@ -56,11 +59,26 @@ function verifyOcrRuntime(context) {
   const models = path.join(resources, 'assets', 'ocr')
   for (const line of fs.readFileSync(path.join(models, 'SHA256SUMS'), 'utf8').trim().split(/\r?\n/)) {
     const [digest, file] = line.split(/\s+/)
-    const actual = require('node:crypto').createHash('sha256').update(fs.readFileSync(path.join(models, file))).digest('hex')
+    const actual = createHash('sha256').update(fs.readFileSync(path.join(models, file))).digest('hex')
     if (actual !== digest) throw new Error(`Incorrect built-in OCR asset checksum: ${file}`)
   }
   for (const file of required) {
     if (!fs.existsSync(file)) throw new Error(`Missing packaged built-in OCR resource: ${file}`)
+  }
+
+  for (const [file, digest] of Object.entries(tesseractModels)) {
+    const actual = createHash('sha256').update(fs.readFileSync(path.join(models, 'tesseract', file))).digest('hex')
+    if (actual !== digest) throw new Error(`Incorrect packaged Tesseract model checksum: ${file}`)
+  }
+
+  const archive = path.join(resources, 'app.asar')
+  statFile(archive, path.join('node_modules', 'tesseract.js', 'src', 'worker-script', 'node', 'index.js'))
+  for (const features of ['', '-simd', '-relaxedsimd']) {
+    for (const model of ['', '-lstm']) {
+      for (const extension of ['js', 'wasm']) {
+        statFile(archive, path.join('node_modules', 'tesseract.js-core', `tesseract-core${features}${model}.${extension}`))
+      }
+    }
   }
 }
 
@@ -71,6 +89,9 @@ function copyOcrNotices(context) {
   const installed = path.join(__dirname, '../../release/app/node_modules')
   const packages = [
     'rapidocr-node', '@techstark/opencv-js', '@napi-rs/canvas', 'sharp',
+    'tesseract.js', 'tesseract.js-core', 'bmp-js', 'idb-keyval', 'is-url', 'zlibjs',
+    'regenerator-runtime', 'wasm-feature-detect', 'opencollective-postinstall',
+    'tesseract.js/node_modules/node-fetch',
     `@img/sharp-${platform}-${arch}`,
     ...(platform !== 'win32' ? [`@img/sharp-libvips-${platform}-${arch}`] : []),
   ]

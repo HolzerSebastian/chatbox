@@ -1,47 +1,38 @@
 import { createHash } from 'node:crypto'
-import path from 'node:path'
 import sharp from 'sharp'
-import type { OcrProgress, OcrResult } from '../../shared/built-in-ocr'
+import { imageOcrCacheKey, pdfOcrCacheKey, type OcrProgress, type OcrResult } from '../../shared/built-in-ocr'
 import { LOCAL_PARSER_FILE_TOO_LARGE_ERROR, LOCAL_PARSER_MAX_PDF_FILE_SIZE } from '../../shared/file-parse-errors'
 import { readRegularFileBytesBounded } from '../bounded-file-read'
 import { readOcrPixels } from './image'
 import type { OcrReply, OcrRequest } from './protocol'
+import { type OcrEngine, OcrEngineStartupError } from './providers/types'
 
 const MAX_IMAGE_BYTES = 24 * 1024 * 1024
 const MAX_CACHE_BYTES = 8 * 1024 * 1024
 const cache = new Map<string, { result: OcrResult; size: number }>()
 let cacheBytes = 0
-let activeEngine: { key: string; engine: import('rapidocr-node').RapidOCR } | undefined
+let activeEngine: { key: string; engine: OcrEngine } | undefined
 
-async function getEngine({ modelDir, config }: OcrRequest) {
-  const key = JSON.stringify([modelDir, config.language])
+async function getEngine({ modelDir, config }: OcrRequest, key: string) {
   if (activeEngine?.key === key) return activeEngine.engine
-  const previous = activeEngine
-  activeEngine = undefined
-  await previous?.engine.close()
 
-  const { RapidOCR } = await import('rapidocr-node')
-  const english = config.language === 'en'
-  const engine = await RapidOCR.create({
-    autoDownloadModels: false,
-    modelDirectory: modelDir,
-    detectionModelPath: path.join(modelDir, 'ch_PP-OCRv4_det_mobile.onnx'),
-    classifierModelPath: path.join(modelDir, 'ch_ppocr_mobile_v2.0_cls_mobile.onnx'),
-    recognitionModelPath: path.join(
-      modelDir,
-      english ? 'en_PP-OCRv4_rec_mobile.onnx' : 'latin_PP-OCRv5_rec_mobile.onnx'
-    ),
-    dictionaryPath: path.join(modelDir, english ? 'en_dict.txt' : 'ppocrv5_latin_dict.txt'),
-    useClassifier: true,
-    intraOpNumThreads: 1,
-    batchSize: 4,
-  })
+  const create =
+    config.provider === 'tesseract'
+      ? (await import('./providers/tesseract')).createTesseract
+      : (await import('./providers/rapidocr')).createRapidOcr
+  const engine = await create(modelDir, config.language)
   activeEngine = { key, engine }
   return engine
 }
 
 async function recognize(request: OcrRequest, onProgress: (progress: OcrProgress) => void): Promise<OcrResult> {
   const { input, config } = request
+  const engineKey = JSON.stringify([request.modelDir, imageOcrCacheKey(config)])
+  if (activeEngine && activeEngine.key !== engineKey) {
+    const previous = activeEngine
+    activeEngine = undefined
+    await previous.engine.close()
+  }
   let imageBytes: Uint8Array<ArrayBuffer>
   if ('filePath' in input) {
     const read = await readRegularFileBytesBounded(
@@ -61,7 +52,13 @@ async function recognize(request: OcrRequest, onProgress: (progress: OcrProgress
   }
 
   const key = createHash('sha256')
-    .update(JSON.stringify([input.kind, config.language, config.mode, config.pdfDpi]))
+    .update(
+      JSON.stringify([
+        request.modelDir,
+        input.kind,
+        input.kind === 'pdf' ? pdfOcrCacheKey(config) : imageOcrCacheKey(config),
+      ])
+    )
     .update(imageBytes)
     .digest('hex')
   const cached = cache.get(key)
@@ -73,9 +70,8 @@ async function recognize(request: OcrRequest, onProgress: (progress: OcrProgress
   }
 
   const recognizeImage = async (bytes: Uint8Array) => {
-    const engine = await getEngine(request)
-    const { lines } = await engine.recognize(await readOcrPixels(bytes))
-    return { text: lines.map((line) => line.text).join('\n'), lines }
+    const engine = await getEngine(request, engineKey)
+    return engine.recognize(await readOcrPixels(bytes))
   }
 
   let result: OcrResult
@@ -118,6 +114,12 @@ port.on('message', async ({ data }: { data: OcrRequest }) => {
     const result = await recognize(data, (progress) => send({ type: 'progress', progress }))
     send({ type: 'done', result })
   } catch (error) {
-    send({ type: 'error', message: error instanceof Error ? error.message : String(error) })
+    send({
+      type: 'error',
+      message: error instanceof Error ? error.message : String(error),
+      retire:
+        error instanceof OcrEngineStartupError ||
+        (error instanceof Error && error.cause instanceof OcrEngineStartupError),
+    })
   }
 })
