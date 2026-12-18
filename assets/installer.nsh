@@ -3,9 +3,14 @@
 ; Shared convention with src/main/managed-configuration.ts. Every administrator-
 ; managed file, including future configuration, belongs in ProgramData\KidChat.
 !define KID_ADMIN_DIRECTORY "KidChat"
-!searchparse /file "${PROJECT_DIR}\release\app\package.json" '"name": "' KID_PROFILE_DIRECTORY '"'
-!ifndef APP_EXECUTABLE_FILENAME
-  !define APP_EXECUTABLE_FILENAME "Chatbox.exe"
+!define KID_PROFILE_DIRECTORY "KidChat"
+; APP_FILENAME controls the installation directory, independently of PRODUCT_NAME
+; and PRODUCT_FILENAME (display name, shortcuts, and executable).
+!define /redef APP_FILENAME "KidChat"
+; electron-builder's common.nsh defines the executable after this include.
+; Standalone compile fixtures need a fallback only when no product is supplied.
+!ifndef PRODUCT_FILENAME
+  !define APP_EXECUTABLE_FILENAME "KID-Chat-Desktop.exe"
 !endif
 
 ; Optional export produced by Settings > Advanced > Admin Settings Export.
@@ -36,13 +41,26 @@
     Abort
   ${EndIf}
   kidAdministratorInstructionsPresent:
+  ; Migrate each user only when KidChat does not exist. This runs even without
+  ; an admin export, and before the export so administrator selections win.
+  InitPluginsDir
+  SetOutPath "$PLUGINSDIR"
+  File /oname=import-admin-settings.ps1 "${PROJECT_DIR}\scripts\import-admin-settings.ps1"
+  File /oname=migrate-chatbox-profile.ps1 "${PROJECT_DIR}\scripts\migrate-chatbox-profile.ps1"
+  File /oname=installer-default-settings.json "${PROJECT_DIR}\release\build\installer-default-settings.json"
+  nsExec::ExecToLog '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$PLUGINSDIR\migrate-chatbox-profile.ps1" -DefaultsPath "$PLUGINSDIR\installer-default-settings.json" -AllUsers'
+  Pop $R8
+  ${If} $R8 != 0
+    DetailPrint "Chatbox migration failed (exit $R8). Close Chatbox and retry; existing source profiles were retained."
+    SetErrorLevel 2
+    Abort
+  ${EndIf}
   !ifdef KID_HAS_ADMIN_SETTINGS
     ; This per-machine installer patches existing user profiles, including when
     ; NinjaOne runs it as SYSTEM. It never seeds an absent personal config.json.
     InitPluginsDir
     SetOutPath "$PLUGINSDIR"
     File /oname=admin-settings.json "${KID_ADMIN_SETTINGS_FILE}"
-    File /oname=import-admin-settings.ps1 "${PROJECT_DIR}\scripts\import-admin-settings.ps1"
     ; ExecutionPolicy is scoped to this child process, never changed on the machine.
     ; Enforced Group Policy still applies and failures are reported to the installer.
     nsExec::ExecToLog '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$PLUGINSDIR\import-admin-settings.ps1" -JsonPath "$PLUGINSDIR\admin-settings.json" -AllUsers -ProfileDirectory "${KID_PROFILE_DIRECTORY}" -ProcessName "${APP_EXECUTABLE_FILENAME}"'

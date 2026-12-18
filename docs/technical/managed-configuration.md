@@ -2,11 +2,12 @@
 
 ## Directory contract
 
-- **Personal configuration:** use Electron's active `app.getPath('userData')` directory. `AGENTS.md` lives beside `config.json`, regardless of packaged/development mode, application ID, or isolated profile. Never hardcode `xyz.chatboxapp.ce`, `.com`, or another profile name.
-- **Administrator configuration:** every administrator-managed file belongs in `%PROGRAMDATA%\KidChat`. Resolve the directory through `src/main/managed-configuration.ts` using the operating-system environment, and append a fixed filename. Do not introduce a second corporate directory for future files. The matching installer convention is `KID_ADMIN_DIRECTORY` in `assets/installer.nsh`.
+- **Personal configuration:** use Electron's active `app.getPath('userData')` directory: `%APPDATA%\KidChat` in packaged production and `%APPDATA%\KidChatDev` in development. Explicit isolated profiles remain supported. `AGENTS.md` lives beside `config.json`.
+- **Administrator configuration:** every administrator-managed file belongs in `%PROGRAMDATA%\KidChat` in production or `%PROGRAMDATA%\KidChatDev` in development. Resolve the directory through `src/main/managed-configuration.ts` using the operating-system environment and packaged mode, and append a fixed filename. The matching production installer convention is `KID_ADMIN_DIRECTORY` in `assets/installer.nsh`.
+- **Installation:** the Windows default installation directory is `KidChat`, independently of the application, executable, and shortcut name `KID-Chat-Desktop`. The installer preserves existing installation locations during upgrades and supports choosing a custom location.
 - `policy.json` belongs in that same administrator directory when its implementation is integrated. This branch has no policy loader/schema/default and the user explicitly excluded it from this change. No policy file or policy behaviour is added here.
 
-The previous `%APPDATA%\KID-Chat-Desktop` and `%PROGRAMDATA%\KID-Chat-Desktop` paths are no longer loaded. If custom files have already been deployed there, KID/IT should transfer their desired contents to the new locations before rollout. The application does not copy or delete administrator configuration from the old directory, and does not overwrite a personal file already present in the active profile.
+The application loads only the active profile. The Windows installer migrates released Chatbox profiles as described below. Previous `%APPDATA%\KID-Chat-Desktop`, `%APPDATA%\KID-Chat-Desktop-DEV`, development Chatbox profiles, and `%PROGRAMDATA%\KID-Chat-Desktop` still require an explicit IT transfer before rollout.
 
 ## Default sources
 
@@ -25,6 +26,24 @@ Existing system-prompt settings, chats, and personal instruction files—includi
 ## Installation and updates
 
 The Windows NSIS installer uses elevated **per-machine** installation so it can deploy trusted corporate configuration. It resolves common AppData with Windows/NSIS shell APIs, creates `KidChat`, and embeds `System-Agents.md` as `AGENTS.md` only if that file is missing. Installation reports write failures. Existing administrator files are preserved during upgrades, including centrally updated NinjaOne versions. The uninstaller does not delete the shared administrator directory.
+
+### First-install Chatbox migration
+
+`scripts/migrate-chatbox-profile.ps1` runs during every Windows installation, before optional administrator settings import and first launch. It discovers existing user profiles through the same ProfileList and loaded-hive AppData lookup as the admin importer, including installation as SYSTEM. The decision is made per user:
+
+| Roaming profile state | Installer action |
+| --- | --- |
+| No Chatbox profile | Normal install/update; no personal profile is seeded. |
+| Chatbox exists, KidChat absent | Copy Chatbox data into KidChat, fill missing settings, then apply the admin export if supplied. |
+| KidChat already exists | Skip migration, even for an empty directory; apply the admin export as usual to an existing config.json. |
+
+The source must contain `config.json` in exactly one of `xyz.chatboxapp.app`, `xyz.chatboxapp.ce`, `xyz.chatbox.app`, `xyz.chatbox.ce`, or `Chatbox`. Multiple matching profiles abort with an explicit diagnostic instead of selecting a user's history arbitrarily. Close Chatbox before starting installation. A running source application, locked files, malformed configuration, attachment-directory conflicts, or symbolic links/junctions abort migration and report failure. The installer does not uninstall or modify Chatbox.
+
+The complete profile is copied, including Chromium IndexedDB/Local Storage, databases and sidecars, chats, instructions and resources. `chatbox-blobs` becomes `KID-Chat-Desktop-blobs` in the copy. The copy is staged in a sibling temporary directory and published only when complete; failures clean up staging and leave the original intact. Root access permissions come from the source so the user can continue writing the profile after elevated installation; ownership remains with the creating installer identity. Atomic publication refuses to overwrite a concurrently created KidChat directory.
+
+Missing settings are filled recursively from the current application's `createDefaultSettings()` and desktop document-parser default. Existing values, including false, zero, empty strings/arrays, null, credentials and custom fields, remain intact. Settings/config version markers are preserved for the application's normal format upgrades. Administrator-selected settings overwrite the migrated/default values afterwards, using the existing importer and backup behavior. Fresh installations without a personal config retain the usual admin-import behavior.
+
+The Windows `beforePack` hook generates `release/build/installer-default-settings.json` from the application sources, including text defaults. It is embedded by NSIS and is not a separately maintained settings template. For standalone compile checks, generate it first with `node scripts/build-installer-default-settings.cjs`. Run `pwsh -NoProfile -File scripts/migrate-chatbox-profile.tests.ps1` for isolated local migration/precedence/failure tests; real user profiles are not touched. For offline redirected profiles, IT can use `-RoamingDirectory <path>` explicitly with the script; the installer discovers redirects only from loaded hives.
 
 The running application never deploys or writes the corporate default; it continues to load only the live administrator file and fail closed on unexpected read failures. Other platform installers are unaffected.
 

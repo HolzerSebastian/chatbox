@@ -160,10 +160,17 @@ Before you begin, ensure you have the following installed:
 |---------|-------------|
 | `pnpm run dev` | Start development server with hot-reload |
 | `pnpm run package` | Build and package for current platform |
-| `pnpm run package:all` | Build and package for all platforms |
+| `pnpm run package:all` | Build and package for all platforms in one electron-builder invocation |
+| `pnpm run package:all:try` | Build once and package each platform independently, continuing after failures |
+| `pnpm run package:win` | Build and package Windows installers |
+| `pnpm run package:mac` | Build and package separate Apple Silicon and Intel installers on macOS |
+| `pnpm run package:mac:packager` | Build separate unsigned Apple Silicon and Intel `.app` bundles in `release/mac` with Electron Packager |
+| `pnpm run package:linux` | Build and package Linux AppImage and Debian packages |
 | `pnpm run build` | Build for production without packaging |
 | `pnpm run lint` | Run Biome to check code quality |
 | `pnpm run test` | Run Vitest test suite |
+
+`package:all:try` skips the macOS installer target on non-macOS hosts and succeeds if at least one target succeeds. On Windows, `package:mac:packager` requires permission to create symlinks, which an elevated PowerShell can provide.
 
 ### Development Tips
 

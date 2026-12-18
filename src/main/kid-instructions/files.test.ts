@@ -16,7 +16,7 @@ describe('fixed-path instruction files', () => {
   let files: InstructionFiles
   beforeEach(async () => {
     root = await mkdtemp(path.join(tmpdir(), 'kid-instructions-'))
-    files = new InstructionFiles(path.join(root, 'xyz.chatboxapp.ce'), path.join(root, 'programData'))
+    files = new InstructionFiles(path.join(root, 'KidChat'), path.join(root, 'programData'))
   })
   afterEach(async () => {
     vi.restoreAllMocks()
@@ -31,7 +31,7 @@ describe('fixed-path instruction files', () => {
     const personal = await files.personal()
     expect(personal.content).toBe(USER_AGENTS_TEMPLATE)
     expect(personal.content).toContain('## Working Style')
-    expect(personal.directory).toBe(path.join(root, 'xyz.chatboxapp.ce'))
+    expect(personal.directory).toBe(path.join(root, 'KidChat'))
     expect(files.administratorPath).toBe(path.join(root, 'programData', 'KidChat', 'AGENTS.md'))
   })
   it.each(['', '# Existing instructions\nAntworten auf Deutsch. 中文 🙂'])(

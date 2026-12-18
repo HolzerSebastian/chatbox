@@ -17,9 +17,13 @@
 const { execSync } = require('child_process')
 const path = require('path')
 const fs = require('fs')
+const { Arch } = require('builder-util')
 const { verifyInstalledRuntimeDeps } = require('./runtime-deps.cjs')
 
 exports.default = async function ensureAppDeps(context) {
+  if (context.electronPlatformName === 'win32') {
+    await require('../../scripts/build-installer-default-settings.cjs').buildInstallerDefaultSettings()
+  }
   const appDir = path.join(__dirname, '..', '..', 'release', 'app')
   const projectDir = path.join(appDir, '..', '..')
   // Keep packaging tools in the checkout, away from incomplete or locked
@@ -34,10 +38,16 @@ exports.default = async function ensureAppDeps(context) {
   }
 
   console.log('[ensure-app-deps] Installing production dependencies in release/app/ ...')
+  const { electronPlatformName, arch } = context
   execSync('npm ci --omit=dev --ignore-scripts', {
     cwd: appDir,
     stdio: 'inherit',
-    env: { ...process.env, npm_config_registry: registry },
+    env: {
+      ...process.env,
+      npm_config_registry: registry,
+      npm_config_os: electronPlatformName,
+      npm_config_cpu: typeof arch === 'number' ? Arch[arch] : arch,
+    },
   })
 
   verifyInstalledRuntimeDeps(appDir)

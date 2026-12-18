@@ -39,8 +39,8 @@ function Resolve-AdminSettingsOptions {
             }
         } else { $options[$name] = [bool]$options[$name] }
     }
-    if (!$options.ProfileDirectory) { $options.ProfileDirectory = 'xyz.chatboxapp.ce' }
-    if (!$options.ProcessName) { $options.ProcessName = 'Chatbox' }
+    if (!$options.ProfileDirectory) { $options.ProfileDirectory = 'KidChat' }
+    if (!$options.ProcessName) { $options.ProcessName = 'KID-Chat-Desktop' }
     $options.ProcessName = $options.ProcessName -replace '\.exe$', ''
     if (!$options.JsonPath -and !$options.ContentBase64) { throw 'JsonPath or ContentBase64 is required.' }
     if ($options.JsonPath -and $options.ContentBase64) { throw 'JsonPath and ContentBase64 are mutually exclusive.' }
