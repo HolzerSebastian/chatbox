@@ -12,9 +12,16 @@ import {
 import { BuiltInOcrConfigSchema } from './types/settings'
 
 describe('desktop OCR configuration', () => {
-  it('defaults to RapidOCR and preserves earlier saved or managed settings', () => {
-    expect(resolveBuiltInOcr({}).provider).toBe('built-in')
-    const old = { ...DEFAULT_BUILT_IN_OCR, language: 'en', mode: 'forced', pdfDpi: 220, maxWorkers: 2 }
+  it('defaults to Tesseract and preserves earlier saved or managed settings', () => {
+    expect(resolveBuiltInOcr({}).provider).toBe('tesseract')
+    const old = {
+      ...DEFAULT_BUILT_IN_OCR,
+      provider: 'built-in',
+      language: 'en',
+      mode: 'forced',
+      pdfDpi: 220,
+      maxWorkers: 2,
+    }
     expect(resolveBuiltInOcr({ builtInOcr: BuiltInOcrConfigSchema.parse(old) })).toEqual(old)
     expect(resolveBuiltInOcr({ ocrModel: { provider: 'existing', model: 'model' } }).provider).toBe('configured-model')
     const managed = { ...old, provider: 'tesseract' }
@@ -22,8 +29,8 @@ describe('desktop OCR configuration', () => {
   })
 
   it('separates image and PDF caches by provider and relevant settings', () => {
-    const rapid = DEFAULT_BUILT_IN_OCR
-    const tess = { ...rapid, provider: 'tesseract' as const }
+    const tess = DEFAULT_BUILT_IN_OCR
+    const rapid = { ...tess, provider: 'built-in' as const }
     expect(imageOcrCacheKey(rapid)).not.toBe(imageOcrCacheKey(tess))
     expect(pdfOcrCacheKey(rapid)).not.toBe(pdfOcrCacheKey(tess))
     expect(imageOcrCacheKey(tess)).not.toBe(imageOcrCacheKey({ ...tess, language: 'en' }))

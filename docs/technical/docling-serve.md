@@ -2,7 +2,7 @@
 
 > Last updated: 2026-12
 
-In **Settings → Document Parser**, choose **Local** as the document parser and **Docling (remote)** as the OCR provider. Enter the base address of your own Docling Serve instance. The address starts empty. A reverse proxy can expose the API under a path prefix. If you enter the server's browser UI address ending in `/ui/`, Chatbox uses its parent address. RapidOCR remains the default and runs offline, as does Tesseract.
+In **Settings → Document Parser**, choose **Local** as the document parser and **Docling (remote)** as the OCR provider. Enter the base address of your own Docling Serve instance. The address starts empty. A reverse proxy can expose the API under a path prefix. If you enter the server's browser UI address ending in `/ui/`, Chatbox uses its parent address. Tesseract is the default OCR provider and runs offline, as does RapidOCR.
 
 Docling receives the contents of PDFs, DOCX, PPTX, XLSX and supported images (PNG, JPEG, BMP, TIFF and WebP). Explicitly selected document parsers and existing local text formats keep their usual routing. Chatbox submits each supported document as a single original file and uses the Markdown Docling produces, including headings, reading order, lists, tables and PDF page breaks. Existing size rules still determine when chat uses inline text or attachment retrieval. For Docling attachments, session retrieval uses a configured default embedding model when available. Knowledge bases use their configured embedding pipeline and keep in-progress text snapshots so indexing can resume with the same chunks.
 

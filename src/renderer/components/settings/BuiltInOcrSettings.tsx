@@ -50,7 +50,7 @@ export function BuiltInOcrSettings() {
           deployment?.managed
             ? t('Your administrator manages these settings.')
             : t(
-                'RapidOCR and Tesseract run offline. Docling runs on a server you configure. Set a vision model in Default Models to use the configured model provider.'
+                'Tesseract and RapidOCR run offline. Docling runs on a server you configure. Set a vision model in Default Models to use the configured model provider.'
               )
         }
         controlLayout="block"
@@ -60,8 +60,8 @@ export function BuiltInOcrSettings() {
             disabled={disabled}
             value={config.provider}
             data={[
-              { value: 'built-in', label: t(DESKTOP_OCR_NAMES['built-in']) },
               { value: 'tesseract', label: t(DESKTOP_OCR_NAMES.tesseract) },
+              { value: 'built-in', label: t(DESKTOP_OCR_NAMES['built-in']) },
               { value: 'docling', label: t(DESKTOP_OCR_NAMES.docling) },
               { value: 'configured-model', label: t('Configured vision model') },
             ]}

@@ -43,8 +43,12 @@ function recognize(child, input, overrides = {}, suppliedModels = modelDir) {
 }
 
 app.whenReady().then(async () => {
-  const { createCanvas } = createRequire(path.join(bundle, 'package.json'))('@napi-rs/canvas')
-  const canvas = drawScan(createCanvas, ['Überprüfung für Köln', 'Invoice total EUR 123.45'])
+  const { createCanvas, GlobalFonts } = createRequire(path.join(bundle, 'package.json'))('@napi-rs/canvas')
+  const font = 'OCR Smoke Test'
+  const fontPath = path.join(pdfResources, 'standard_fonts', 'LiberationSans-Regular.ttf')
+  assert.ok(GlobalFonts.registerFromPath(fontPath, font))
+  const scan = (lines) => drawScan(createCanvas, lines, `"${font}"`)
+  const canvas = scan(['Überprüfung für Köln', 'Invoice total EUR 123.45'])
   const image = { kind: 'image', bytes: new Uint8Array(canvas.toBuffer('image/png')) }
   // Fail if this test's utility process attempts Node networking, in addition to
   // any external network isolation applied to the packaged smoke test.
@@ -73,9 +77,9 @@ app.whenReady().then(async () => {
     const inverted = rotated.getContext('2d')
     inverted.translate(canvas.width, canvas.height)
     inverted.rotate(Math.PI)
-    inverted.drawImage(canvas, 0, 0)
+    inverted.drawImage(scan(['Invoice total EUR 123.45']), 0, 0)
     const rotatedResult = await recognize(child, { kind: 'image', bytes: new Uint8Array(rotated.toBuffer('image/png')) })
-    assert.match(rotatedResult.text, /Überprüfung\s+für Köln/)
+    assert.equal(rotatedResult.text, 'Invoice total EUR 123.45')
     const tesseract = { provider: 'tesseract' }
     const bilingual = await recognize(child, image, tesseract)
     assert.deepEqual(bilingual.updates, [{ completed: 0, total: 1 }, { completed: 1, total: 1 }])
@@ -87,9 +91,8 @@ app.whenReady().then(async () => {
       ['german', 'de', ['Überprüfung für Köln', 'Grüße aus München']],
       ['english', 'en', ['Invoice total EUR 123.45', 'Payment due in 30 days']],
     ]) {
-      const scan = drawScan(createCanvas, lines)
       const filePath = path.join(scratch, `${name}.pdf`)
-      fs.writeFileSync(filePath, makePdf(scan.toBuffer('image/jpeg'), 'scan'))
+      fs.writeFileSync(filePath, makePdf(scan(lines).toBuffer('image/jpeg'), 'scan'))
       const recognized = await recognize(child, { kind: 'pdf', filePath }, { ...tesseract, language })
       assert.equal(recognized.text, ['==== Page 1 ====', '', ...lines].join('\n'))
       if (language === 'de') {

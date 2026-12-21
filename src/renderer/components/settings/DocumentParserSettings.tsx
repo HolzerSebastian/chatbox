@@ -65,7 +65,7 @@ export function DocumentParserSettings() {
                   'Parses text, DOCX, XLSX, and PPTX files locally first (Office files up to 10 MB). If local parsing fails, Chatbox AI cloud parsing will be used when a license is available and compute points will be consumed.'
                 )
               : currentParserType === 'local' && platform.getOcrSettings
-                ? t('Reads common document formats locally. Select Built-in OCR to recognize text in scanned PDFs.')
+                ? t('Reads common document formats and uses the selected OCR provider for scanned PDFs.')
                 : t(PARSER_DESCRIPTIONS[currentParserType])
           }
           controlLayout="block"

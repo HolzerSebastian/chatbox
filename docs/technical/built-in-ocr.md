@@ -6,7 +6,7 @@ Desktop users can also select [Docling (remote)](./docling-serve.md) to convert 
 
 | Setting | Default | Behavior |
 | --- | --- | --- |
-| Provider | RapidOCR (built-in) | Existing built-in configurations keep RapidOCR. Installations with an explicitly configured vision model keep that selection. |
+| Provider | Tesseract (local) | Existing RapidOCR configurations and explicitly configured vision models keep their selection. |
 | Mode | Automatic | Reads PDF pages with missing or unusable text and pages with substantial raster content. For chat images, it supplies text when the chat model lacks vision. |
 | Mode | Forced | Reads every PDF page and recognizes chat images even for a vision-capable model. |
 | Mode | Disabled | Uses normal PDF text extraction and skips new image recognition. Saved attachment text and existing indexes remain readable. |
@@ -54,6 +54,10 @@ The main process applies a bounded queue and reports page progress. Removing a c
 | [Native Tesseract](https://github.com/tesseract-ocr/tesseract) | Can run faster and supports the same model families. Shipping the executable or an addon requires target-specific Tesseract, Leptonica and image-library builds, plus platform-specific linking and signing. |
 
 The installer includes RapidOCR v3.10.0 ONNX exports for PP-OCRv4 mobile detection, PP-OCR mobile v2.0 line orientation, PP-OCRv5 Latin recognition and PP-OCRv4 English recognition. Model hashes, dictionaries, licenses and provenance are under `assets/ocr`. ONNX Runtime Node 1.23.2 ships CPU bindings for Windows, macOS and glibc Linux on x64 and arm64. Newer versions reviewed excluded Intel macOS. [Model and dependency notices](../../assets/ocr/NOTICE.md)
+
+The bundled ONNX Runtime binaries for RapidOCR target macOS 13.4 or later on Intel and Apple Silicon. Linux builds target glibc-based distributions. Both local engines use platform-specific Sharp and Canvas bindings for image and PDF processing.
+
+On Linux, Electron can expose system GLib symbols to Sharp. This can produce GLib `g_object_ref` and `g_object_unref` errors during image processing. [Sharp’s Electron guidance](https://sharp.pixelplumbing.com/install/#electron-and-linux)
 
 Tesseract uses Tesseract.js and its matching WebAssembly core at version 7.0.0. It bundles the smaller integer LSTM models from `tessdata_fast` 4.1.0. Each utility process loads the selected engine only on its first recognition request. Tesseract uses a Node worker thread inside the utility process, receives preprocessed pixels as PNG bytes, and reads models from an explicit local directory with its disk cache disabled. Model files are checked against pinned SHA-256 hashes before worker startup. Tesseract's word confidences and boxes are aggregated into ordered lines with confidence in the shared 0–1 scale. Failures surface through the existing OCR errors without switching providers. [Tesseract redistribution notices](../../assets/ocr/tesseract/NOTICE.md)
 

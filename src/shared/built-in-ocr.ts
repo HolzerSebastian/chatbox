@@ -82,7 +82,7 @@ export function hasReusableImageOcr(
 }
 
 export const DEFAULT_BUILT_IN_OCR: LocalOcrConfig = {
-  provider: 'built-in',
+  provider: 'tesseract',
   mode: 'automatic',
   language: 'latin',
   pdfDpi: 180,
@@ -93,7 +93,8 @@ export function resolveBuiltInOcr(settings: Pick<Settings, 'builtInOcr' | 'ocrMo
   return (
     settings.builtInOcr ?? {
       ...DEFAULT_BUILT_IN_OCR,
-      provider: settings.ocrModel?.provider && settings.ocrModel.model ? 'configured-model' : 'built-in',
+      provider:
+        settings.ocrModel?.provider && settings.ocrModel.model ? 'configured-model' : DEFAULT_BUILT_IN_OCR.provider,
     }
   )
 }

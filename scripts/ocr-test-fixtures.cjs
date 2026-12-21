@@ -29,13 +29,13 @@ function stream(input, metadata = '') {
   return Buffer.concat([Buffer.from(`<< /Length ${data.length} ${metadata} >>\nstream\n`), data, Buffer.from('\nendstream')])
 }
 
-function drawScan(createCanvas, lines) {
+function drawScan(createCanvas, lines, font = 'Arial, Liberation Sans, sans-serif') {
   const canvas = createCanvas(1000, 240)
   const ctx = canvas.getContext('2d')
   ctx.fillStyle = 'white'
   ctx.fillRect(0, 0, 1000, 240)
   ctx.fillStyle = 'black'
-  ctx.font = '42px Arial, Liberation Sans, sans-serif'
+  ctx.font = `42px ${font}`
   for (const [index, line] of lines.entries()) ctx.fillText(line, 70, 100 + index * 85)
   return canvas
 }
