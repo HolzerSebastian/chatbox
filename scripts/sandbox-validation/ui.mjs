@@ -406,6 +406,44 @@ try {
     const [tempPath, tempValue] = tempRead.part.result.stdout.trim().split(/\r?\n/)
     assert.equal(tempPath, tempWrite.part.result.stdout.trim())
     assert.equal(tempValue, 'stable')
+
+    const nodeResult = await evaluate(`await window.electronAPI.invoke('sandbox:exec-code', ${JSON.stringify({
+      sessionId: stagedSession,
+      language: 'node',
+      timeout: 30_000,
+      code: "const fs = require('node:fs'); const path = require('node:path'); " +
+        "fs.writeFileSync('node-relative.txt', fs.readFileSync('sibling.txt')); " +
+        "console.log(JSON.stringify({ temp: process.env.TEMP, value: fs.readFileSync(path.join(process.env.TEMP, 'stable.txt'), 'utf8') }));",
+    })})`)
+    const nodeCase = { scenario: 'direct-node-relative-io', status: 'failed', result: nodeResult }
+    report.cases.push(nodeCase)
+    assert.equal(nodeResult.exitCode, 0, nodeResult.stderr)
+    assert.equal(nodeResult.backend, 'mxc')
+    assert.equal(path.relative(project, nodeResult.cwd), '')
+    assert.deepEqual(JSON.parse(nodeResult.stdout), { temp: tempPath, value: 'stable' })
+    assert.deepEqual(fs.readFileSync(path.join(project, 'node-relative.txt')), untouched)
+    nodeCase.status = 'passed'
+
+    const outsideDirectory = fs.mkdtempSync(path.join(taskRoot, 'KidChatSandbox-exact-'))
+    const outsideFile = path.join(outsideDirectory, 'approved.txt')
+    const outsideSibling = path.join(outsideDirectory, 'sibling.txt')
+    fs.writeFileSync(outsideSibling, 'untouched outside sibling')
+    for (const content of ['first scoped write', 'replacement scoped write']) {
+      const outsideWrite = await decide(await request({ toolName: 'write_file', args: { file_path: outsideFile, content } }))
+      const outsideCase = { scenario: content === 'first scoped write' ? 'outside-exact-create' : 'outside-exact-replace', status: 'failed', ...outsideWrite }
+      report.cases.push(outsideCase)
+      assert.equal(fs.readFileSync(outsideFile, 'utf8'), content, JSON.stringify(outsideWrite.part.result))
+      assert.ok(outsideWrite.observation.before.text.includes(outsideFile))
+      assert.equal(fs.readFileSync(outsideSibling, 'utf8'), 'untouched outside sibling')
+      outsideCase.status = 'passed'
+    }
+    const outsideRead = await decide(await request({ toolName: 'read_file', args: { file_path: outsideFile } }))
+    const outsideReadCase = { scenario: 'outside-exact-read', status: 'failed', ...outsideRead }
+    report.cases.push(outsideReadCase)
+    assert.ok(JSON.stringify(outsideRead.part.result).includes('replacement scoped write'))
+    assert.ok(outsideRead.observation.before.text.includes(outsideFile))
+    outsideReadCase.status = 'passed'
+
     assert.equal((await evaluate(`await window.electronAPI.invoke('sandbox:reset', ${JSON.stringify({ sessionId: stagedSession })})`)).success, true)
     assert.ok(!ownedDrive())
     stagedSession = undefined

@@ -13,11 +13,7 @@ vi.mock('electron', () => ({
   app: {
     isPackaged: false,
     getAppPath: () => process.cwd(),
-    getPath: () => {
-      const os = require('node:os') as typeof import('node:os')
-      const path = require('node:path') as typeof import('node:path')
-      return path.join(os.tmpdir(), `KidChatSandbox-windows-tools-user-data-${process.pid}`)
-    },
+    getPath: windowsToolsProfileDirectory,
   },
 }))
 vi.mock('../util', () => ({
@@ -50,6 +46,10 @@ import { persistSandboxArtifact, removeSessionArtifacts } from './persist-artifa
 import { configureSandboxPreferences } from './preferences'
 import { validateTrustedFolder } from './trusted-folders'
 
+function windowsToolsProfileDirectory() {
+  return path.join(tmpdir(), `KidChatSandbox-windows-tools-user-data-${process.pid}`)
+}
+
 describe.skipIf(process.platform !== 'win32')('native Windows sandbox tools', () => {
   let sessionId: string
   let workDir: string
@@ -57,6 +57,7 @@ describe.skipIf(process.platform !== 'win32')('native Windows sandbox tools', ()
   beforeEach(async () => {
     sessionId = `windows-tools-${randomUUID()}`
     workDir = mkdtempSync(path.join(tmpdir(), 'KidChatSandbox-Windows-中文-'))
+    mkdirSync(windowsToolsProfileDirectory(), { recursive: true })
     await expect(initSandbox(workDir, sessionId)).resolves.toEqual({
       success: true,
       acceptedWorkingDirectories: [],

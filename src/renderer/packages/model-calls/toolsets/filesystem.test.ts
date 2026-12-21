@@ -12,13 +12,13 @@ import path from 'node:path'
 import { promisify } from 'node:util'
 import type { FileEditResult } from '@shared/file-edits'
 import type { SandboxExecResult, SandboxOperationResult, SandboxProvider } from '@shared/sandbox-provider'
-import { sanitizedWorkEnvironment } from '@shared/work-mode-policy'
 import { asSchema } from 'ai'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 
-const { logWarn } = vi.hoisted(() => ({ logWarn: vi.fn() }))
+const { logWarn, appFixture } = vi.hoisted(() => ({ logWarn: vi.fn(), appFixture: { profile: '' } }))
 vi.mock('@/lib/utils', () => ({ getLogger: () => ({ warn: logWarn }) }))
-vi.mock('electron', () => ({ app: { isPackaged: false } }))
+vi.mock('electron', () => ({ app: { isPackaged: false, getPath: () => appFixture.profile } }))
+vi.mock('../../../../main/util', () => ({ getLogger: () => ({ info: vi.fn(), debug: vi.fn(), warn: vi.fn(), error: vi.fn() }) }))
 
 const fsWrite = vi.fn(async (..._args: unknown[]) => ({ success: true }))
 const fsEdit = vi.fn(
@@ -78,8 +78,8 @@ vi.mock('./file-mutation-stats', async (importOriginal) => {
 })
 
 import platform from '@/platform'
-import { describeFileAccess, FileAccessApprovals, validateMxcFileWrite } from '../../../../main/sandbox/file-access'
-import { runMxc } from '../../../../main/sandbox/mxc'
+import { describeFileAccess, FileAccessApprovals } from '../../../../main/sandbox/file-access'
+import { execCode, initSandbox, resetSandbox } from '../../../../main/sandbox/manager'
 import { buildFilesystemTools, SANDBOX_EDIT_RESULT_PREFIX } from './filesystem'
 
 test('Legacy file guidance reports the active application path checks', () => {
@@ -182,41 +182,28 @@ describe('filesystem write to sandbox-writable temp (/tmp)', () => {
       const workspace = path.join(root, 'workspace')
       const outside = path.join(root, 'write-a')
       const file = path.join(outside, 'repeat.txt')
+      const sessionId = 'scoped-write'
+      appFixture.profile = path.join(root, 'profile')
       await mkdir(workspace)
       await mkdir(outside)
+      await mkdir(appFixture.profile)
       let approvedCapability = describeFileAccess(file, 'write')
       const approvals = new FileAccessApprovals()
       const tools = buildFilesystemTools({
-        sessionId: 'scoped-write',
+        sessionId,
         provider: { ...provider, type: 'local' } as SandboxProvider,
       }).tools
       const runScript = async (...args: unknown[]) => {
         const { code } = args[0] as { code: string }
-        const token = approvals.issue(1, 'scoped-write', 'tool-call-id', approvedCapability)
-        const capability = approvals.consume(1, 'scoped-write', 'tool-call-id', token)
-        validateMxcFileWrite(capability)
-        const result = await runMxc({
-          argv: [process.execPath],
-          script: code,
-          cwd: workspace,
-          readPaths: [process.env.SystemRoot || 'C:\\Windows', path.dirname(process.execPath)],
-          writePaths: [workspace, capability.canonicalPath],
-          denyPaths: [],
-          env: {
-            ...sanitizedWorkEnvironment(process.env),
-            LOCALAPPDATA: process.env.LOCALAPPDATA ?? workspace,
-            USERPROFILE: workspace,
-            HOME: workspace,
-            TEMP: workspace,
-            TMP: workspace,
-          },
-          timeout: 10_000,
-          onChild: () => {},
-        })
+        const token = approvals.issue(1, sessionId, 'tool-call-id', approvedCapability)
+        const fileAccess = approvals.consume(1, sessionId, 'tool-call-id', token)
+        const result = await execCode({ code, language: 'node', sessionId, fileAccess, timeout: 10_000 })
         if (result.exitCode !== 0) throw new Error(result.stderr)
+        expect(result.backend).toBe('mxc')
         return result
       }
       try {
+        expect(await initSandbox(workspace, sessionId)).toMatchObject({ success: true })
         for (const content of ['first', 'second']) {
           exec.mockImplementationOnce(runScript)
           expect(await execute(tools.write_file, { file_path: file, content })).toEqual({
@@ -224,6 +211,7 @@ describe('filesystem write to sandbox-writable temp (/tmp)', () => {
             file_path: file,
           })
           expect(await readFile(file, 'utf8')).toBe(content)
+          approvedCapability = describeFileAccess(file, 'write')
         }
         exec.mockImplementationOnce(async (...args: unknown[]) => {
           await expect(runScript(...args)).rejects.toThrow()
@@ -241,10 +229,11 @@ describe('filesystem write to sandbox-writable temp (/tmp)', () => {
         expect(await readFile(sibling, 'utf8')).toBe('new')
         expect(await readFile(file, 'utf8')).toBe('second')
       } finally {
+        await resetSandbox(sessionId)
         await rm(root, { recursive: true, force: true })
       }
     },
-    45_000
+    120_000
   )
 
   test('write_file maps structured results to readable model text', async () => {

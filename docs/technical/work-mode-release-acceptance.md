@@ -12,7 +12,7 @@ publish or deploy this source candidate.
 
 | Required release target | Current qualification |
 | --- | --- |
-| Windows/x64 | Nine focused managed PowerShell desktop cases passed, including ordinary relative workspace operations. Both independent Legacy selection runs passed. General MXC admission, confinement and the strict source gate remain open. Packaged installation qualification remains open. |
+| Windows/x64 | Thirteen focused desktop cases passed across managed PowerShell, direct bundled Node and outside-project exact-file approvals. Both independent Legacy selection runs passed. General MXC admission, confinement and the strict source gate remain open. Packaged installation qualification remains open. |
 | Windows/ARM64 | Helpers were cross-built previously; actual ARM64 execution, policy/UI and package deployment unqualified. |
 | macOS/x64 | Actual enforcement/runtime/UI/signing/notarization/package deployment unqualified. |
 | macOS/ARM64 | Actual enforcement/runtime/UI/signing/notarization/package deployment unqualified. |
@@ -48,7 +48,10 @@ the source commit, platform, commands and outcome for each verification round in
 - [ ] Restore ordinary Windows MXC workspace reads and writes with enforceable
   filesystem confinement. Approved unclassified PowerShell now stages the
   reviewed workspace and passed a real desktop read and write-back case.
-  Direct Node admission and outside-project exact-file grants remain open.
+  Focused desktop QA passed direct bundled Node relative I/O with shared TEMP
+  and approved outside-project exact-file creation, replacement and read.
+  The latest strict run returned 19 MXC passes and 19 failures. The mixed
+  workflow stopped when staged PowerShell could not resolve its child executable.
   Pass the existing native confinement cases, including the late exact-file
   alias assertion, then pass strict Windows x64 source QA with PowerShell,
   bundled Node, installed Python and the isolated approval UI. A real-click

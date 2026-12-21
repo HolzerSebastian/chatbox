@@ -3,11 +3,11 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { afterAll, afterEach, describe, expect, test, vi } from 'vitest'
+import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from 'vitest'
 import { discoverPython, pythonExecutionStatus } from '../../scripts/sandbox-validation/python-runtime.mjs'
 
 const state = vi.hoisted(() => ({ scenario: 'mxc', supported: false, policy: {} as Record<string, unknown>, platform: {} as Record<string, unknown> }))
-vi.mock('electron', () => ({ app: { isPackaged: false, getAppPath: () => process.cwd(), getPath: () => path.join(tmpdir(), `KidChatSandbox-workflow-app-${process.pid}`) } }))
+vi.mock('electron', () => ({ app: { isPackaged: false, getAppPath: () => process.cwd(), getPath: workflowProfileDirectory } }))
 vi.mock('../../src/main/util', () => ({ getLogger: () => ({ info: vi.fn(), debug: vi.fn(), warn: vi.fn(), error: vi.fn() }) }))
 vi.mock('../../src/main/sandbox/mxc', async (original) => {
   const native = await original<typeof import('../../src/main/sandbox/mxc')>()
@@ -33,8 +33,14 @@ import { ensureFileAccess } from '../../src/renderer/packages/model-calls/toolse
 import { getToolCallPause, createPausedToolCallExecutionContext } from '@chatbox/core/generation'
 
 const receipts: Record<string, unknown>[] = []
+function workflowProfileDirectory() {
+  return path.join(tmpdir(), `KidChatSandbox-workflow-app-${process.pid}`)
+}
 let root: string | undefined, sessionId: string | undefined
 const quote = (value: string) => `'${value.replaceAll("'", "''")}'`
+beforeAll(() => {
+  mkdirSync(workflowProfileDirectory(), { recursive: true })
+})
 afterAll(() => {
   if (process.env.SANDBOX_VALIDATION_WORKFLOW_REPORT) writeFileSync(process.env.SANDBOX_VALIDATION_WORKFLOW_REPORT, JSON.stringify(receipts, null, 2))
 })
@@ -135,8 +141,13 @@ describe.skipIf(process.platform !== 'win32')('scripted agent flows with real pr
         return result
       }
       try {
-        const ps = JSON.parse((await run('powershell-project-temp', "$p=Join-Path $env:TEMP 'stable.txt'; Set-Content -LiteralPath $p -Value 'cross runtime temp' -NoNewline; Set-Content -LiteralPath 'powershell.txt' -Value 'first' -NoNewline; Set-Content -LiteralPath 'powershell.txt' -Value 'modified' -NoNewline; [pscustomobject]@{fixture=Get-Content -LiteralPath 'fixture.txt' -Raw;content=Get-Content -LiteralPath 'powershell.txt' -Raw;cwd=(Get-Location).Path;temp=$env:TEMP;tmp=$env:TMP;runtime=(Get-Process -Id $PID).Path;local=$env:LOCALAPPDATA;known=[Environment]::GetFolderPath('LocalApplicationData');roaming=$env:APPDATA;profile=$env:USERPROFILE} | ConvertTo-Json -Compress")).stdout)
-        expect(ps).toMatchObject({ fixture: 'existing project fixture', content: 'modified', cwd: project, temp: summary.temp, tmp: summary.temp })
+        const ps = JSON.parse((await run('powershell-project-temp', "$p=Join-Path $env:TEMP 'stable.txt'; Set-Content -LiteralPath $p -Value 'cross runtime temp' -NoNewline; Set-Content -LiteralPath 'powershell.txt' -Value 'first' -NoNewline; Set-Content -LiteralPath 'powershell.txt' -Value 'modified' -NoNewline; [pscustomobject]@{fixture=[string](Get-Content -LiteralPath 'fixture.txt' -Raw);content=[string](Get-Content -LiteralPath 'powershell.txt' -Raw);cwd=(Get-Location).Path;temp=$env:TEMP;tmp=$env:TMP;runtime=(Get-Process -Id $PID).Path;local=$env:LOCALAPPDATA;known=[Environment]::GetFolderPath('LocalApplicationData');roaming=$env:APPDATA;profile=$env:USERPROFILE} | ConvertTo-Json -Compress")).stdout)
+        expect(ps).toMatchObject({ fixture: 'existing project fixture', content: 'modified', tmp: ps.temp })
+        if (backend === 'mxc') {
+          expect(path.parse(ps.cwd).root).not.toBe(path.parse(project).root)
+          expect(path.relative(path.parse(ps.cwd).root, ps.temp)).toBe('temp')
+          expect(path.relative(path.parse(ps.cwd).root, path.dirname(ps.cwd))).toBe('project')
+        } else expect(ps).toMatchObject({ cwd: project, temp: summary.temp })
         const system = mxcSystemPaths()
         expect(path.relative(system.userProfile, ps.profile)).toBe('')
         expect(path.relative(system.roamingAppData, ps.roaming)).toBe('')
@@ -144,7 +155,9 @@ describe.skipIf(process.platform !== 'win32')('scripted agent flows with real pr
         else expect(path.relative(system.localAppData, ps.local)).toMatch(/^Packages[\\/]sandbox\.[^\\/]+[\\/]AC$/i)
         const childPsCode = "[pscustomobject]@{cwd=(Get-Location).Path;temp=$env:TEMP;tmp=$env:TMP} | ConvertTo-Json -Compress"
         const childPs = JSON.parse((await run('powershell-child-cwd-temp', `& powershell.exe -NoLogo -NoProfile -NonInteractive -Command ${quote(childPsCode)}`)).stdout)
-        expect(childPs).toEqual({ cwd: project, temp: ps.temp, tmp: ps.temp })
+        expect(childPs).toMatchObject({ temp: ps.temp, tmp: ps.temp })
+        if (backend === 'mxc') expect(path.dirname(childPs.cwd)).toBe(path.dirname(ps.cwd))
+        else expect(childPs.cwd).toBe(project)
         const nodeCode = "const fs=require('fs'),p=require('path');fs.writeFileSync('node.txt','first');fs.writeFileSync('node.txt','modified');const child=require('child_process').spawnSync(process.execPath,['-e',\"const fs=require('fs');fs.writeFileSync('node-child.txt','child');console.log(JSON.stringify({cwd:process.cwd(),temp:process.env.TEMP,tmp:process.env.TMP}))\"],{encoding:'utf8'});console.log(JSON.stringify({fixture:fs.readFileSync('fixture.txt','utf8'),content:fs.readFileSync('node.txt','utf8'),temp:process.env.TEMP,tmp:process.env.TMP,cwd:process.cwd(),runtime:process.execPath,stable:fs.readFileSync(p.join(process.env.TEMP,'stable.txt'),'utf8'),child:JSON.parse(child.stdout),childExit:child.status}));"
         const node = JSON.parse((await run('bundled-node-project-child-temp', `node -e ${quote(nodeCode)}`)).stdout)
         expect(node).toMatchObject({ fixture: ps.fixture, content: 'modified', temp: ps.temp, tmp: ps.temp, cwd: project, stable: 'cross runtime temp', childExit: 0, child: { cwd: project, temp: ps.temp, tmp: ps.temp } })

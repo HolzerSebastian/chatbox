@@ -188,8 +188,7 @@ async Task<(int ExitCode, bool TimedOut, bool Cancelled, bool WriteBackRefused)>
     var environment = input.Environment;
     if (staged is not null)
     {
-        // Only the Windows PowerShell runtime is admitted for this slice.
-        // No launch-request filesystem grant is propagated to the staged view.
+        // Runtime files and workspace copies are admitted separately. Raw path grants are ignored.
         var system = Environment.SystemDirectory;
         var runtime = Path.Combine(system, "WindowsPowerShell", "v1.0");
         var powershell = Path.Combine(runtime, "powershell.exe");
@@ -204,16 +203,37 @@ async Task<(int ExitCode, bool TimedOut, bool Cancelled, bool WriteBackRefused)>
         readPaths = [runtime];
         writePaths = [staged.WorkingDirectory, staged.TemporaryDirectory];
         deniedPaths = [input.WorkingDirectory, ..input.DeniedPaths];
+        var userProfile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile, Environment.SpecialFolderOption.DoNotVerify);
         environment = new(StringComparer.OrdinalIgnoreCase)
         {
             ["SystemRoot"] = Directory.GetParent(system)!.FullName,
             ["WINDIR"] = Directory.GetParent(system)!.FullName,
             ["SystemDrive"] = Path.GetPathRoot(system)!.TrimEnd('\\'),
             ["PATH"] = system,
+            ["USERPROFILE"] = userProfile,
+            ["HOME"] = userProfile,
+            ["APPDATA"] = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData, Environment.SpecialFolderOption.DoNotVerify),
             ["LOCALAPPDATA"] = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             ["TEMP"] = staged.TemporaryDirectory,
             ["TMP"] = staged.TemporaryDirectory,
         };
+        if (staged.NodeExecutable is { } node)
+        {
+            command = $"\"{node}\" -";
+            readPaths = [Path.GetDirectoryName(node)!];
+            environment["ELECTRON_RUN_AS_NODE"] = "1";
+            environment["KID_CHAT_WORKSPACE_ORIGINAL"] = input.WorkingDirectory;
+            if (staged.ScopedFilePath is { } scopedFile && input.ProjectEdit!.ScopedFile is { } scope)
+            {
+                var scopeDirectory = Path.GetDirectoryName(scopedFile)!;
+                (scope.Writable ? writePaths : readPaths).Add(scopeDirectory);
+                deniedPaths.Add(scope.Path);
+                environment["KID_CHAT_SCOPED_FILE_ORIGINAL"] = scope.Path;
+                environment["KID_CHAT_SCOPED_FILE"] = scopedFile;
+            }
+            script = "process.env.TMPDIR = process.env.TEMP = process.env.TMP = " +
+                JsonSerializer.Serialize(staged.TemporaryDirectory) + ";\n" + script;
+        }
     }
     var request = new ContainerRequest(command)
     {

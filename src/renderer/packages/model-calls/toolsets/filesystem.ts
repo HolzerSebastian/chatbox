@@ -9,6 +9,7 @@ import {
 } from '@shared/file-edits'
 import { PROTECTED_RESOURCE_NAME } from '@shared/folder-trust'
 import type { SandboxProvider } from '@shared/sandbox-provider'
+import { sandboxFilePathExpression } from '@shared/sandbox/file-path'
 import { TASK_SANDBOX_EXTRA_WRITE_PATHS } from '@shared/task-sandbox'
 import { isUploadedFilePath } from '@shared/uploaded-file-tools'
 import {
@@ -298,7 +299,7 @@ function writeSandboxFile(context: FilesystemContext, filePath: string, content:
       code: `
 const fs = require('fs')
 const path = require('path')
-const filePath = ${JSON.stringify(filePath)}
+const filePath = ${sandboxFilePathExpression(filePath)}
 const content = ${JSON.stringify(content)}
 fs.mkdirSync(path.dirname(filePath), { recursive: true })
 fs.writeFileSync(filePath, content)
@@ -327,7 +328,7 @@ function editSandboxFile(
       language: 'node',
       code: `
 const fs = require('fs')
-const filePath = ${JSON.stringify(filePath)}
+const filePath = ${sandboxFilePathExpression(filePath)}
 const maxBytes = ${MAX_EDIT_FILE_BYTES}
 const errors = ${JSON.stringify(FILE_EDIT_ERROR_MESSAGES)}
 const resultPrefix = ${JSON.stringify(SANDBOX_EDIT_RESULT_PREFIX)}

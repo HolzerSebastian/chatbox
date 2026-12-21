@@ -7,6 +7,75 @@ for the exact candidate. See
 
 ## 2026-12-21
 
+### Direct workspace and exact-file admission
+
+- Direct Node and PowerShell calls can select the managed workspace for the
+  validated session working directory. Node runs from a separate copy of
+  selected bundled runtime files on the isolated volume. It shares private
+  session TEMP with PowerShell and reports the original working directory.
+- Structured Node file tools resolve their inputs against the staged view.
+  A single approved exact file outside the project has its own staged scope.
+  The native runner checks the reviewed file and directory identities before
+  copying and uses the existing preimage checks and recovery for write-back.
+  Creation and replacement use the same exact-file boundary.
+- The outside-write regression uses the production execution entry point with
+  consumed capabilities. It checks creation, replacement, refusal of a sibling
+  write, and creation after a separate sibling approval. The mixed runtime
+  fixture creates its isolated profile directory before native recovery opens it.
+- The Release native build, TypeScript, 171 local focused cases, and 12 runner
+  contracts passed. Local focused verification excluded the managed-service
+  integration case for the disposable Windows guest.
+- The first frozen run, `KidChatSandbox-20261221-mxc-direct-node`, reached
+  native and strict desktop execution. Its separate focused desktop run
+  timed out before the debugger opened. The strict command exited 1 with
+  9 MXC passes and 29 failures. With the isolated profile created, the first
+  mixed-workflow PowerShell command ran under MXC, exited 0, and published
+  the file. The workflow then failed on output assertions for Windows
+  PowerShell string metadata and the staged working directory. The source
+  and installed helper matched the retained report. Source SHA-256
+  `c0560c53e43db130b28bd9c72e4bff4ab5a14b8d3743044affe11d8efdcb6bc4`.
+  Helper SHA-256 `ddc2828302eb01c5d282ae30dd661b45fb68bd94f8b160d298138ce29e31cbd3`.
+- The next focused run, `KidChatSandbox-20261221-mxc-exact`, passed all nine
+  managed PowerShell cases. The direct Node case returned exit 125 before
+  workload launch with `exact_file_identity_refused` and no retry. The
+  guest's locked pnpm installation reported 18 links on the bundled Electron
+  executable and each inspected distribution asset. Runtime staging now uses
+  a pinned read handle to copy these selected application files to the isolated
+  volume. Project and approved outside files retain their single-link check.
+- The same exact-file candidate passed the production outside-write
+  regression using the installed Node executable. The strict command
+  exited 1 with 974 regression passes, one failure, and 14 skips. The
+  regression failure covered missing PowerShell detection, which the next
+  candidate restores. MXC reported 9 passes and 29 failures. The strict
+  desktop could not open its debugger. Source SHA-256
+  `72ab1b9ee19928461c22d20616698babff8b8656027580df8f0f31faf8f63af9`.
+  Helper SHA-256 `ae36b3a51cc1f0dfd8e5eed98e0efc79fbf9528143342469f9c1b8ec22bca660`.
+- The corrected runtime candidate passed all 13 focused Windows x64 desktop
+  cases. Direct bundled Node read and wrote relative paths, published one
+  file, and read PowerShell's private TEMP fixture. Its receipt reported MXC,
+  exit 0, and the original working directory. The outside exact-file cases
+  used real approval clicks for creation, replacement and read. The sibling
+  remained unchanged. All nine managed PowerShell cases passed again.
+- On that candidate,
+  `node scripts/sandbox-validation/run.mjs --suite all --build-native --ui --require-native --require-python`
+  exited 1. Regression passed 975 cases with 14 skips and zero failures.
+  MXC improved to 19 passes and 19 failures. Eight failures were in the
+  production manager tests, ten in the direct native tests, and one in the
+  Legacy-to-MXC comparison. The separate native confinement stage still
+  returned 1 after its late exact-file alias check returned 7.
+- The mixed workflow passed `powershell-project-temp` with MXC exit 0 and
+  one published file. It stopped at `powershell-child-cwd-temp` with MXC
+  exit 1 because the staged PATH could not resolve `powershell.exe`. The
+  isolated UI reached the Python Allow Once case. Its MXC receipt returned
+  exit 0 with empty output and zero publications. Both strict gates failed.
+- The full reports, receipts, and prior failure evidence are retained under
+  `test/output/windows-qa/KidChatSandbox-20261221-mxc-runtime/`. All 2,854
+  archived files matched the transfer manifest. Both reports matched 2,669
+  source inputs and all 222 collected and installed helper files. The
+  provisioner released one idle volume and retained zero. Source SHA-256
+  `a0ddc1ee89224b1d66ad8b3581609a0fbc2c3f3cc21a92fcb5a73973fba75294`.
+  Helper SHA-256 `69498abca77396a31562abdebe0c3d9bab8e7f1e3e226ac4907aacb67dda845c`.
+
 ### Ordinary PowerShell workspace admission
 
 - Reverified the strict `KidChatSandbox-20261221-mxc-session-final` baseline

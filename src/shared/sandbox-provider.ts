@@ -24,6 +24,8 @@ export interface WorkspaceWriteBack {
 }
 
 export interface SandboxExecResult {
+  /** Original project working directory authorized by the app. */
+  cwd?: string
   /** Supported Work Mode backend; `sandboxed` separately describes OS containment. */
   executionMode?: 'sandbox' | 'legacy' | 'host'
   /** Legacy Windows execution is explicitly unconfined. */
@@ -45,8 +47,6 @@ export interface SandboxExecResult {
 }
 
 export interface SandboxRunCommandResult extends SandboxExecResult {
-  /** Original project working directory authorized by the app. */
-  cwd?: string
   /** Opaque one-time reference returned only when this exact failure may be retried on the host. */
   retryOf?: string
   sandbox?: {

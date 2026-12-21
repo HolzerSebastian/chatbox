@@ -64,12 +64,21 @@ internal sealed class ConfinementScopeLease : IDisposable
     // The caller borrows the handle for reads or writes until the lease is disposed.
     internal static ConfinementScopeLease OpenBoundFile(string path, bool writeData, out SafeFileHandle file, out string identity,
         bool publication = false)
+        => OpenBoundFile(path, writeData, out file, out identity, publication, requireSingleLink: true);
+
+    // The caller copies a known application runtime file into a fresh volume. The source name
+    // is never part of the workload's policy. Package stores can share the pinned source bytes.
+    internal static ConfinementScopeLease OpenRuntimeSnapshotSource(string path, out SafeFileHandle file)
+        => OpenBoundFile(path, writeData: false, out file, out _, publication: false, requireSingleLink: false);
+
+    private static ConfinementScopeLease OpenBoundFile(string path, bool writeData, out SafeFileHandle file, out string identity,
+        bool publication, bool requireSingleLink)
     {
         var lease = new ConfinementScopeLease();
         try
         {
             var (handle, information) = lease.PinPath(Path.GetFullPath(path), writable: false, writeData, publication);
-            if ((information.Attributes & (uint)FileAttributes.Directory) != 0 || information.NumberOfLinks != 1)
+            if ((information.Attributes & (uint)FileAttributes.Directory) != 0 || (requireSingleLink && information.NumberOfLinks != 1))
                 throw new ConfinementScopeRefusedException("exact_file_identity_refused");
             file = handle;
             identity = Identity(handle);

@@ -277,6 +277,13 @@ export interface MxcProjectEdit {
   scopes: MxcProjectScope[]
   directoryIdentities: Record<string, string>
   session?: string
+  nodeExecutable?: string
+  scopedFile?: {
+    path: string
+    identity: string | null
+    writable: boolean
+    directoryIdentities: Record<string, string>
+  }
 }
 
 function readWriteBack(value: unknown): WorkspaceWriteBack | undefined {

@@ -23,6 +23,7 @@ import {
   MAX_EDIT_FILE_BYTES,
 } from '../../shared/file-edits'
 import { sandboxAttachmentRelPath } from '../../shared/sandbox/attachment-path'
+import { sandboxFilePathExpression } from '../../shared/sandbox/file-path'
 import {
   SANDBOX_EXEC_ERROR_CODES,
   type SandboxExecErrorCode,
@@ -64,9 +65,9 @@ import {
   readAttachmentSeedManifest,
   recordAttachmentSeed,
 } from './attachment-seed-store'
-import { describeCommandAuthorization, scopedProjectEdit } from './command-identity'
+import { describeCommandAuthorization, reviewedProjectEdit, scopedProjectEdit } from './command-identity'
 import { buildSandboxStdinScript, stripCodesignNoise } from './exec-script'
-import { validateMxcFileWrite } from './file-access'
+import { describeFileAccess, validateMxcFileWrite } from './file-access'
 import { buildSandboxReadScript } from './file-read'
 import { getLoginShellPath } from './login-shell-env'
 import {
@@ -629,7 +630,7 @@ async function writeContentToFile(targetPath: string, content: string, sessionId
       sessionId,
       language: 'node',
       timeout: 30_000,
-      code: `const fs=require('node:fs'),p=require('node:path');const target=${JSON.stringify(targetPath)};fs.mkdirSync(p.dirname(target),{recursive:true});fs.writeFileSync(target,Buffer.from(${JSON.stringify(payload)},'base64'),{flag:${JSON.stringify(offset === 0 ? 'w' : 'a')}});`,
+      code: `const fs=require('node:fs'),p=require('node:path');const target=${sandboxFilePathExpression(targetPath)};fs.mkdirSync(p.dirname(target),{recursive:true});fs.writeFileSync(target,Buffer.from(${JSON.stringify(payload)},'base64'),{flag:${JSON.stringify(offset === 0 ? 'w' : 'a')}});`,
     })
     if (result.exitCode !== 0) throw new Error(result.stderr || 'Sandboxed attachment write failed')
   }
@@ -1118,10 +1119,10 @@ export async function execCode(params: {
     if (authorization.identity !== params.commandIdentity)
       throw new Error('Command authorization context changed. Review the command in its current execution mode and policy.')
   }
-  if (isWindows && params.language === 'powershell' && cwd) {
-    const plan = classifyPowerShell(params.code, cwd)
-    if (plan.failed) throw new Error('PowerShell planning failed; the command was not attempted')
-    if (plan.destructive)
+  const powerShellPlan = isWindows && params.language === 'powershell' && cwd ? classifyPowerShell(params.code, cwd) : undefined
+  if (powerShellPlan) {
+    if (powerShellPlan.failed) throw new Error('PowerShell planning failed; the command was not attempted')
+    if (powerShellPlan.destructive)
       throw new Error(
         'Use delete_files for explicitly requested deletions. PowerShell deletion commands require the dedicated deletion approval path.'
       )
@@ -1191,20 +1192,66 @@ export async function execCode(params: {
   const envOverrides: NodeJS.ProcessEnv = {}
   const approvedCommand = params.approvalSource === 'user' || params.approvalSource === 'persistent'
   const scopedAccess = [...(params.fileAccess ? [params.fileAccess] : []), ...(params.fileAccesses ?? [])]
+  if (isWindows && !legacyWindows) {
+    try {
+      for (const capability of scopedAccess) validateMxcFileWrite(capability)
+    } catch (error) {
+      log.warn('MXC scoped file validation failed', error)
+      return {
+        stdout: '',
+        stderr: 'Could not revalidate the approved file. Review the resource and current policy before trying again.',
+        exitCode: 1,
+        errorCode: SANDBOX_EXEC_ERROR_CODES.CONFINEMENT_SCOPE_REFUSED,
+        policyRefused: true,
+      }
+    }
+  }
   const implicitProjectEdit = params.stageApprovedProjectFile && authorization?.projectEdit && cwd && approvedCommand &&
     session.workingDirectoryGrant &&
     path.relative(session.workingDirectoryGrant.canonicalRoot, authorization.canonicalCwd) === '' &&
     path.relative(authorization.canonicalCwd, cwd) === '' &&
     session.temporaryDirectory && path.relative(session.temporaryDirectory, cwd) !== ''
       ? authorization.projectEdit : undefined
-  const projectEdit = isWindows && !legacyWindows && params.language === 'powershell' && cwd && scopedAccess.length
+  let projectEdit = isWindows && !legacyWindows && params.language === 'powershell' && cwd && scopedAccess.length
     ? scopedProjectEdit(path.resolve(cwd), scopedAccess)
     : implicitProjectEdit
+  const nodeFile = params.language === 'node' && scopedAccess.length === 1 && scopedAccess[0].resourceType === 'file'
+    ? scopedAccess[0] : undefined
+  if (isWindows && !legacyWindows && !params.stageApprovedProjectFile && (!scopedAccess.length || nodeFile) &&
+      cwd && session.workingDirectoryGrant && !path.relative(session.workingDirectoryGrant.root, cwd) &&
+      (params.language !== 'powershell' || resolveWindowsPowerShell() !== null)) {
+    const validation = await validateSessionWritePath(session, cwd)
+    if (validation.valid && validation.canonicalTarget === session.workingDirectoryGrant.canonicalRoot) {
+      const project = validation.canonicalTarget
+      if (nodeFile) {
+        projectEdit = scopedProjectEdit(project, [nodeFile])
+        if (!projectEdit && !pathContains(project, nodeFile.canonicalPath)) {
+          const exact = scopedProjectEdit(path.dirname(nodeFile.canonicalPath), [nodeFile])
+          const workspace = scopedProjectEdit(project, [])
+          if (exact && workspace) {
+            projectEdit = {
+              ...workspace,
+              scopedFile: {
+                path: nodeFile.canonicalPath,
+                identity: nodeFile.fileIdentity ?? null,
+                writable: nodeFile.access === 'write',
+                directoryIdentities: exact.directoryIdentities,
+              },
+            }
+          }
+        }
+      } else {
+        projectEdit = powerShellPlan && !powerShellPlan.unknown
+          ? reviewedProjectEdit(params.code, project, powerShellPlan)
+          : scopedProjectEdit(project, [describeFileAccess(project, 'write', true)])
+      }
+    }
+  }
   if (projectEdit && cwd) {
     session.mxcWorkspaceSession ??= randomUUID()
     const result = await runMxc({
       argv: [],
-      script: buildSandboxStdinScript(params.code, 'powershell', process.execPath, false),
+      script: buildSandboxStdinScript(params.code, params.language, process.execPath, false),
       cwd,
       readPaths: [],
       writePaths: [],
@@ -1212,12 +1259,16 @@ export async function execCode(params: {
       env: {},
       timeout,
       maxOutputBytes: params.maxOutputBytes,
-      projectEdit: { ...projectEdit, session: session.mxcWorkspaceSession },
+      projectEdit: {
+        ...projectEdit,
+        session: session.mxcWorkspaceSession,
+        ...(params.language === 'node' ? { nodeExecutable: process.execPath } : {}),
+      },
       onChild: (child) => {
         if (trackRunningChild(session, child, params.toolCallId)) terminateTrackedChild(child)
       },
     })
-    return captureMxcOutput(result, params.outputFilePath)
+    return captureMxcOutput({ ...result, cwd }, params.outputFilePath)
   }
   if (session.workingDirectory) {
     const cacheDir = path.join(session.temporaryDirectory ?? session.workingDirectory, '.cache')
@@ -1311,19 +1362,6 @@ export async function execCode(params: {
         path.join(grant.root, name)
       )
     )
-    try {
-      for (const capability of [params.fileAccess, ...(params.fileAccesses ?? [])])
-        if (capability) validateMxcFileWrite(capability)
-    } catch (error) {
-      log.warn('MXC scoped file validation failed', error)
-      return {
-        stdout: '',
-        stderr: 'Could not revalidate the approved file. Review the resource and current policy before trying again.',
-        exitCode: 1,
-        errorCode: SANDBOX_EXEC_ERROR_CODES.CONFINEMENT_SCOPE_REFUSED,
-        policyRefused: true,
-      }
-    }
     const result = await runMxc({
       argv: [cmd, ...args],
       script: buildSandboxStdinScript(params.code, params.language, process.execPath, false, true, envOverrides.TEMP),
@@ -1728,7 +1766,7 @@ export async function writeFile(
       const result = await execCode({
         sessionId,
         language: 'node',
-        code: `const fs=require('fs'),path=require('path');const file=${JSON.stringify(resolved)};fs.mkdirSync(path.dirname(file),{recursive:true});fs.writeFileSync(file,${JSON.stringify(content)},'utf8');`,
+        code: `const fs=require('fs'),path=require('path');const file=${sandboxFilePathExpression(resolved)};fs.mkdirSync(path.dirname(file),{recursive:true});fs.writeFileSync(file,${JSON.stringify(content)},'utf8');`,
       })
       return result.exitCode === 0 ? { success: true } : { success: false, error: result.stderr }
     }
@@ -1765,7 +1803,7 @@ export async function editFile(
         sessionId,
         language: 'node',
         code: `
-const fs=require('fs'),crypto=require('crypto');const file=${JSON.stringify(resolved)};
+const fs=require('fs'),crypto=require('crypto');const file=${sandboxFilePathExpression(resolved)};
 const fd=fs.openSync(file,'r');const stat=fs.fstatSync(fd);if(!stat.isFile()||stat.size>${MAX_EDIT_FILE_BYTES})throw new Error('File is not an editable regular file');
 const buffer=Buffer.alloc(${MAX_EDIT_FILE_BYTES + 1});let size=0;while(size<buffer.length){const n=fs.readSync(fd,buffer,size,buffer.length-size,null);if(!n)break;size+=n;}fs.closeSync(fd);
 if(size>${MAX_EDIT_FILE_BYTES})throw new Error('File exceeds edit limit');const before=buffer.toString('utf8',0,size),version=crypto.createHash('sha256').update(before).digest('hex');
@@ -1794,7 +1832,7 @@ export async function listDir(dirPath: string, sessionId?: string): Promise<Sand
       code: `
 const fs = require('fs')
 const path = require('path')
-const dirPath = ${JSON.stringify(dirPath)}
+const dirPath = ${sandboxFilePathExpression(dirPath)}
 const entries = fs.readdirSync(dirPath, { withFileTypes: true })
 const rows = entries.slice(0, ${SANDBOX_LIST_MAX_ENTRIES}).map((entry) => {
   let size = 0

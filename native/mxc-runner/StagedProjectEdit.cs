@@ -3,14 +3,18 @@ using System.IO.Pipes;
 using System.Runtime.InteropServices;
 using System.Text;
 internal sealed record ProjectEditRequest(string? RelativePath, string? FileIdentity, Dictionary<string, string> DirectoryIdentities,
-    Guid Session = default, ProjectScope[]? Scopes = null, string? RecoveryDirectory = null);
+    Guid Session = default, ProjectScope[]? Scopes = null, string? RecoveryDirectory = null, string? NodeExecutable = null,
+    ScopedFileRequest? ScopedFile = null);
+internal sealed record ScopedFileRequest(string Path, string? Identity, bool Writable, Dictionary<string, string> DirectoryIdentities);
 
 internal sealed class StagedProjectEdit : IDisposable
 {
     private readonly NamedPipeClientStream pipe;
     private readonly StagedProjectFiles files;
+    private readonly StagedProjectFiles? scopedFile;
     private readonly string volumeRoot;
     private readonly string volumeName;
+    private readonly string invocationDirectory;
     private readonly ConfinementScopeLease stagedProject;
     private readonly ConfinementScopeLease temporaryDirectory;
     private bool workloadMayBeAlive;
@@ -18,18 +22,25 @@ internal sealed class StagedProjectEdit : IDisposable
 
     public string WorkingDirectory { get; }
     public string TemporaryDirectory { get; }
-    public WorkspaceWriteBack Outcome => files.Outcome;
+    public string? NodeExecutable { get; }
+    public string? ScopedFilePath { get; }
+    public WorkspaceWriteBack Outcome => scopedFile is null ? files.Outcome : new(
+        files.Outcome.Published + scopedFile.Outcome.Published,
+        files.Outcome.Unchanged + scopedFile.Outcome.Unchanged,
+        files.Outcome.Refused + scopedFile.Outcome.Refused);
 
     private StagedProjectEdit(NamedPipeClientStream pipe, StagedProjectFiles files, string root,
-        string volumeName, uint originalVolume, Task cancellation)
+        string volumeName, uint originalVolume, uint? scopedVolume, ProjectEditRequest approved,
+        StagedProjectFiles? scopedFile, Task cancellation)
     {
         this.pipe = pipe;
         this.files = files;
+        this.scopedFile = scopedFile;
         volumeRoot = root;
         this.volumeName = volumeName;
         var projectRoot = Path.Combine(root, "project");
         using var projects = ConfinementScopeLease.OpenBoundDirectory(projectRoot, out var projectsVolume);
-        if (projectsVolume == originalVolume)
+        if (projectsVolume == originalVolume || projectsVolume == scopedVolume)
             throw new ConfinementScopeRefusedException("workspace_volume_identity_refused");
         // The provisioner admits only one invocation on this disk and retains
         // it after loss of contact during execution. Stale invocation copies
@@ -37,10 +48,23 @@ internal sealed class StagedProjectEdit : IDisposable
         foreach (var leftover in Directory.EnumerateDirectories(projectRoot))
             if (Guid.TryParseExact(Path.GetFileName(leftover), "N", out _))
                 Directory.Delete(leftover, recursive: true);
-        WorkingDirectory = Directory.CreateDirectory(Path.Combine(projectRoot, Guid.NewGuid().ToString("N"))).FullName;
+        invocationDirectory = Directory.CreateDirectory(Path.Combine(projectRoot, Guid.NewGuid().ToString("N"))).FullName;
+        WorkingDirectory = invocationDirectory;
         TemporaryDirectory = Path.Combine(root, "temp");
         try
         {
+            if (approved.NodeExecutable is { } nodeExecutable)
+            {
+                WorkingDirectory = Directory.CreateDirectory(Path.Combine(invocationDirectory, "work")).FullName;
+                var runtime = Directory.CreateDirectory(Path.Combine(invocationDirectory, "runtime")).FullName;
+                NodeExecutable = StageNodeRuntime(nodeExecutable, runtime, cancellation);
+            }
+            if (scopedFile is not null)
+            {
+                var scope = Directory.CreateDirectory(Path.Combine(invocationDirectory, "scoped")).FullName;
+                scopedFile.Stage(scope, cancellation);
+                ScopedFilePath = Path.Combine(scope, Path.GetFileName(approved.ScopedFile!.Path));
+            }
             stagedProject = ConfinementScopeLease.OpenBoundDirectory(WorkingDirectory, out var workspaceVolume);
             try
             {
@@ -55,7 +79,7 @@ internal sealed class StagedProjectEdit : IDisposable
             }
             catch { stagedProject.Dispose(); throw; }
         }
-        catch { Directory.Delete(WorkingDirectory, recursive: true); throw; }
+        catch { Directory.Delete(invocationDirectory, recursive: true); throw; }
     }
 
     public static async Task<StagedProjectEdit> Open(string project, ProjectEditRequest approved,
@@ -64,6 +88,19 @@ internal sealed class StagedProjectEdit : IDisposable
         project = Path.TrimEndingDirectorySeparator(Path.GetFullPath(project));
         using var projectLease = ConfinementScopeLease.OpenBoundDirectory(project, out var originalVolume);
         var files = new StagedProjectFiles(project, approved, deniedPaths, cancellation);
+        StagedProjectFiles? scopedFile = null;
+        uint? scopedVolume = null;
+        if (approved.ScopedFile is { } scope)
+        {
+            if (approved.NodeExecutable is null || !Path.IsPathFullyQualified(scope.Path) || Path.GetFileName(scope.Path).Length == 0)
+                throw new ConfinementScopeRefusedException("invalid_scoped_file");
+            var parent = Path.GetDirectoryName(scope.Path)!;
+            using var lease = ConfinementScopeLease.OpenBoundDirectory(parent, out var volume);
+            scopedVolume = volume;
+            var exact = new ProjectScope(Path.GetFileName(scope.Path), scope.Identity, Directory: false, scope.Writable);
+            var request = new ProjectEditRequest(null, null, scope.DirectoryIdentities, Scopes: [exact], RecoveryDirectory: approved.RecoveryDirectory);
+            scopedFile = new StagedProjectFiles(parent, request, deniedPaths, cancellation);
+        }
         NamedPipeClientStream? pipe = null;
         bool allocated = false, transferred = false;
         try
@@ -71,7 +108,7 @@ internal sealed class StagedProjectEdit : IDisposable
             pipe = WorkspaceVolumeService.Connect();
             var request = new byte[1 + 16 + sizeof(long)];
             request[0] = WorkspaceVolumeService.Allocate;
-            var length = files.InputBytes;
+            var length = checked(files.InputBytes + (scopedFile?.InputBytes ?? 0));
             approved.Session.TryWriteBytes(request.AsSpan(1, 16));
             BinaryPrimitives.WriteInt64LittleEndian(request.AsSpan(17), length);
             await pipe.WriteAsync(request);
@@ -90,7 +127,7 @@ internal sealed class StagedProjectEdit : IDisposable
                 new DriveInfo(root).DriveType != DriveType.Fixed || new DriveInfo(root).DriveFormat != "NTFS")
                 throw new ConfinementScopeRefusedException("workspace_volume_identity_refused");
             WorkspaceCapacityException.Check(root, length);
-            var edit = new StagedProjectEdit(pipe, files, root, volumeName, originalVolume, cancellation);
+            var edit = new StagedProjectEdit(pipe, files, root, volumeName, originalVolume, scopedVolume, approved, scopedFile, cancellation);
             transferred = true;
             return edit;
         }
@@ -112,6 +149,30 @@ internal sealed class StagedProjectEdit : IDisposable
                     if (allocated) await ReleaseVolume(pipe);
             }
         }
+    }
+
+    private static string StageNodeRuntime(string executable, string destination, Task cancellation)
+    {
+        if (!Path.IsPathFullyQualified(executable) || !Path.GetExtension(executable).Equals(".exe", StringComparison.OrdinalIgnoreCase))
+            throw new ConfinementScopeRefusedException("invalid_node_runtime");
+        var source = Path.GetDirectoryName(executable)!;
+        using var directory = ConfinementScopeLease.OpenBoundDirectory(source, out _);
+        var entry = Path.GetFileName(executable);
+        var assets = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "chrome_elf.dll", "ffmpeg.dll", "libEGL.dll", "libGLESv2.dll", "icudtl.dat", "resources.pak",
+            "chrome_100_percent.pak", "chrome_200_percent.pak", "snapshot_blob.bin", "v8_context_snapshot.bin",
+            "d3dcompiler_47.dll", "dxcompiler.dll", "dxil.dll", "vulkan-1.dll", "vk_swiftshader.dll", "vk_swiftshader_icd.json",
+        };
+        var files = Directory.EnumerateFileSystemEntries(source).Select(Path.GetFileName).Where(name => name is not null && assets.Contains(name));
+        foreach (var name in files.Prepend(entry).Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            using var lease = ConfinementScopeLease.OpenRuntimeSnapshotSource(Path.Combine(source, name!), out var input);
+            WorkspaceCapacityException.Check(destination, RandomAccess.GetLength(input));
+            using var output = File.OpenHandle(Path.Combine(destination, name!), FileMode.CreateNew, FileAccess.Write, FileShare.None);
+            WorkspaceFileData.Read(input, cancellation, output);
+        }
+        return Path.Combine(destination, entry);
     }
 
     public void WorkloadStarting()
@@ -136,7 +197,12 @@ internal sealed class StagedProjectEdit : IDisposable
     public bool TryWriteBack(Task cancellation)
     {
         VerifyVolume();
-        try { return files.Publish(WorkingDirectory, cancellation); }
+        try
+        {
+            var projectPublished = files.Publish(WorkingDirectory, cancellation);
+            var scopePublished = scopedFile is null || scopedFile.Publish(Path.GetDirectoryName(ScopedFilePath!)!, cancellation);
+            return projectPublished && scopePublished;
+        }
         finally { writeBackCommitted = Outcome.Published > 0; }
     }
 
@@ -157,7 +223,7 @@ internal sealed class StagedProjectEdit : IDisposable
             try
             {
                 VerifyVolume();
-                Directory.Delete(WorkingDirectory, recursive: true);
+                Directory.Delete(invocationDirectory, recursive: true);
             }
             catch (Exception failure) when (failure is IOException or UnauthorizedAccessException or ConfinementScopeRefusedException)
             {

@@ -1,3 +1,5 @@
+import { sandboxFilePathExpression } from './file-path'
+
 export const SANDBOX_READ_MAX_CONTENT_BYTES = 45_000
 
 interface BuildSandboxReadScriptOptions {
@@ -19,7 +21,7 @@ export function buildSandboxReadScript(options: BuildSandboxReadScriptOptions): 
   return `
 const fs = require('fs')
 const readline = require('readline')
-const filePath = ${JSON.stringify(options.filePath)}
+const filePath = ${sandboxFilePathExpression(options.filePath)}
 const startLine = ${options.startLine}
 const limit = ${options.limit}
 const maxLineLength = ${options.maxLineLength}
