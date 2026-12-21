@@ -3,6 +3,7 @@ import type {
   BuiltInBrowserShortcutEvent,
   BuiltInBrowserTabs,
 } from './built-in-browser'
+import type { OcrProgress } from './built-in-ocr'
 
 export interface ElectronIPC {
   invoke: (channel: string, ...args: unknown[]) => Promise<any>
@@ -25,6 +26,7 @@ export interface ElectronIPC {
   onBuiltInBrowserFloatingChatAction?: (callback: (event: BuiltInBrowserFloatingChatActionEvent) => void) => () => void
   onSpeechPrepareProgress: (callback: (fraction: number) => void) => () => void
   onOnDeviceEmbeddingDownloadProgress: (callback: (fraction: number) => void) => () => void
+  onOcrProgress?: (callback: (id: string, progress: OcrProgress) => void) => () => void
   onTokenUsageRecorded: (callback: () => void) => () => void
 
   // Auto-updater events

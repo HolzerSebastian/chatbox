@@ -13,7 +13,7 @@ createRequire(import.meta.url)('./scripts/build-mobile-work-worker.cjs').buildWo
  * Bundles a utility process entry next to main.js as `<name>.js`. The main build inlines dynamic imports into one
  * file, so the entry cannot be a second Rollup input.
  */
-function utilityProcessEntry(name: string, entry: string, external: string[], minify: boolean): Plugin {
+function utilityProcessEntry(name: string, entry: string, external: string[], minify: boolean, define = {}): Plugin {
   let source = ''
   return {
     name,
@@ -28,7 +28,7 @@ function utilityProcessEntry(name: string, entry: string, external: string[], mi
         external: ['electron', ...external],
         // Bundled ES modules (onnxruntime-web's Node build) read `import.meta.url`, which CommonJS output lacks.
         banner: { js: 'const __import_meta_url = require("node:url").pathToFileURL(__filename).href;' },
-        define: { 'import.meta.url': '__import_meta_url' },
+        define: { 'import.meta.url': '__import_meta_url', ...define },
         minify,
         write: false,
         metafile: true,
@@ -191,6 +191,14 @@ export default defineConfig(({ mode }) => {
           isProduction
         ),
         utilityProcessEntry('on-device-embedding-worker', 'src/main/on-device-embedding/worker.ts', [], isProduction),
+        utilityProcessEntry(
+          'built-in-ocr-worker',
+          'src/main/ocr/worker.ts',
+          ['rapidocr-node', 'tesseract.js', 'sharp', '@napi-rs/canvas'],
+          isProduction,
+          // PDF.js normally excludes Electron utility processes from its Node adapter.
+          { 'process.type': '"browser"' }
+        ),
       ].filter(Boolean),
       build: {
         outDir: isProduction ? 'release/app/dist/main' : undefined,

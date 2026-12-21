@@ -1,22 +1,23 @@
-import { inferenceErrorMessage } from '../../shared/models/inference-diagnostics'
-import { validateEmbeddingBatch } from '../../shared/models/rag-inference'
 import { setTimeout } from 'node:timers/promises'
 import type { Client } from '@libsql/client'
 import { MDocument } from '@mastra/rag'
 import { embedMany } from 'ai'
+import { isDesktopOcrConfig, isDoclingDocument, type OcrOperation, type OcrProgress } from '../../shared/built-in-ocr'
+import { isPdfFilePath } from '../../shared/file-extensions'
 import {
   KNOWLEDGE_BASE_MAX_PARSED_CONTENT_SIZE,
   KNOWLEDGE_BASE_PARSED_CONTENT_TOO_LARGE_ERROR,
 } from '../../shared/knowledge-base'
+import { inferenceErrorMessage } from '../../shared/models/inference-diagnostics'
+import { validateEmbeddingBatch } from '../../shared/models/rag-inference'
 import { rerank } from '../../shared/models/rerank'
 import { EMBEDDING_QUERY_PROVIDER_OPTIONS } from '../../shared/on-device-embedding'
-import type { DocumentParserConfig } from '../../shared/types/settings'
-import { resolveRagSettings } from '../../shared/types/settings'
-import { getSettings } from '../store-node'
+import { type DocumentParserConfig, resolveRagSettings } from '../../shared/types/settings'
+import { getOcrSettings } from '../ocr/local-parser'
 import { chunkRagDocument } from '../rag-chunking'
-
-import { getLogger } from '../util'
 import { embedIndexingValues, indexEmbeddingBatches, IndexingMetrics } from '../rag-indexing'
+import { getSettings } from '../store-node'
+import { getLogger } from '../util'
 import { checkProcessingTimeouts, getDatabase, getVectorStore } from './db'
 import { isExpectedKnowledgeBaseRerankError } from './error-reporting'
 import { normalizeKnowledgeBaseFileError } from './file-error'
@@ -25,17 +26,26 @@ import { getEffectiveParserConfig, type ParserFileMeta, parseFileWithRouter } fr
 
 const log = getLogger('knowledge-base:file-loaders')
 class IndexingPausedError extends Error {}
+const activeOcr = new Map<number, { controller: AbortController; progress?: OcrProgress }>()
 
-// Parse file to MDocument using the parser router
-async function parseFileToDocumentWithRouter(
+export function cancelKnowledgeBaseOcr(fileId: number) {
+  activeOcr.get(fileId)?.controller.abort()
+}
+
+export function getKnowledgeBaseOcrProgress(fileId: number) {
+  return activeOcr.get(fileId)?.progress
+}
+
+async function parseIndexingFile(
   filePath: string,
   fileMeta: ParserFileMeta,
   kbId: number,
-  parserConfig: DocumentParserConfig
-): Promise<{ document: MDocument; parserUsed: string }> {
+  parserConfig: DocumentParserConfig,
+  ocr?: OcrOperation
+) {
   log.info(`[FILE] Parsing ${fileMeta.filename} with ${parserConfig.type} parser`)
 
-  const result = await parseFileWithRouter(filePath, fileMeta, parserConfig, kbId)
+  const result = await parseFileWithRouter(filePath, fileMeta, parserConfig, kbId, ocr)
 
   log.info(`[FILE] Parse completed for ${fileMeta.filename}, parser used: ${result.parserUsed}`)
 
@@ -47,9 +57,7 @@ async function parseFileToDocumentWithRouter(
     throw new Error(KNOWLEDGE_BASE_PARSED_CONTENT_TOO_LARGE_ERROR)
   }
 
-  // Convert content to MDocument based on content type
-  const document = MDocument.fromText(result.content)
-  return { document, parserUsed: result.parserUsed }
+  return result
 }
 
 // Use mastra to parse, chunk, embed, and store files
@@ -72,7 +80,7 @@ export async function processFileWithMastra(
 
     // Check current processing status and get processed chunk count
     const fileRecord = await db.execute(
-      'SELECT chunk_count, total_chunks, status, chunking_config FROM kb_file WHERE id = ?',
+      'SELECT chunk_count, total_chunks, status, chunking_config, ocr_text FROM kb_file WHERE id = ?',
       [fileMeta.fileId]
     )
     const currentChunkCount = (fileRecord.rows[0]?.chunk_count as number) || 0
@@ -99,10 +107,44 @@ export async function processFileWithMastra(
     })
 
     // 1. Parse file using the parser router
-    const parseResult = await metrics.measure('parsing', () =>
-      parseFileToDocumentWithRouter(filePath, fileMeta, kbId, parserConfig)
-    )
-    const doc = parseResult.document
+    const savedText = fileRecord.rows[0]?.ocr_text
+    const config = parserConfig.type === 'local' ? getOcrSettings() : undefined
+    const image = fileMeta.mimeType.startsWith('image/')
+    const useOcr =
+      currentChunkCount === 0 &&
+      isDesktopOcrConfig(config) &&
+      ((config.provider === 'docling' && isDoclingDocument(filePath)) ||
+        (config.mode !== 'disabled' && (image || isPdfFilePath(filePath))))
+    let parseResult: Awaited<ReturnType<typeof parseIndexingFile>>
+    if (parserConfig.type === 'local' && typeof savedText === 'string') {
+      parseResult = { content: savedText, parserUsed: 'local' }
+    } else if (useOcr) {
+      const job: NonNullable<ReturnType<typeof activeOcr.get>> = { controller: new AbortController() }
+      activeOcr.set(fileMeta.fileId, job)
+      try {
+        parseResult = await metrics.measure('parsing', () =>
+          parseIndexingFile(filePath, fileMeta, kbId, parserConfig, {
+            signal: job.controller.signal,
+            onProgress: (progress) => {
+              job.progress = progress
+            },
+          })
+        )
+        job.controller.signal.throwIfAborted()
+        const saved = await db.execute({
+          sql: 'UPDATE kb_file SET ocr_text = ? WHERE id = ? AND status = ?',
+          args: [parseResult.content, fileMeta.fileId, 'processing'],
+        })
+        if (!saved.rowsAffected) throw new IndexingPausedError()
+      } finally {
+        activeOcr.delete(fileMeta.fileId)
+      }
+    } else {
+      parseResult = await metrics.measure('parsing', () =>
+        parseIndexingFile(filePath, fileMeta, kbId, parserConfig)
+      )
+    }
+    const doc = MDocument.fromText(parseResult.content)
     const parserUsed = parseResult.parserUsed
 
     // Update parser_type in database
@@ -148,8 +190,8 @@ export async function processFileWithMastra(
       log.info(`[FILE] File already fully processed: ${fileMeta.filename} (id=${fileMeta.fileId})`)
       outcome = 'cached'
       await db.execute({
-        sql: 'UPDATE kb_file SET status = ?, processing_started_at = NULL WHERE id = ?',
-        args: ['done', fileMeta.fileId],
+        sql: 'UPDATE kb_file SET status = ?, processing_started_at = NULL, ocr_text = NULL WHERE id = ? AND status = ?',
+        args: ['done', fileMeta.fileId, 'processing'],
       })
       return
     }
@@ -218,12 +260,12 @@ export async function processFileWithMastra(
     )
     // Mark as done and clear processing timestamp
     await db.execute({
-      sql: 'UPDATE kb_file SET status = ?, processing_started_at = NULL WHERE id = ?',
-      args: ['done', fileMeta.fileId],
+      sql: 'UPDATE kb_file SET status = ?, processing_started_at = NULL, ocr_text = NULL WHERE id = ? AND status = ?',
+      args: ['done', fileMeta.fileId, 'processing'],
     })
     outcome = 'done'
   } catch (error: unknown) {
-    if (error instanceof IndexingPausedError) {
+    if (error instanceof IndexingPausedError || (error instanceof Error && error.name === 'AbortError')) {
       outcome = 'paused'
       return
     }
@@ -334,8 +376,8 @@ async function processPendingFiles() {
         const rawErrorMessage = err instanceof Error ? err.message : String(err)
         const errorMessage = normalizeKnowledgeBaseFileError(rawErrorMessage)
         await db.execute({
-          sql: 'UPDATE kb_file SET status = ?, error = ?, processing_started_at = NULL WHERE id = ?',
-          args: ['failed', errorMessage, file.id],
+          sql: 'UPDATE kb_file SET status = ?, error = ?, processing_started_at = NULL WHERE id = ? AND status = ?',
+          args: ['failed', errorMessage, file.id, 'processing'],
         })
 
         // Report individual file processing failures

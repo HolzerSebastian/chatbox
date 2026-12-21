@@ -102,6 +102,14 @@ function copyVcRuntime(context, options = {}) {
   const destination = path.join(path.dirname(libsqlBinary), dllName)
   copyFileSync(dllPath, destination)
   console.log(`[copy-vc-runtime] copied ${dllPath} to ${destination}`)
+
+  // ONNX Runtime uses the Visual C++ runtime even with CPU execution selected.
+  const ortDir = path.join(resourcesDir, 'app.asar.unpacked', 'node_modules', 'onnxruntime-node', 'bin', 'napi-v6', 'win32', arch)
+  const ortDependencies = [dllName, 'msvcp140.dll', 'msvcp140_1.dll']
+  if (arch === 'x64') ortDependencies.push('vcruntime140_1.dll')
+  for (const dll of ortDependencies) {
+    copyFileSync(path.join(path.dirname(dllPath), dll), path.join(ortDir, dll))
+  }
 }
 
 exports.default = copyVcRuntime

@@ -7,9 +7,18 @@ import {
   buildMemoriesSection,
   buildSoulSection,
 } from '@shared/agent-persona/prompt'
+import {
+  DESKTOP_OCR_NAMES,
+  hasReusableImageOcr,
+  imageOcrCacheKey,
+  isDesktopOcrConfig,
+  isLocalOcrConfig,
+  resolveBuiltInOcr,
+} from '@shared/built-in-ocr'
 import { buildContext, flattenToolCallPartsToText, selectMessagesBeforeTarget } from '@shared/context'
 import { attachmentRagPolicy, type AttachmentPolicy } from '@shared/context/attachments'
 import type { AttachmentResolver } from '@shared/context/types'
+import { DOCLING_ERRORS, isDoclingErrorCode } from '@shared/file-parse-errors'
 import {
   hasAcceptedCallbackBackgroundTask,
   hasAcceptedCallbackBackgroundTaskResult,
@@ -73,7 +82,7 @@ Unless the user requests otherwise, all visible assistant text must be in the sa
 
 export interface AgentGenerationSideEffects {
   lockAgentMode?: (reason: Exclude<AgentModeLockReason, null>) => void
-  persistOcrResult?: (messageId: string, storageKey: string, text: string) => Promise<void>
+  persistOcrResult?: (messageId: string, storageKey: string, text: string, cacheKey?: string) => Promise<void>
   /** Persist freshly captured prompt context into the session settings. */
   persistSessionPromptContextSnapshot?: (snapshot: SessionPromptContextSnapshot) => void
 }
@@ -295,25 +304,76 @@ export async function prepareAgentGenerationHarness(
 
   const infoParts: MessageContentParts = []
 
+  const builtIn = platform.recognizeImage ? resolveBuiltInOcr(globalSettings) : undefined
+  const desktopOcr = isDesktopOcrConfig(builtIn) && builtIn.mode !== 'disabled' ? builtIn : undefined
+  const mustUseOcr = !model.isSupportVision()
+  const forcedOcr = desktopOcr?.mode === 'forced'
+  const remoteOcr = desktopOcr?.provider === 'docling'
+  let cacheKey = isLocalOcrConfig(desktopOcr) ? imageOcrCacheKey(desktopOcr) : undefined
   if (
-    !model.isSupportVision() &&
-    promptMsgs.some((message) => message.contentParts.some((part) => part.type === 'image' && !part.ocrResult))
+    remoteOcr &&
+    (mustUseOcr || forcedOcr) &&
+    promptMsgs.some((message) =>
+      message.contentParts.some((part) => part.type === 'image' && (!part.ocrResult || part.ocrResultCacheKey))
+    )
   ) {
-    const ocrResult = getOCRModel(globalSettings, configs, dependencies)
+    try {
+      cacheKey = await platform.getDoclingCacheKey!({ signal })
+    } catch (error) {
+      signal?.throwIfAborted()
+      const code = error instanceof Error ? error.message : ''
+      throw new OCRError(
+        DESKTOP_OCR_NAMES.docling,
+        new Error(isDoclingErrorCode(code) ? DOCLING_ERRORS[code] : DOCLING_ERRORS.docling_unavailable)
+      )
+    }
+  }
+  if (
+    (mustUseOcr || forcedOcr) &&
+    promptMsgs.some((message) =>
+      message.contentParts.some((part) => part.type === 'image' && !hasReusableImageOcr(part, cacheKey))
+    )
+  ) {
+    const ocrResult =
+      builtIn?.mode === 'disabled'
+        ? null
+        : desktopOcr
+          ? {
+              providerName: DESKTOP_OCR_NAMES[desktopOcr.provider],
+              model: async (dataUrl: string) =>
+                (
+                  await platform.recognizeImage!(dataUrl, {
+                    signal,
+                    doclingCacheKey: remoteOcr ? cacheKey : undefined,
+                  })
+                ).text,
+            }
+          : getOCRModel(globalSettings, configs, dependencies)
     if (!ocrResult) {
       throw ChatboxAIAPIError.fromCodeName('model_not_support_image_2', 'model_not_support_image_2')
     }
     try {
-      await ocrImagesInMessages(promptMsgs, ocrResult.model, session.id, sideEffects?.persistOcrResult)
+      await ocrImagesInMessages(promptMsgs, ocrResult.model, session.id, sideEffects?.persistOcrResult, cacheKey)
     } catch (err) {
       throw new OCRError(ocrResult.providerName, err instanceof Error ? err : new Error(extractStreamErrorMessage(err)))
     }
-    infoParts.push({
-      type: 'info',
-      text: t('Current model {{modelName}} does not support image input, using OCR to process images', {
-        modelName: model.modelId,
-      }),
-    })
+    if (mustUseOcr)
+      infoParts.push({
+        type: 'info',
+        text: t('Current model {{modelName}} does not support image input, using OCR to process images', {
+          modelName: model.modelId,
+        }),
+      })
+  }
+  if (forcedOcr && !mustUseOcr) {
+    promptMsgs = promptMsgs.map((message) => ({
+      ...message,
+      contentParts: message.contentParts.flatMap((part) =>
+        part.type === 'image' && part.ocrResult
+          ? [part, { type: 'text' as const, text: `OCR result:\n${part.ocrResult}` }]
+          : [part]
+      ),
+    }))
   }
 
   const { promptMsgs: updatedMsgs, fallbackToolCallPart } = await applyLegacyToolFallback({

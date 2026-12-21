@@ -18,6 +18,7 @@ const { execSync } = require('child_process')
 const path = require('path')
 const fs = require('fs')
 const { verifyInstalledRuntimeDeps } = require('./runtime-deps.cjs')
+const { getTarget, patchRapidOcr, selectOcrBinaries } = require('./ocr-runtime.cjs')
 
 exports.default = async function ensureAppDeps(context) {
   const appDir = path.join(__dirname, '..', '..', 'release', 'app')
@@ -30,14 +31,20 @@ exports.default = async function ensureAppDeps(context) {
   }
 
   console.log('[ensure-app-deps] Installing production dependencies in release/app/ ...')
-  execSync('npm ci --omit=dev --ignore-scripts', {
+  const { platform, arch } = getTarget(context)
+  const target = platform && arch ? ` --os=${platform} --cpu=${arch}${platform === 'linux' ? ' --libc=glibc' : ''}` : ''
+  execSync(`npm ci --omit=dev --ignore-scripts${target}`, {
     cwd: appDir,
     stdio: 'inherit',
     env: { ...process.env, npm_config_registry: getProjectRegistry(projectDir) },
   })
 
   verifyInstalledRuntimeDeps(appDir)
-  verifyVersionsMatchPnpmWorkspace(appDir)
+  patchRapidOcr(appDir)
+  selectOcrBinaries(appDir, context)
+  // Separate npm app projects have no importer in the pnpm workspace lock.
+  const workspaceLock = fs.readFileSync(path.join(projectDir, 'pnpm-lock.yaml'), 'utf8')
+  if (/^  release\/app:\s*$/m.test(workspaceLock)) verifyVersionsMatchPnpmWorkspace(appDir)
 
   // Remove type-only packages that are not needed at runtime.
   // @anthropic-ai/sandbox-runtime incorrectly lists @types/lodash-es

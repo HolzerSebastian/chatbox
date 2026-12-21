@@ -1,6 +1,7 @@
 import type { FileEditRequest, FileEditResult } from '@shared/file-edits'
 import type { SessionRowStorePort } from '@chatbox/core/ports'
 import type { AnalyticsEventParams } from '@shared/analytics'
+import type { OcrImageResult, OcrOperation } from '@shared/built-in-ocr'
 import type { ElectronIPC } from '@shared/electron-types'
 import type {
   SandboxExecLanguage,
@@ -253,14 +254,80 @@ export default class DesktopPlatform implements Platform {
     return this.ipc.invoke('ensureAutoLaunch', enable)
   }
 
-  async parseFileLocally(file: File): Promise<{ key?: string; isSupported: boolean; errorCode?: string }> {
+  private async runOcrRequest<T>(options: OcrOperation, invoke: (id: string) => Promise<T>): Promise<T> {
+    const { signal, onProgress } = options
+    signal?.throwIfAborted()
+    const id = uuidv4()
+    const cancel = () => {
+      void this.ipc.invoke('ocr:cancel', id).catch((error) => log.warn('OCR cancellation failed', error))
+    }
+    const unsubscribe =
+      onProgress &&
+      this.ipc.onOcrProgress?.((requestId, progress) => {
+        if (requestId === id) onProgress(progress)
+      })
+    signal?.addEventListener('abort', cancel, { once: true })
+    try {
+      return await invoke(id)
+    } finally {
+      signal?.removeEventListener('abort', cancel)
+      unsubscribe?.()
+    }
+  }
+
+  getOcrSettings() {
+    return this.ipc.invoke('ocr:settings')
+  }
+
+  async getDoclingCacheKey(options: OcrOperation = {}): Promise<string> {
+    const result = await this.runOcrRequest(options, (id) => this.ipc.invoke('ocr:docling:cache-key', id))
+    if (result.errorCode) throw new Error(result.errorCode)
+    return result.key
+  }
+
+  saveDoclingKey(endpoint: string, value: string): Promise<void> {
+    return this.ipc.invoke('ocr:docling:key', endpoint, value)
+  }
+
+  async testDocling(endpoint: string, processDocument: boolean, options: OcrOperation = {}): Promise<string> {
+    const result = await this.runOcrRequest(options, (id) =>
+      this.ipc.invoke('ocr:docling:test', id, processDocument, endpoint)
+    )
+    if (result.error) throw new Error(result.error)
+    return result.version
+  }
+
+  async recognizeImage(dataUrl: string, options: OcrOperation = {}): Promise<OcrImageResult> {
+    if (!dataUrl.startsWith('data:image/')) throw new Error('Built-in OCR requires locally stored image data')
+    if (dataUrl.length > 34_000_000) throw new Error('Image exceeds the 24 MiB OCR input limit')
+    const response = await fetch(dataUrl, { signal: options.signal })
+    const bytes = new Uint8Array(await response.arrayBuffer())
+    const mime = dataUrl.slice(5).split(/[;,]/, 1)[0]
+    return this.runOcrRequest(options, (id) => this.ipc.invoke('ocr:image', id, bytes, mime, options.doclingCacheKey))
+  }
+
+  async parseFileLocally(
+    file: File,
+    options?: OcrOperation
+  ): Promise<{ key?: string; isSupported: boolean; errorCode?: string }> {
     let result: { text: string; isSupported: boolean; errorCode?: string }
-    const filePath = this.getLocalFilePath(file)
-    if (!filePath) {
+    const filePath = options?.doclingCacheKey ? undefined : this.getLocalFilePath(file)
+    if (options?.doclingCacheKey) {
+      if (!file.size || file.size > 50 * 1024 * 1024) return { isSupported: false, errorCode: 'docling_input' }
+      options.signal?.throwIfAborted()
+      const bytes = new Uint8Array(await file.arrayBuffer())
+      result = await this.runOcrRequest(options, (id) =>
+        this.ipc.invoke('ocr:docling:document', id, file.name, bytes, options.doclingCacheKey)
+      )
+    } else if (!filePath) {
       // 复制长文本粘贴的文件是没有 path 的
       result = await parseTextFileLocally(file)
     } else {
-      const resultJSON = await this.ipc.invoke('parseFileLocally', JSON.stringify({ filePath }))
+      const resultJSON = options
+        ? await this.runOcrRequest(options, (requestId) =>
+            this.ipc.invoke('parseFileLocally', JSON.stringify({ filePath, builtInOcr: true, requestId }))
+          )
+        : await this.ipc.invoke('parseFileLocally', JSON.stringify({ filePath }))
       result = JSON.parse(resultJSON)
     }
     if (!result.isSupported) {

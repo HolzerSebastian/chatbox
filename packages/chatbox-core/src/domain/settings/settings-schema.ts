@@ -36,6 +36,28 @@ export const DocumentParserConfigSchema = z.object({
 
 export type DocumentParserConfig = z.infer<typeof DocumentParserConfigSchema>
 
+export const BuiltInOcrConfigSchema = z.object({
+  provider: z.enum(['built-in', 'tesseract', 'docling', 'configured-model']),
+  mode: z.enum(['automatic', 'forced', 'disabled']),
+  language: z.enum(['latin', 'en', 'de']),
+  pdfDpi: z.number().int().min(96).max(300),
+  maxWorkers: z.number().int().min(1).max(4),
+  docling: z
+    .object({
+      baseUrl: z.string().max(2048),
+      engine: z.enum(['auto', 'rapidocr', 'easyocr', 'tesseract', 'tesserocr']).default('auto'),
+      languages: z
+        .array(z.string().regex(/^[a-zA-Z0-9_-]{1,24}$/))
+        .max(12)
+        .default([]),
+      tables: z.boolean().default(true),
+      timeoutSeconds: z.number().int().min(10).max(1800).default(300),
+    })
+    .optional(),
+})
+
+export type BuiltInOcrConfig = z.infer<typeof BuiltInOcrConfigSchema>
+
 export const DEFAULT_DOCUMENT_PARSER_CONFIG: DocumentParserConfig = {
   type: 'local',
 }
@@ -546,6 +568,7 @@ export const SettingsSchema = GlobalSessionSettingsSchema.extend({
   rag: z
     .preprocess((value) => (value === undefined ? undefined : resolveRagSettings(value)), RagSettingsSchema.optional())
     .catch(undefined),
+  builtInOcr: BuiltInOcrConfigSchema.optional().catch(undefined),
   defaultEmbeddingModel: DefaultModelSelectionSchema,
   defaultRerankModel: DefaultModelSelectionSchema,
   // Unset means automatic: on-device recognition only, never a cloud service.

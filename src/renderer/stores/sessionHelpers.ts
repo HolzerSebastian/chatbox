@@ -9,11 +9,24 @@ import {
 } from '@chatbox/core/application/attachments'
 import { projectSessionMeta, type SessionSearchOptions, SessionSearchService } from '@chatbox/core/application/session'
 import { isActionAvailableInMode, resolveSessionMode } from '@chatbox/core/session/mode-policy'
-import { isSessionAttachmentRagSupportedFilePath, isSupportedFile, isTextFilePath } from '@shared/file-extensions'
+import {
+  isDoclingCacheKey,
+  isDoclingDocument,
+  pdfOcrCacheKey,
+  resolveBuiltInOcr,
+  type OcrOperation,
+} from '@shared/built-in-ocr'
+import {
+  isPdfFilePath,
+  isSessionAttachmentRagSupportedFilePath,
+  isSupportedFile,
+  isTextFilePath,
+} from '@shared/file-extensions'
 import {
   CHATBOX_AI_PARSER_LICENSE_KEY_REQUIRED_ERROR,
   EMPTY_ATTACHMENT_CONTENT_ERROR,
   NON_RECOVERABLE_LOCAL_PARSER_ERROR_CODES,
+  PARSING_CANCELLED,
 } from '@shared/file-parse-errors'
 import { ChatboxAIAPIError } from '@shared/models/errors'
 import {
@@ -261,6 +274,7 @@ function hasParsedText(content: string): boolean {
 
 type LocalParserFallbackOptions = {
   forceChatboxAIFallback?: boolean
+  ocr?: OcrOperation
 }
 
 function canFallbackToChatboxAI(): boolean {
@@ -337,8 +351,8 @@ async function canUseSessionAttachmentRag(): Promise<boolean> {
 /**
  * Parse file using local parser
  */
-async function parseFileWithLocalParser(file: File): Promise<ParsedAttachmentContent> {
-  const result = await platform.parseFileLocally(file)
+async function parseFileWithLocalParser(file: File, ocr?: OcrOperation): Promise<ParsedAttachmentContent> {
+  const result = await (ocr ? platform.parseFileLocally(file, ocr) : platform.parseFileLocally(file))
 
   if (!result.isSupported || !result.key) {
     // Preserve a specific parser error code (password-protected / too large) so the
@@ -350,7 +364,7 @@ async function parseFileWithLocalParser(file: File): Promise<ParsedAttachmentCon
   const content = (await storage.getBlob(result.key).catch(() => '')) || ''
 
   try {
-    return { content, tokenCountMap: {}, parserType: 'local' }
+    return { content, tokenCountMap: {}, parserType: ocr?.doclingCacheKey ? 'docling' : 'local' }
   } finally {
     await storage.delBlob(result.key).catch(() => undefined)
   }
@@ -393,7 +407,7 @@ async function parseFileWithLocalFallback(
   options: LocalParserFallbackOptions = {}
 ): Promise<ParsedAttachmentContent> {
   try {
-    const result = await parseFileWithLocalParser(file)
+    const result = await parseFileWithLocalParser(file, options.ocr)
     if (!hasParsedText(result.content)) {
       if (shouldFallbackToChatboxAI(options)) {
         return await fallbackToChatboxAIParser(file, 'empty_content')
@@ -409,6 +423,7 @@ async function parseFileWithLocalFallback(
     }
     return result
   } catch (error) {
+    if (options.ocr?.signal?.aborted) throw new Error(PARSING_CANCELLED)
     log.error(`Local parsing failed for "${file.name}":`, error)
 
     if (error instanceof FilePreprocessFailure) {
@@ -572,8 +587,19 @@ async function parsePickedAsset(
   switch (parserConfig.type) {
     case 'none':
       throw new Error('document_parser_not_configured')
-    case 'local':
+    case 'local': {
+      const doclingCacheKey = isDoclingCacheKey(options.parsedCacheSuffix) ? options.parsedCacheSuffix : undefined
+      if (doclingCacheKey || (platform.getOcrSettings && isPdfFilePath(asset.name))) {
+        return parseFileWithLocalFallback(file, {
+          ocr: {
+            signal: options.signal,
+            onProgress: options.onProgress,
+            doclingCacheKey,
+          },
+        })
+      }
       return parseFileWithLocalFallback(file)
+    }
     case 'chatbox-ai':
       return parseFileWithLocalFallback(file, { forceChatboxAIFallback: true })
     case 'mineru': {
@@ -689,6 +715,23 @@ async function prepareFileAttachmentOnce(
   options?: AttachmentPreparationOptions
 ): Promise<AttachmentPreparationResult> {
   try {
+    const ocrConfig =
+      platform.getOcrSettings && isDoclingDocument(file.name) && getEffectiveDocumentParserConfig().type === 'local'
+        ? resolveBuiltInOcr(settingsStore.getState())
+        : undefined
+    const parsedCacheSuffix =
+      ocrConfig?.provider === 'docling'
+        ? await platform.getDoclingCacheKey!({ signal: options?.signal })
+        : ocrConfig && isPdfFilePath(file.name)
+          ? pdfOcrCacheKey({ ...ocrConfig, provider: ocrConfig.provider })
+          : undefined
+    const parseOptions = parsedCacheSuffix
+      ? {
+          ...options,
+          parsedCacheSuffix,
+          parsedCacheParserType: ocrConfig?.provider === 'docling' ? 'docling' : undefined,
+        }
+      : options
     const result =
       platform.type === 'mobile' && options?.agentMode
         ? await prepareLocalWorkAttachment(
@@ -697,12 +740,13 @@ async function prepareFileAttachmentOnce(
             (key, value) => storage.setBlob(key, value)
           )
         : await attachmentService.prepareOrThrow(asset, {
-            ...options,
+            ...parseOptions,
             fullText: options?.fullText || resolveRagSettings(settingsStore.getState().rag).alwaysUseFullText,
           })
     const { asset: _preparedAsset, ...prepared } = result
     return { file, ...prepared }
   } catch (error) {
+    if (options?.signal?.aborted) throw new Error(PARSING_CANCELLED)
     log.error(`${SESSION_ATTACHMENT_RAG_LOG_PREFIX} Failed to preprocess file "${file.name}":`, error)
     throw normalizeFilePreprocessFailure(error, 'parse') ?? error
   }
