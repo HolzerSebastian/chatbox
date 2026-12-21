@@ -1,7 +1,7 @@
 #Requires -Version 7.0
 [CmdletBinding()]
 param(
-    [ValidateSet('Inspect', 'Stage', 'Dependencies', 'Build', 'NativeBuild', 'Contracts', 'Test', 'TestUi', 'TestLegacyManual', 'TestLegacyAdmin', 'TestLegacyFallback', 'Package', 'Collect')][string]$Action = 'Inspect',
+    [ValidateSet('Inspect', 'Stage', 'Dependencies', 'Build', 'NativeBuild', 'Contracts', 'Test', 'TestUi', 'TestMxcProjectEdit', 'TestLegacyManual', 'TestLegacyAdmin', 'TestLegacyFallback', 'Package', 'Collect')][string]$Action = 'Inspect',
     [Parameter(Mandatory)][string]$VMName,
     [string]$CredentialPath = (Join-Path $env:LOCALAPPDATA 'SandboxQa\credentials.xml'),
     [string]$CheckpointName = 'QA-Baseline',
@@ -120,7 +120,7 @@ try {
         Write-Output "Staged and verified $RunId ($head plus current working tree)"
         return
     }
-    if ($Action -in @('TestUi', 'TestLegacyManual', 'TestLegacyAdmin', 'TestLegacyFallback')) {
+    if ($Action -in @('TestUi', 'TestMxcProjectEdit', 'TestLegacyManual', 'TestLegacyAdmin', 'TestLegacyFallback')) {
         if ($InteractiveUser -notmatch '^[a-zA-Z0-9_.-]+$') { throw 'Use a local interactive QA username' }
         Invoke-Command -Session $session -ScriptBlock {
             param($run, $user, $arch, $python, $action)

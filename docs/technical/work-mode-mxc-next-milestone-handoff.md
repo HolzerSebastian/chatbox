@@ -28,7 +28,7 @@ the app safely writes the edit back to the original project.
   relying on them. The VHDX probe verified relative writes, denial at the
   original absolute path, new-file publication, staged replacement,
   concurrent edit preservation, and journal recovery. The strict app suite
-  failed because the normal MXC path still refuses ordinary workspace and
+  failed, and the normal MXC path still refuses ordinary workspace and
   writable-file grants. Manual and administrator-locked Legacy passed
   independently. A real automatic-fallback environment is still pending.
 
@@ -57,8 +57,8 @@ the app safely writes the edit back to the original project.
   paths working and keep the original project path in app receipts. Display a
   compatibility notice that explains why the original absolute path cannot
   reach the staged copy. Avoid rewriting arbitrary command text.
-- Keep filesystem-policy refusal fail-closed. Admission failure for an
-  individual workload must never trigger a Legacy or host retry. Preserve the
+- Keep filesystem-policy refusal fail-closed. Refusing an individual
+  filesystem scope must never trigger a Legacy or host retry. Preserve the
   separate automatic Legacy fallback for actual MXC unavailability. Keep the
   existing confinement and identity regressions active.
 

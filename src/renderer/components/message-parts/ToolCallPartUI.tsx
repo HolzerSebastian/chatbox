@@ -1431,6 +1431,11 @@ const PausedToolCallDetails: FC<{ part: MessageToolCallPart }> = ({ part }) => {
           {pauseReason.explanation}
         </Text>
       )}
+      {pauseReason?.type === 'user_exec_approval' && pauseReason.pathNotice && (
+        <Text size="xs" c="chatbox-secondary">
+          {pauseReason.pathNotice}
+        </Text>
+      )}
       {pauseReason?.type === 'user_exec_approval' && pauseReason.explanationError && (
         <Text size="xs" c="chatbox-tertiary">
           {t('Explanation failed')}

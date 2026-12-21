@@ -1,5 +1,5 @@
 param(
-    [ValidateSet('Inspect', 'Stage', 'Dependencies', 'Build', 'NativeBuild', 'Contracts', 'Test', 'TestUi', 'TestLegacyManual', 'TestLegacyAdmin', 'TestLegacyFallback', 'Package', 'Collect')][string]$Action = 'Inspect',
+    [ValidateSet('Inspect', 'Stage', 'Dependencies', 'Build', 'NativeBuild', 'Contracts', 'Test', 'TestUi', 'TestMxcProjectEdit', 'TestLegacyManual', 'TestLegacyAdmin', 'TestLegacyFallback', 'Package', 'Collect')][string]$Action = 'Inspect',
     [string]$RunDirectory,
     [string]$Archive,
     [string]$ArchiveHash,
@@ -170,18 +170,19 @@ $inventory = Get-QaInventory $requirements
 $inventory | ConvertTo-Json -Depth 8 | Set-Content (Join-Path $results 'inventory.json') -Encoding UTF8
 if ($inventory.buildPrerequisites.Count) { throw "Prerequisite block: $($inventory.buildPrerequisites -join '; ')" }
 if (($Architecture -eq 'x64' -and $env:PROCESSOR_ARCHITECTURE -ne 'AMD64') -or ($Architecture -eq 'arm64' -and $env:PROCESSOR_ARCHITECTURE -ne 'ARM64')) { throw 'Requested CPU does not match guest CPU; cross-build cannot qualify another architecture' }
-if ($Action -in @('TestUi', 'Package') -and !$inventory.mxcOsEligible) { throw "Prerequisite block: $($inventory.mxcPrerequisite)" }
+if ($Action -in @('TestUi', 'TestMxcProjectEdit', 'Package') -and !$inventory.mxcOsEligible) { throw "Prerequisite block: $($inventory.mxcPrerequisite)" }
 Push-Location $source
 $status = 'failed'
 try {
     switch ($Action) {
-        { $_ -in @('TestLegacyManual', 'TestLegacyAdmin', 'TestLegacyFallback') } {
+        { $_ -in @('TestMxcProjectEdit', 'TestLegacyManual', 'TestLegacyAdmin', 'TestLegacyFallback') } {
             if ([Diagnostics.Process]::GetCurrentProcess().SessionId -eq 0) { throw 'UI prerequisite: a logged-in interactive guest task is required' }
             $env:SANDBOX_VALIDATION_UI_ROOT = Join-Path $RunDirectory 'ui'
             $env:SANDBOX_VALIDATION_UI_REPORT = Join-Path $results "$Action-ui.json"
             if ($PythonRuntime) { $env:SANDBOX_VALIDATION_PYTHON = $PythonRuntime }
             Invoke-QaCommand 'node.exe' @('scripts/ensure-mxc-runner.cjs') "$Action-native-build.log"
             $mode = @{
+                TestMxcProjectEdit = '--mxc-project-edit'
                 TestLegacyManual = '--legacy-manual'
                 TestLegacyAdmin = '--legacy-admin'
                 TestLegacyFallback = '--legacy-fallback'

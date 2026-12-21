@@ -5,6 +5,64 @@
 ; owns a tray icon, so ask the running instance to quit explicitly first.
 Var /GLOBAL pid
 
+!define KID_WORKSPACE_VOLUME_SERVICE "KidChatWorkspaceVolume"
+; Electron-builder uses an x86 NSIS stub for the supported Windows packages.
+!define KID_NATIVE_POWERSHELL "$WINDIR\Sysnative\WindowsPowerShell\v1.0\powershell.exe"
+!define KID_SYSTEM_PS_MODULES '$$env:PSModulePath=[IO.Path]::Combine([Environment]::SystemDirectory,$\'WindowsPowerShell\v1.0\Modules$\'); '
+
+!macro customInstall
+  ${If} $installMode == "all"
+    ; The elevated service is available for the standard Program Files install.
+    ; Other installation locations continue to use the existing backend selection.
+    ${If} $INSTDIR == "$PROGRAMFILES64\${APP_FILENAME}"
+      DetailPrint "Configuring the KID Chat workspace volume service"
+      ; Check the installation and runner tree with the system shell before
+      ; registering executable code with the Service Control Manager.
+      SetOutPath "$WINDIR"
+      StrCpy $8 '${KID_SYSTEM_PS_MODULES}$$ErrorActionPreference=$\'Stop$\'; $$trusted=@($\'S-1-5-18$\',$\'S-1-5-32-544$\',$\'S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464$\'); '
+      StrCpy $8 '$8 function Check($$item){if($$item.Attributes -band 1024){throw $\'Reparse point in service installation$\'}; $$acl=Get-Acl -LiteralPath $$item.FullName; '
+      StrCpy $8 '$8 if($$acl.GetOwner([Security.Principal.SecurityIdentifier]).Value -notin $$trusted){throw $\'Untrusted service installation owner$\'}; '
+      StrCpy $8 '$8 foreach($$rule in $$acl.GetAccessRules($$true,$$true,[Security.Principal.SecurityIdentifier])){if($$rule.AccessControlType -eq 0 -and ($$rule.PropagationFlags -band 2) -eq 0 '
+      StrCpy $8 '$8 -and $$rule.IdentityReference.Value -notin $$trusted -and ($$rule.FileSystemRights -band 0x500D0156)){throw $\'Writable service installation$\'}}}; '
+      StrCpy $8 '$8 function Tree($$dir){foreach($$entry in Get-ChildItem -Force -LiteralPath $$dir.FullName){Check $$entry; if($$entry.PSIsContainer){Tree $$entry}}}; '
+      StrCpy $8 '$8 $$root=[IO.DirectoryInfo]::new([Environment]::GetFolderPath($\'ProgramFiles$\')); Check $$root; $$app=Get-Item -LiteralPath (Join-Path $$root $\'${APP_FILENAME}$\'); Check $$app; '
+      StrCpy $8 '$8 $$resources=Get-Item -LiteralPath (Join-Path $$app.FullName $\'resources$\'); Check $$resources; $$runner=Get-Item -LiteralPath (Join-Path $$resources.FullName $\'mxc$\'); Check $$runner; Tree $$runner; '
+      StrCpy $8 '$8 $$exe=Get-Item -LiteralPath (Join-Path $$runner.FullName $\'KidChat.MxcRunner.exe$\'); '
+      StrCpy $8 '$8 $$binary=[char]34 + $$exe.FullName + [char]34 + $\' --workspace-volume-service$\'; '
+      StrCpy $8 '$8 New-Service -Name ${KID_WORKSPACE_VOLUME_SERVICE} -BinaryPathName $$binary -StartupType Automatic | Out-Null; Start-Service ${KID_WORKSPACE_VOLUME_SERVICE}'
+      nsExec::ExecToLog '"${KID_NATIVE_POWERSHELL}" -NoProfile -NonInteractive -Command "$8"'
+      Pop $0
+      ${If} $0 != 0
+        SetErrorLevel 2
+        Abort "The workspace volume service requires a protected installation and must start successfully."
+      ${EndIf}
+      SetOutPath "$INSTDIR"
+    ${EndIf}
+  ${EndIf}
+!macroend
+
+!macro customUnInstall
+  ${If} $installMode == "all"
+    ${If} $INSTDIR == "$PROGRAMFILES64\${APP_FILENAME}"
+      SetOutPath "$WINDIR"
+      StrCpy $8 '${KID_SYSTEM_PS_MODULES}$$ErrorActionPreference=$\'Stop$\'; $$service=Get-Service ${KID_WORKSPACE_VOLUME_SERVICE} -ErrorAction SilentlyContinue; if(!$$service){exit 0}; '
+      StrCpy $8 '$8 $$runner=Join-Path ([Environment]::GetFolderPath($\'ProgramFiles$\')) $\'${APP_FILENAME}\resources\mxc$\'; '
+      StrCpy $8 '$8 $$expected=[char]34 + (Join-Path $$runner $\'KidChat.MxcRunner.exe$\') + [char]34 + $\' --workspace-volume-service$\'; '
+      StrCpy $8 '$8 $$serviceKey=$\'HKLM:\SYSTEM\CurrentControlSet\Services\${KID_WORKSPACE_VOLUME_SERVICE}$\'; if((Get-ItemProperty -LiteralPath $$serviceKey).ImagePath -ne $$expected){exit 0}; '
+      StrCpy $8 '$8 $$image=Join-Path $$runner $\'workspace-volumes\workspace.vhdx$\'; if(Test-Path -LiteralPath $$image){exit 2}; '
+      StrCpy $8 '$8 Stop-Service $$service; $$service.WaitForStatus($\'Stopped$\', [TimeSpan]::FromSeconds(65)); '
+      StrCpy $8 '$8 if(Test-Path -LiteralPath $$image){Start-Service $$service; exit 2}; & (Join-Path ([Environment]::SystemDirectory) $\'sc.exe$\') delete ${KID_WORKSPACE_VOLUME_SERVICE}; exit $$LASTEXITCODE'
+      nsExec::ExecToLog '"${KID_NATIVE_POWERSHELL}" -NoProfile -NonInteractive -Command "$8"'
+      Pop $0
+      ${If} $0 != 0
+        SetErrorLevel 2
+        Abort "The workspace volume service could not be removed. Inspect any outstanding workspace volume before retrying."
+      ${EndIf}
+      SetOutPath "$INSTDIR"
+    ${EndIf}
+  ${EndIf}
+!macroend
+
 !macro customCheckAppRunning
   !insertmacro IS_POWERSHELL_AVAILABLE
   !insertmacro FIND_PROCESS "${APP_EXECUTABLE_FILENAME}" $R0

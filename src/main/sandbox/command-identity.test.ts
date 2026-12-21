@@ -1,14 +1,21 @@
-import { mkdirSync, mkdtempSync, renameSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { DEFAULT_MANAGED_WORK_POLICY } from '../../shared/work-mode-policy'
+import { mockResourceIdentity } from '../../../test/sandbox-validation/mock-resource-identity'
 
-const state = vi.hoisted(() => ({ available: true, policy: { version: 1 } as Record<string, unknown> }))
+const state = vi.hoisted(() => ({
+  available: true,
+  policy: { version: 1 } as Record<string, unknown>,
+  operations: [] as { operation: 'read' | 'write'; path: string }[],
+}))
 vi.mock('./mxc', () => ({
   isLocalWindowsPath: (file: string) => !file.startsWith('\\\\'),
   probeMxc: () => ({ available: state.available }),
   readWindowsManagedWorkPolicy: () => state.policy,
+  mxcResourceIdentity: (file: string) => mockResourceIdentity(file),
+  classifyPowerShell: () => ({ unknown: !state.operations.length, operations: state.operations }),
 }))
 vi.mock('../work-mode-policy', () => ({ readUnixManagedWorkPolicy: () => state.policy }))
 
@@ -19,6 +26,7 @@ beforeEach(() => {
   root = mkdtempSync(path.join(tmpdir(), 'KidChatSandbox-command-identity-'))
   state.available = true
   state.policy = { ...DEFAULT_MANAGED_WORK_POLICY }
+  state.operations = []
 })
 afterEach(() => rmSync(root, { recursive: true, force: true }))
 describe('remembered exact command boundaries', () => {
@@ -58,5 +66,20 @@ describe('remembered exact command boundaries', () => {
     state.available = false
     expect(describeCommandIdentity(request)).not.toBe(mxc)
     expect(() => describeCommandIdentity({ ...request, cwd: '\\\\server\\share' })).toThrow('local directory')
+  })
+  test.skipIf(process.platform !== 'win32')('a staged MXC approval binds the existing project file identity', () => {
+    const file = path.join(root, 'approved.txt')
+    writeFileSync(file, 'original contents')
+    state.operations = [{ operation: 'read', path: file }, { operation: 'write', path: file }]
+    const request = {
+      command: "Get-Content './approved.txt'; Set-Content './approved.txt' 'updated'",
+      cwd: root, shell: 'powershell', executionMode: 'work-mode' as const,
+    }
+    const approved = describeCommandIdentity(request)
+    writeFileSync(file, 'user edits leave the file identity intact')
+    expect(describeCommandIdentity(request)).toBe(approved)
+    renameSync(file, path.join(root, 'displaced.txt'))
+    writeFileSync(file, 'user edits leave the file identity intact')
+    expect(describeCommandIdentity(request)).not.toBe(approved)
   })
 })

@@ -64,12 +64,13 @@ import {
   readAttachmentSeedManifest,
   recordAttachmentSeed,
 } from './attachment-seed-store'
-import { assertCommandIdentity } from './command-identity'
+import { describeCommandAuthorization } from './command-identity'
 import { buildSandboxStdinScript, stripCodesignNoise } from './exec-script'
 import { validateMxcFileWrite } from './file-access'
 import { buildSandboxReadScript } from './file-read'
 import { getLoginShellPath } from './login-shell-env'
 import {
+  cancelStagedMxc,
   classifyPowerShell,
   isLocalWindowsPath,
   mxcRunnerPath,
@@ -95,6 +96,20 @@ const log = getLogger('sandbox:manager')
 type SandboxState = 'idle' | 'initialized'
 
 type ExecResult = SandboxExecResult
+
+async function captureMxcOutput(result: ExecResult, outputPath?: string): Promise<ExecResult> {
+  if (!outputPath) return result
+  const capture = createCommandOutputCapture(outputPath)
+  capture.append('stdout', Buffer.from(result.stdout))
+  capture.append('stderr', Buffer.from(result.stderr))
+  const outputFile = await capture.finish()
+  return {
+    ...result,
+    stdout: headTruncate(result.stdout),
+    stderr: tailTruncate(result.stderr),
+    ...(outputFile ? { outputFile } : {}),
+  }
+}
 
 interface SandboxStatus {
   state: SandboxState
@@ -202,6 +217,7 @@ function getOrCreateSession(sessionId?: string): SandboxSession {
 }
 
 function terminateTrackedChild(child: ChildProcess): void {
+  if (cancelStagedMxc(child)) return
   killProcessTree(child, 'SIGTERM')
   const forceKillHandle = setTimeout(() => killProcessTree(child, 'SIGKILL'), 3_000)
   forceKillHandle.unref()
@@ -1056,6 +1072,8 @@ export async function execCode(params: {
   maxOutputBytes?: number
   fileAccesses?: FileAccessCapability[]
   approvalSource?: import('../../shared/types/user-exec').UserExecApprovalSource
+  /** Set by the command entry point after validating its original project cwd. */
+  stageApprovedProjectFile?: boolean
 }): Promise<ExecResult> {
   const session = getSession(params.sessionId)
   if (
@@ -1089,12 +1107,14 @@ export async function execCode(params: {
       launchFailed: true,
     }
   const cwd = params.cwd ?? session.workingDirectory ?? undefined
+  let authorization: ReturnType<typeof describeCommandAuthorization> | undefined
   if (params.commandIdentity !== undefined) {
     if (!cwd) throw new Error('Command authorization requires a working directory')
-    assertCommandIdentity(
-      { command: params.code, cwd, shell: params.language, executionMode: 'work-mode' },
-      params.commandIdentity
-    )
+    authorization = describeCommandAuthorization({
+      command: params.code, cwd, shell: params.language, executionMode: 'work-mode',
+    })
+    if (authorization.identity !== params.commandIdentity)
+      throw new Error('Command authorization context changed. Review the command in its current execution mode and policy.')
   }
   if (isWindows && params.language === 'powershell' && cwd) {
     const plan = classifyPowerShell(params.code, cwd)
@@ -1167,6 +1187,31 @@ export async function execCode(params: {
   // .ssh/config) masquerade as the user's global config. Cache/npm redirects below keep
   // $HOME itself write-free.
   const envOverrides: NodeJS.ProcessEnv = {}
+  const approvedCommand = params.approvalSource === 'user' || params.approvalSource === 'persistent'
+  const projectEdit = params.stageApprovedProjectFile && authorization?.projectEdit && cwd && approvedCommand &&
+    !params.fileAccess && !params.fileAccesses?.length && session.workingDirectoryGrant &&
+    path.relative(session.workingDirectoryGrant.canonicalRoot, authorization.canonicalCwd) === '' &&
+    path.relative(authorization.canonicalCwd, cwd) === '' &&
+    session.temporaryDirectory && path.relative(session.temporaryDirectory, cwd) !== ''
+      ? authorization.projectEdit : undefined
+  if (projectEdit && cwd) {
+    const result = await runMxc({
+      argv: [],
+      script: buildSandboxStdinScript(params.code, 'powershell', process.execPath, false),
+      cwd,
+      readPaths: [],
+      writePaths: [],
+      denyPaths: [path.dirname(mxcRunnerPath()), ...protectedApplicationPaths()],
+      env: {},
+      timeout,
+      maxOutputBytes: params.maxOutputBytes,
+      projectEdit,
+      onChild: (child) => {
+        if (trackRunningChild(session, child, params.toolCallId)) terminateTrackedChild(child)
+      },
+    })
+    return captureMxcOutput(result, params.outputFilePath)
+  }
   if (session.workingDirectory) {
     const cacheDir = path.join(session.temporaryDirectory ?? session.workingDirectory, '.cache')
     mkdirSync(cacheDir, { recursive: true })
@@ -1300,19 +1345,7 @@ export async function execCode(params: {
         if (trackRunningChild(session, child, params.toolCallId)) terminateTrackedChild(child)
       },
     })
-    if (params.outputFilePath) {
-      const capture = createCommandOutputCapture(params.outputFilePath)
-      capture.append('stdout', Buffer.from(result.stdout))
-      capture.append('stderr', Buffer.from(result.stderr))
-      const outputFile = await capture.finish()
-      return {
-        ...result,
-        stdout: headTruncate(result.stdout),
-        stderr: tailTruncate(result.stderr),
-        ...(outputFile ? { outputFile } : {}),
-      }
-    }
-    return result
+    return captureMxcOutput(result, params.outputFilePath)
   }
   // macOS/Linux keep the existing native sandbox backend.
   let spawnCmd: string
@@ -1546,6 +1579,7 @@ export async function runSandboxCommand(params: {
     outputFilePath: createCommandOutputCapturePath(params.toolCallId),
     fileAccesses: params.fileAccesses,
     approvalSource: params.approvalSource,
+    stageApprovedProjectFile: true,
   })
   const denied =
     result.policyRefused === true || (result.sandboxed !== false &&

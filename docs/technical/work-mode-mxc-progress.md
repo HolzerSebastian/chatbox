@@ -1,10 +1,71 @@
 # Windows MXC implementation progress
 
-The first milestone is a usable Windows x64 MXC workspace with the existing
-Smart Approval workflows. Completion requires a passing strict source pipeline
-for the exact candidate. See [release acceptance](work-mode-release-acceptance.md).
+The first managed milestone covers one approved existing file in an MXC
+PowerShell project. Windows x64 release qualification requires a passing strict
+source pipeline for the exact candidate. See
+[release acceptance](work-mode-release-acceptance.md).
 
 ## 2026-12-18
+
+### Managed single-file PowerShell milestone
+
+- The standard all-users Program Files installer registers the workspace
+  volume service after checking the native runner directory. The service
+  creates a fresh 128 MiB dynamic NTFS data VHDX on demand. Its local-only
+  pipe accepts allocate and release messages. The service chooses the
+  disk path and volume, verifies the partition identity, and grants access
+  to the calling user. No VM or disk image ships in the installer.
+- The app binds a classified PowerShell command to the existing project
+  file and its ancestors at approval. The native runner stages one
+  regular file up to 64 KiB and gives MXC the staged project and private
+  temporary directories. Receipts retain the original project path and
+  show the relative-path compatibility notice. The host-side runner
+  reopens the approved file without sharing write or delete access and compares
+  identity and bytes before writing. Failed, timed-out or cancelled commands discard the
+  edit. Recovery records retain both versions if write-back is interrupted.
+- The first native Windows x64 guest run wrote the approved bytes,
+  preserved the sibling, and terminated an MXC child on cancellation
+  before returning the released-volume receipt. The guest ran the
+  provisioner under LocalSystem from protected Program Files and the
+  workload under the limited interactive user. The provisioner was
+  registered by QA. The first desktop run returned a successful MXC receipt
+  after Allow Once, then failed its pre-approval notice assertion because the
+  UI showed only the model assessment reason. The notice now travels
+  separately from the assessment. The failed run, matching source manifest
+  and collected helper are retained under
+  `test/output/windows-qa/KidChatSandbox-20261218T122638-39bf815f/`.
+- A later NSIS fixture ran the workspace installer macro on the guest and
+  started the Windows service from the exact guest-built helper. Native
+  write-back and real-child cancellation passed again with that installation.
+  The desktop launch in that run timed out before the Electron debugger
+  came up. Its startup failure, install receipt, source manifest and helper
+  hashes are retained under
+  `test/output/windows-qa/KidChatSandbox-20261218T123824-439f7843/`.
+  Full signed-package installation, upgrade and repair remain separate.
+- A fresh desktop launch verified Allow Once, the compatibility notice,
+  byte-for-byte relative write-back, sibling preservation, and denial at the
+  original absolute path. The harness could not observe the temporary volume
+  in time to make a concurrent edit, and retained that failure under
+  `test/output/windows-qa/KidChatSandbox-20261218-MxcProjectEditEntryGate/`.
+  The app's receipt and 222 helper files matched the staged manifest and
+  installed provisioner in that run.
+- The final focused run passed four Windows x64 desktop cases through the
+  real approval UI. It verified exact relative write-back, an unchanged
+  sibling, the compatibility notice, the original project path and MXC in the
+  receipt, original-absolute-path denial, preservation of a concurrent edit,
+  and cancellation. The refusals and cancellation issued no host or backend
+  retry. The matched native fixture independently exercised a concurrent edit
+  and termination of an actual child. The NSIS uninstaller fixture removed
+  the idle service after the last volume was released. The staged source,
+  helper hashes, native and UI receipts, and uninstall result are retained
+  under `test/output/windows-qa/KidChatSandbox-20261218T125900-mxc4/`.
+  All 2,664 source inputs and 222 helper files matched the retained manifests.
+  Source SHA-256 `cf57dcec88c0f6aeeb39a68138856af119c39c922eb4a987e129193b97d7da4c`.
+  Helper SHA-256 `3dd16893217d9f8a00d0d56ad7021ba8657481e4359c7d82ce20ad993809b36a`.
+- Type checking, a Release native build and the NSIS install/uninstall
+  macro compile passed. The focused Vitest run passed 303 tests, including
+  the approval identity check for a same-content replacement. Another 18
+  Node contract tests passed for the helper, packaging and QA runner.
 
 ### Continuation from `93b12048`
 

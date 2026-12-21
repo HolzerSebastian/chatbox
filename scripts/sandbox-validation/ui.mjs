@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { spawn } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import { createServer } from 'node:http'
 import net from 'node:net'
@@ -15,12 +15,13 @@ const root = fileURLToPath(new URL('../../', import.meta.url))
 const recoveryOnly = process.argv.slice(2).includes('--recovery-only')
 const liveWorkflows = process.argv.slice(2).includes('--live-workflows')
 const ipcOnly = process.argv.slice(2).includes('--ipc-only')
+const stagedEditOnly = process.argv.slice(2).includes('--mxc-project-edit')
 const legacyAdmin = process.argv.slice(2).includes('--legacy-admin')
 const legacyFallback = process.argv.slice(2).includes('--legacy-fallback')
 const legacyManual = process.argv.slice(2).includes('--legacy-manual')
 const legacyOnly = legacyAdmin || legacyFallback || legacyManual
-if (process.argv.slice(2).some(arg=>!['--recovery-only','--live-workflows','--ipc-only','--legacy-admin','--legacy-fallback','--legacy-manual'].includes(arg)) ||
-    [recoveryOnly, liveWorkflows, ipcOnly, legacyAdmin, legacyFallback, legacyManual].filter(Boolean).length > 1)
+if (process.argv.slice(2).some(arg=>!['--recovery-only','--live-workflows','--ipc-only','--mxc-project-edit','--legacy-admin','--legacy-fallback','--legacy-manual'].includes(arg)) ||
+    [recoveryOnly, liveWorkflows, ipcOnly, stagedEditOnly, legacyAdmin, legacyFallback, legacyManual].filter(Boolean).length > 1)
   throw new Error('Select one UI mode')
 if (legacyOnly && process.platform !== 'win32') throw new Error('Legacy qualification requires native Windows')
 const output = process.env.SANDBOX_VALIDATION_UI_REPORT ?? path.join(root,'test/output/sandbox-validation',`KidChatSandbox-ui-${Date.now()}-${process.pid}`,'ui.json')
@@ -33,8 +34,9 @@ const project = path.join(taskRoot, 'KidChatSandbox-project'), profile = path.jo
 fs.mkdirSync(project, { recursive: true }); fs.mkdirSync(profile, { recursive: true })
 fs.writeFileSync(path.join(profile,'config.json'),JSON.stringify({settings:{allowReportingAndTracking:false}}))
 const report = { flow: 'scripted-production-tools', modelTokens: 0, taskId, taskRoot, status: 'running', cases: [] }
-if (legacyOnly) report.candidate = { ...sourceSnapshot(), nativeHelper: nativeHelperSnapshot() }
+if (legacyOnly || stagedEditOnly) report.candidate = { ...sourceSnapshot(), nativeHelper: nativeHelperSnapshot() }
 report.suite = ipcOnly ? 'ipc' : liveWorkflows ? 'live-workflows' : recoveryOnly ? 'recovery' :
+  stagedEditOnly ? 'mxc-project-edit-ui' :
   legacyAdmin ? 'legacy-administrator-ui' : legacyFallback ? 'legacy-fallback-ui' :
   legacyManual ? 'legacy-manual-ui' : 'complete-ui'
 let owned, socket, server
@@ -246,6 +248,76 @@ try {
     }
     return { observation, ...stored, finalReport:final }
   }
+  if (stagedEditOnly) {
+    const approved = path.join(project, 'approved.txt')
+    const sibling = path.join(project, 'sibling.txt')
+    const before = Buffer.from('before staged edit\r\n')
+    const after = Buffer.from('approved bytes')
+    const untouched = Buffer.from('unapproved sibling\r\n')
+    fs.writeFileSync(approved, before)
+    fs.writeFileSync(sibling, untouched)
+    const policy = await evaluate("await window.electronAPI.invoke('sandbox:managed-policy')")
+    assert.equal(policy.backend, 'mxc')
+    const request = command => evaluate(`await qa.request(${JSON.stringify(command)})`)
+    const write = "Set-Content -LiteralPath './approved.txt' -Value 'approved bytes' -Encoding ascii -NoNewline"
+    const relative = await request(`Get-Content -LiteralPath './approved.txt'; ${write}`)
+    assert.equal(relative.state, 'paused')
+    const success = await decide(relative)
+    report.cases.push({ scenario: 'relative-approved-edit', ...success })
+    assert.match(success.observation.before.text, /original absolute project path cannot reach/)
+    assert.equal(success.part.result.exitCode, 0, success.part.result.stderr)
+    assert.equal(success.part.result.backend, 'mxc')
+    assert.equal(path.relative(project, success.part.result.cwd), '')
+    assert.match(success.part.result.stdout, /before staged edit/)
+    assert.match(success.part.result.pathNotice, /project-relative path/)
+    assert.deepEqual(fs.readFileSync(approved), after)
+    assert.deepEqual(fs.readFileSync(sibling), untouched)
+
+    fs.writeFileSync(approved, before)
+    const absolute = await request(`Get-Content -LiteralPath '${approved.replaceAll("'", "''")}'; ${write}`)
+    const denied = await decide(absolute)
+    report.cases.push({ scenario: 'original-absolute-path-denied', ...denied })
+    assert.equal(denied.part.result.backend, 'mxc')
+    assert.notEqual(denied.part.result.exitCode, 0)
+    assert.doesNotMatch(denied.part.result.stdout, /before staged edit/)
+    assert.equal(denied.part.result.retryAvailable, undefined)
+    assert.deepEqual(fs.readFileSync(approved), before)
+
+    const powershell = path.join(process.env.SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
+    const ownedDrive = () => spawnSync(powershell, ['-NoProfile', '-NonInteractive', '-Command',
+      "[IO.DriveInfo]::GetDrives() | Where-Object { $_.Name -match '^[EFGHXYZ]:' -and " +
+        "$_.DriveType -eq 'Fixed' -and $_.IsReady -and $_.DriveFormat -eq 'NTFS' -and " +
+        "$_.VolumeLabel -eq 'KidChat Workspace' } | ForEach-Object { $_.Name[0] }"],
+      { encoding: 'utf8', windowsHide: true, timeout: 5000 }).stdout?.trim()
+    for (const cancel of [false, true]) {
+      const pending = await request(`${write}; Start-Sleep -Seconds ${cancel ? 35 : 25}`)
+      const observation = await click('Allow Once')
+      // Wait until the workload has changed the staged copy before changing its destination.
+      await until(() => {
+        const letter = ownedDrive()
+        if (!/^[EFGHXYZ]$/.test(letter ?? '')) return false
+        const stagedFile = `${letter}:\\project\\approved.txt`
+        return fs.existsSync(stagedFile) && fs.readFileSync(stagedFile).equals(after)
+      }, 60_000)
+      if (cancel) {
+        assert.equal((await evaluate(`await window.electronAPI.invoke('sandbox:kill', ${JSON.stringify({
+          sessionId: pending.sessionId, toolCallId: pending.toolCallId,
+        })})`)).killed, true)
+      } else {
+        fs.writeFileSync(approved, 'concurrent user edit')
+      }
+      const outcome = await settled(pending)
+      report.cases.push({ scenario: cancel ? 'cancelled-edit' : 'concurrent-edit', observation, ...outcome })
+      assert.notEqual(outcome.part.result.exitCode, 0)
+      assert.equal(outcome.part.result.backend, 'mxc')
+      assert.equal(outcome.part.result.retryAvailable, undefined)
+      assert.match(outcome.part.result.stderr, cancel ? /cancelled/ : /approved file changed/)
+      assert.ok(!ownedDrive())
+      assert.deepEqual(fs.readFileSync(approved), cancel ? before : Buffer.from('concurrent user edit'))
+      assert.deepEqual(fs.readFileSync(sibling), untouched)
+      fs.writeFileSync(approved, before)
+    }
+  } else {
   const python = discoverPython(); report.python = python
   if (python.status !== 'usable') throw new Error(`Python UI prerequisite: ${python.status}`)
   const psQuote = value => `'${value.replaceAll("'", "''")}'`
@@ -590,12 +662,13 @@ try {
   }
   }
   }
+  }
   const screenshot = await cdp('Page.captureScreenshot', { format: 'png' })
   fs.writeFileSync(path.join(taskRoot,'ui-approval.png'),Buffer.from(screenshot.data,'base64'))
   assert.equal(report.transportErrors?.length ?? 0, 0, 'Scripted transport errors must not be hidden by passing UI scenarios')
-  if (legacyOnly) {
-    assert.equal(sourceSnapshot().sourceSha256, report.candidate.sourceSha256, 'Legacy source changed during UI qualification')
-    assert.equal(nativeHelperSnapshot()?.sha256, report.candidate.nativeHelper?.sha256, 'Legacy helper changed during UI qualification')
+  if (legacyOnly || stagedEditOnly) {
+    assert.equal(sourceSnapshot().sourceSha256, report.candidate.sourceSha256, 'Source changed during UI qualification')
+    assert.equal(nativeHelperSnapshot()?.sha256, report.candidate.nativeHelper?.sha256, 'Helper changed during UI qualification')
   }
   report.status = report.cases.some(c=>c.status==='skipped') ? 'incomplete' : 'passed'
 } catch (error) {

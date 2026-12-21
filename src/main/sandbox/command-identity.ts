@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto'
-import { realpathSync, statSync } from 'node:fs'
+import { realpathSync, statSync, lstatSync } from 'node:fs'
 import path from 'node:path'
-import { isLocalWindowsPath } from './mxc'
+import { describeFileAccess } from './file-access'
+import { classifyPowerShell, isLocalWindowsPath, mxcResourceIdentity } from './mxc'
 import { effectiveSandboxBackend, getManagedWorkPolicy } from './preferences'
 
 export function assertCommandIdentity(params: Parameters<typeof describeCommandIdentity>[0], expected?: string): void {
@@ -11,12 +12,16 @@ export function assertCommandIdentity(params: Parameters<typeof describeCommandI
     )
 }
 
-export function describeCommandIdentity(params: {
+export function describeCommandIdentity(params: Parameters<typeof describeCommandAuthorization>[0]): string {
+  return describeCommandAuthorization(params).identity
+}
+
+export function describeCommandAuthorization(params: {
   command: string
   cwd: string
   shell: string
   executionMode: 'host' | 'work-mode'
-}): string {
+}) {
   if (
     !params.command ||
     !path.isAbsolute(params.cwd) ||
@@ -34,7 +39,10 @@ export function describeCommandIdentity(params: {
   const { useLegacyWindowsSandbox, ...previousPolicyFields } = policy
   const policyIdentity = { ...previousPolicyFields, ...(useLegacyWindowsSandbox ? { useLegacyWindowsSandbox } : {}) }
   const mode = params.executionMode === 'host' ? 'host' : effectiveSandboxBackend(undefined, policy)
-  return createHash('sha256')
+  const projectEdit = mode === 'mxc' && params.shell === 'powershell'
+    ? reviewedProjectEdit(params.command, canonicalCwd)
+    : undefined
+  const identity = createHash('sha256')
     .update(
       JSON.stringify([
         2,
@@ -44,7 +52,29 @@ export function describeCommandIdentity(params: {
         params.shell,
         mode,
         policyIdentity,
+        ...(projectEdit ? [projectEdit] : []),
       ])
     )
     .digest('hex')
+  return { identity, canonicalCwd, projectEdit }
+}
+
+export function reviewedProjectEdit(command: string, project: string, plan = classifyPowerShell(command, project)) {
+  const write = plan.operations.find(({ operation }) => operation === 'write')
+  if (plan.unknown || plan.destructive || !write ||
+      plan.operations.some(({ path: target }) => path.relative(write.path, target) !== ''))
+    return undefined
+  const relativePath = path.relative(project, write.path)
+  if (!relativePath || path.isAbsolute(relativePath) || relativePath === '..' || relativePath.startsWith('..\\') ||
+      relativePath.includes(':') || !isLocalWindowsPath(write.path))
+    return undefined
+  const file = lstatSync(write.path, { throwIfNoEntry: false })
+  if (!file?.isFile() || file.nlink !== 1 || file.size > 64 * 1024) return undefined
+  const review = describeFileAccess(write.path, 'write')
+  if (path.relative(write.path, review.canonicalPath) || !review.directoryIdentities) return undefined
+  return {
+    relativePath,
+    fileIdentity: mxcResourceIdentity(review.canonicalPath),
+    directoryIdentities: review.directoryIdentities,
+  }
 }

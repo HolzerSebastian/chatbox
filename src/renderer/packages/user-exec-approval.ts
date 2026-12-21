@@ -27,7 +27,8 @@ export class UserExecApprovalPausedError extends Error {
     readonly explanation?: string,
     readonly explanationError?: boolean,
     readonly workdir?: string,
-    readonly approvalPolicy?: 'once' | 'rememberable'
+    readonly approvalPolicy?: 'once' | 'rememberable',
+    readonly pathNotice?: string
   ) {
     super(`User approval required before executing command: ${command}`)
     this.name = 'UserExecApprovalPausedError'

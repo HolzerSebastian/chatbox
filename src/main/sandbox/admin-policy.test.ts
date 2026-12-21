@@ -23,6 +23,7 @@ vi.mock('./mxc', () => ({
   readWindowsManagedWorkPolicy: () => state.policy,
   probeMxc: () => state.health,
   isLocalWindowsPath: () => true,
+  classifyPowerShell: () => ({ unknown: true, operations: [] }),
 }))
 vi.mock('../work-mode-policy', () => ({ readUnixManagedWorkPolicy: () => state.policy }))
 vi.mock('../util', () => ({ getLogger: () => ({ warn: vi.fn() }) }))

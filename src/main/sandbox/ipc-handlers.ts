@@ -2,13 +2,13 @@ import path from 'node:path'
 import { ipcMain, type IpcMainInvokeEvent } from 'electron'
 import type { z } from 'zod'
 import { assessFileCommand } from '../../shared/folder-trust'
-import type { SandboxExecLanguage } from '../../shared/sandbox-provider'
+import { MXC_PROJECT_PATH_NOTICE, type SandboxExecLanguage } from '../../shared/sandbox-provider'
 import type { RequireAppSender } from '../app-ipc-sender'
 import { getSettings } from '../store-node'
 import { getChatboxQaPreflight } from '../qa-runtime'
 import { getLogger } from '../util'
 import { fetchApprovedWorkUrl, workUrlApprovals } from '../work-network'
-import { describeCommandIdentity } from './command-identity'
+import { describeCommandIdentity, reviewedProjectEdit } from './command-identity'
 import { describeFileAccess, fileAccessApprovals } from './file-access'
 import { sandboxRequests } from './ipc-requests'
 import {
@@ -121,11 +121,18 @@ export function registerSandboxIPCHandlers(
           }
         })
       )
+      const backend = effectiveSandboxBackend()
+      const project = params.sessionId ? getSessionWorkingDirectory(params.sessionId) : null
+      const projectPathNotice = backend === 'mxc' && project &&
+        path.relative(project, params.cwd) === '' &&
+        operations.every((item) => item.tier === 'workspace') && reviewedProjectEdit(params.command, project, plan)
+          ? MXC_PROJECT_PATH_NOTICE : undefined
       return {
         ...plan,
         operations,
         assessment: assessFileCommand(operations, plan.unknown, params.command),
-        backend: effectiveSandboxBackend(),
+        backend,
+        projectPathNotice,
       }
     }
   )

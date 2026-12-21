@@ -12,7 +12,7 @@ publish or deploy this source candidate.
 
 | Required release target | Current qualification |
 | --- | --- |
-| Windows/x64 | Manual and administrator-locked Legacy source UI verification passed. The strict MXC source gate failed at filesystem admission and confinement. Packaged installation qualification remains open. |
+| Windows/x64 | The managed single-file PowerShell UI milestone and both independent Legacy selection runs passed. The strict MXC source gate remains open at general filesystem admission and confinement. Packaged installation qualification remains open. |
 | Windows/ARM64 | Helpers were cross-built previously; actual ARM64 execution, policy/UI and package deployment unqualified. |
 | macOS/x64 | Actual enforcement/runtime/UI/signing/notarization/package deployment unqualified. |
 | macOS/ARM64 | Actual enforcement/runtime/UI/signing/notarization/package deployment unqualified. |
@@ -25,6 +25,13 @@ Use this checklist to track qualification of the Smarter Approval branch. Record
 the source commit, platform, commands and outcome for each verification round in
 [Windows MXC implementation progress](work-mode-mxc-progress.md).
 
+- [x] Qualify the managed single-file PowerShell milestone in the Windows x64
+  desktop UI. Verify the exact original bytes, unchanged sibling, MXC receipt,
+  relative-path notice, original-absolute-path denial, concurrent edit and
+  cancellation. A separate native fixture passed its write-back and real child
+  cancellation cases. The NSIS macros installed and removed the matching
+  service in a disposable fixture. The signed all-users package lifecycle
+  remains part of release qualification.
 - [ ] Restore ordinary Windows MXC workspace reads and writes with enforceable
   filesystem confinement. Pass the existing native confinement cases and the
   separate identity lease suite, then pass strict Windows x64 source QA with

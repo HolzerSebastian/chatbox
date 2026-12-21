@@ -5,7 +5,7 @@ import { createInterface } from 'node:readline'
 import { StringDecoder } from 'node:string_decoder'
 import { app } from 'electron'
 import type { ManagedWorkPolicy } from '../../shared/work-mode-policy'
-import { SANDBOX_EXEC_ERROR_CODES, type SandboxExecErrorCode } from '../../shared/sandbox-provider'
+import { MXC_PROJECT_PATH_NOTICE, SANDBOX_EXEC_ERROR_CODES, type SandboxExecErrorCode } from '../../shared/sandbox-provider'
 import {
   DEFAULT_MANAGED_WORK_POLICY,
   ManagedWorkPolicySchema,
@@ -225,6 +225,16 @@ export interface MxcResult {
   launchFailed?: boolean
   policyRefused?: boolean
   errorCode?: SandboxExecErrorCode
+  backend?: 'mxc'
+  pathNotice?: string
+}
+
+const stagedCancellations = new WeakMap<ChildProcess, () => void>()
+
+export function cancelStagedMxc(child: ChildProcess): boolean {
+  const cancel = stagedCancellations.get(child)
+  cancel?.()
+  return cancel !== undefined
 }
 
 /** Native volume/object identity shared by Windows approval review and use. */
@@ -253,6 +263,7 @@ export function runMxc(params: {
   maxOutputBytes?: number
   onChild: (child: ChildProcess) => void
   reviewedIdentities?: Record<string, string>
+  projectEdit?: { relativePath: string; fileIdentity: string; directoryIdentities: Record<string, string> }
 }): Promise<MxcResult> {
   const runner = validatedRunner(true)
   const reviewedIdentities: Record<string, string> = { ...params.reviewedIdentities }
@@ -272,6 +283,7 @@ export function runMxc(params: {
     environment: params.env,
     timeoutMs: params.timeout,
     reviewedIdentities,
+    projectEdit: params.projectEdit,
   })
   if (Buffer.byteLength(request) > 8_000_000) throw new Error('MXC launch request exceeds its size limit')
   return new Promise((resolve, reject) => {
@@ -282,7 +294,6 @@ export function runMxc(params: {
       shell: false,
       stdio: ['pipe', 'pipe', 'pipe'],
     })
-    params.onChild(child)
     let stdout = ''
     let stderr = ''
     let outputBytes = 0
@@ -291,11 +302,16 @@ export function runMxc(params: {
     let terminal: MxcResult | undefined
     let started = false
     let invalid = false
-    const timer = setTimeout(() => killProcessTree(child, 'SIGKILL'), params.timeout + 15_000)
+    const cancel = () => {
+      if (!child.stdin.destroyed && !child.stdin.writableEnded) child.stdin.end('cancel\n')
+    }
+    const timer = setTimeout(() => killProcessTree(child, 'SIGKILL'),
+      params.timeout + (params.projectEdit ? 145_000 : 15_000))
     const lines = createInterface({ input: child.stdout })
     const fail = () => {
       invalid = true
-      killProcessTree(child, 'SIGKILL')
+      if (params.projectEdit) cancel()
+      else killProcessTree(child, 'SIGKILL')
     }
     lines.on('line', (line) => {
       try {
@@ -311,25 +327,37 @@ export function runMxc(params: {
           else stderr += stderrDecoder.write(content)
           outputBytes += content.length
           if (outputBytes > (params.maxOutputBytes ?? 10 * 1024 * 1024)) fail()
-        } else if (frame.type === 'result' && started && Number.isInteger(frame.exitCode)) {
+        } else if (frame.type === 'result' && (started || (params.projectEdit && frame.cancelled)) &&
+            Number.isInteger(frame.exitCode)) {
           stdout += stdoutDecoder.end()
           stderr += stderrDecoder.end()
           terminal = {
             stdout,
-            stderr: stderr + (frame.timedOut ? '\nSandbox command timed out' : ''),
+            stderr: stderr +
+              (frame.timedOut ? '\nSandbox command timed out' : '') +
+              (frame.cancelled ? '\nMXC command cancelled. The project edit was discarded.' : '') +
+              (frame.writeBackRefused ? '\nMXC could not write back the staged edit because the approved file changed. No backend or host retry was attempted.' : ''),
             exitCode: frame.timedOut ? 124 : frame.exitCode,
+            ...(started && frame.backend === 'mxc' ? { backend: 'mxc' as const } : {}),
+            ...(frame.stagedWorkspace ? { pathNotice: MXC_PROJECT_PATH_NOTICE } : {}),
+            ...(frame.writeBackRefused ? { policyRefused: true, errorCode: SANDBOX_EXEC_ERROR_CODES.CONFINEMENT_SCOPE_REFUSED } : {}),
           }
         } else if (frame.type === 'error' && typeof frame.launched === 'boolean') {
-          const policyRefused = frame.code === 'ConfinementScopeRefused' && !frame.launched && !started
+          const policyRefused = frame.code === 'ConfinementScopeRefused' || (!!params.projectEdit && !started)
           const code =
             typeof frame.code === 'string' && /^[a-zA-Z0-9_]{1,80}$/.test(frame.code) ? ` (${frame.code})` : ''
           terminal = {
             stdout,
-            stderr: policyRefused
-              ? 'MXC filesystem policy refused this scope before execution. Directory and writable-file grants cannot enforce hard-link confinement; exact read-only files require a stable reviewed identity. No backend or host retry was attempted.'
+            stderr: frame.code === 'WorkspaceCleanupIncomplete'
+              ? `MXC workspace cleanup could not be confirmed. ${frame.applied ? 'The approved edit was written back. ' : ''}No backend or host retry was attempted.`
+              : policyRefused
+              ? params.projectEdit
+                ? `MXC refused the staged project edit (${/^[a-z_]{1,80}$/.test(frame.reason ?? '') ? frame.reason : 'workspace_lease_failed'}). No backend or host retry was attempted.`
+                : 'MXC filesystem policy refused this scope before execution. Directory and writable-file grants cannot enforce hard-link confinement; exact read-only files require a stable reviewed identity. No backend or host retry was attempted.'
               : `MXC ${frame.launched ? 'execution' : 'initialization'} failed${code}. No host retry was attempted.`,
             exitCode: 125,
-            launchFailed: !started && !frame.launched,
+            launchFailed: !policyRefused && !started && !frame.launched,
+            ...(started && params.projectEdit ? { backend: 'mxc' as const, pathNotice: MXC_PROJECT_PATH_NOTICE } : {}),
             ...(policyRefused ? { policyRefused: true, errorCode: SANDBOX_EXEC_ERROR_CODES.CONFINEMENT_SCOPE_REFUSED } : {}),
           }
         } else fail()
@@ -341,10 +369,12 @@ export function runMxc(params: {
     child.stderr.resume()
     child.once('error', (error) => {
       clearTimeout(timer)
+      stagedCancellations.delete(child)
       reject(error)
     })
     child.once('close', () => {
       clearTimeout(timer)
+      stagedCancellations.delete(child)
       if (invalid || !terminal)
         resolve({
           stdout,
@@ -355,6 +385,12 @@ export function runMxc(params: {
       else resolve(terminal)
     })
     child.stdin.on('error', fail)
-    child.stdin.end(`${request}\n`)
+    if (params.projectEdit) {
+      stagedCancellations.set(child, cancel)
+      child.stdin.write(`${request}\n`)
+    } else {
+      child.stdin.end(`${request}\n`)
+    }
+    params.onChild(child)
   })
 }

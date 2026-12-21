@@ -19,11 +19,21 @@ identities, reject existing hard links and retain those handles until process
 completion/disposal. Read-only file leases also prevent writes during use.
 The additional native lease test still permits late alias insertion and remains
 an active failure; a no-delete handle alone does not guarantee unique names.
-This is a fail-closed safety restriction, not a usable qualified directory
-sandbox. Normal MXC commands currently encounter an explicit filesystem policy
-refusal; they are never silently retried through another backend. The existing
+The current directory and ordinary writable-file grants return an explicit
+filesystem policy refusal without a backend retry. The existing
 confinement/runtime tests remain active and must pass with an enforceable
 filesystem design before release. Native handle checks are a separate gate.
+
+The managed PowerShell integration supports one approved existing regular project
+file of up to 64 KiB. The standard all-users installer registers a protected
+volume service. The service provisions and unmounts its own NTFS VHDX and
+accepts only lease allocation and release over a local pipe. The user-level
+runner stages the reviewed bytes on that volume and runs Windows PowerShell
+inside MXC. The command uses the project-relative path and the app receipt keeps
+the original project path. A job that fails or is cancelled cannot write back.
+The runner compares the approved object's identity and preimage before writing.
+A lost lease keeps the disk attached for administrator inspection because
+workload exit has not been confirmed. The single slot bounds retained disks.
 
 ## Native integration
 

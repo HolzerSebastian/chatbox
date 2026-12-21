@@ -123,6 +123,7 @@ export interface WorkCommandPlan {
   operations: { operation: 'read' | 'write'; path: string }[]
   assessment?: { automatic: boolean; risk: 'low' | 'medium' | 'unknown' }
   backend?: 'mxc' | 'legacy' | 'srt'
+  projectPathNotice?: string
 }
 
 /** Never forward arbitrary parent environment variables or application credentials. */

@@ -54,6 +54,8 @@ interface RunCommandInput {
 
 interface RunCommandResult {
   executionMode?: 'sandbox' | 'legacy' | 'host'
+  backend?: 'mxc'
+  pathNotice?: string
   success: boolean
   exitCode: number | null
   stdout: string
@@ -72,6 +74,7 @@ function formatRunCommandOutput(output: unknown): string {
   const stdout = stringField(record, 'stdout') ?? ''
   const stderr = stringField(record, 'stderr') ?? ''
   const cwd = stringField(record, 'cwd')
+  const pathNotice = stringField(record, 'pathNotice')
   const retryAvailable = record?.retryAvailable === true
   const outputFile = stringField(record, 'outputFile')
   const exitCode = numberField(record, 'exitCode')
@@ -83,9 +86,10 @@ function formatRunCommandOutput(output: unknown): string {
     sections.push(
       'Execution mode: Legacy Windows (supported Work Mode backend). Commands and file tools remain available; sandboxed:false means no OS containment, not unavailable tools or an unrestricted host retry.'
     )
-  else if (executionMode) sections.push(`Execution mode: ${executionMode}`)
+  else if (executionMode) sections.push(`Execution mode: ${stringField(record, 'backend') === 'mxc' ? 'MXC' : executionMode}`)
   if (typeof record?.sandboxed === 'boolean') sections.push(`OS sandbox: ${record.sandboxed ? 'enabled' : 'not used'}`)
   if (cwd) sections.push(`Working directory: ${cwd}`)
+  if (pathNotice) sections.push(pathNotice)
   if (stdout) sections.push(`Stdout:\n${stdout}`)
   if (stderr) sections.push(`Stderr:\n${stderr}`)
   if (!stdout && !stderr) sections.push('(no output)')
@@ -372,10 +376,13 @@ ${executionGuidance}
             )
           if (assessment?.assessment.critical && !assessedApprovalMatches(cwd))
             throw attachCommandAssessment(
-              new UserExecApprovalPausedError(toolOptions.toolCallId, input.command, undefined, false, cwd, 'once'),
+              new UserExecApprovalPausedError(
+                toolOptions.toolCallId, input.command, undefined, false, cwd, 'once', plan?.projectPathNotice
+              ),
               assessment
             )
-          if (context.approvalMode === 'always_ask' && !plan?.unknown && !(isWindows && shell === 'bash')) {
+          if ((context.approvalMode === 'always_ask' || plan?.projectPathNotice) &&
+              !plan?.unknown && !(isWindows && shell === 'bash')) {
             if (!assessedApprovalMatches(cwd))
               throw attachCommandAssessment(
                 new UserExecApprovalPausedError(
@@ -386,7 +393,8 @@ ${executionGuidance}
                     : 'Execution remains inside the OS sandbox.',
                   false,
                   cwd,
-                  assessment ? commandApprovalPolicy(assessment) : 'rememberable'
+                  assessment ? commandApprovalPolicy(assessment) : 'rememberable',
+                  plan?.projectPathNotice
                 ),
                 assessment
               )
@@ -465,6 +473,8 @@ ${executionGuidance}
               stdout: output.stdout,
               stderr: output.stderr,
               cwd: executedCwd,
+              ...(result.backend ? { backend: result.backend } : {}),
+              ...(result.pathNotice ? { pathNotice: result.pathNotice } : {}),
               executionMode: result.executionMode ?? (result.sandboxed === false ? 'legacy' : 'sandbox'),
               sandboxed: result.sandboxed ?? true,
               ...(output.outputFile ? { outputFile: output.outputFile } : {}),

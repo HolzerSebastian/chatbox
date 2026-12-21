@@ -265,6 +265,7 @@ export const MessageToolCallPartSchema = z.object({
         command: z.string(),
         explanation: z.string().optional(),
         explanationError: z.boolean().optional(),
+        pathNotice: z.string().optional(),
         workdir: z.string().optional(),
       }),
       z.object({

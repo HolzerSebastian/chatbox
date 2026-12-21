@@ -114,6 +114,7 @@ interface UserExecPauseError {
   command: string
   explanation?: string
   explanationError?: boolean
+  pathNotice?: string
   workdir?: string
 }
 
@@ -252,6 +253,7 @@ export function getToolCallPause(error: unknown): {
         command: error.command,
         explanation: typeof error.explanation === 'string' ? error.explanation : undefined,
         explanationError: typeof error.explanationError === 'boolean' ? error.explanationError : undefined,
+        ...(typeof error.pathNotice === 'string' ? { pathNotice: error.pathNotice } : {}),
         workdir: typeof error.workdir === 'string' ? error.workdir : undefined,
       },
     }

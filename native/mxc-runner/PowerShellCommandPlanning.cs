@@ -103,6 +103,13 @@ static class PowerShellCommandPlanning
                 if (Arguments(command, ["inputobject"], ["noenumerate"]) is null) return Unknown();
                 continue;
             }
+            if (name == "start-sleep")
+            {
+                var delay = Arguments(command, ["seconds", "milliseconds"], []);
+                if (delay?.Count != 1 || !int.TryParse(delay.Values.Single(), out var duration) || duration < 0)
+                    return Unknown();
+                continue;
+            }
             var operation = name is "set-content" or "add-content" ? "write" : name is "get-content" or "get-childitem" ? "read" : null;
             if (operation is null) return Unknown();
             var arguments = Arguments(command,

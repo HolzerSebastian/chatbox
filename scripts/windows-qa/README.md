@@ -119,7 +119,17 @@ automatic fallback and records its visible reason. The harness does not change
 machine policy on its own. Run these separately with `Collect` on each staged
 run. The fallback environment is pending.
 
-Current confinement remediation refuses all native directory and writable-file scopes before
+For the single-file MXC milestone, prepare the staged run's locked dependencies
+and native helper, then provision the volume service from the matching helper
+under protected guest-local Program Files. Install the service only on the
+authorized disposable guest. Use `TestMxcProjectEdit -InteractiveUser <guest-user>`
+to check actual approval clicks, the backend receipt, path compatibility,
+concurrent edits and cancellation. Use
+`test/native/projected-workspace/Test-ManagedWorkspaceVolume.ps1` in the same
+limited interactive desktop for the descendant cancellation check. Keep the
+service and runner hashes together with the source manifest and receipts.
+
+Current confinement remediation refuses ordinary native directory and writable-file scopes before
 execution until an enforceable filesystem view is implemented. Exact-file
 identity/handle checks are tested separately by `NativeBuild` and are mandatory
 in the full source pipeline. Active MXC runtime/confinement tests remain release

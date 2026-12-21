@@ -2,6 +2,8 @@ using System.Text;
 using System.Text.Json;
 using Microsoft.Mxc.Sdk.V1;
 
+if (args is ["--workspace-volume-service"]) return WorkspaceVolumeService.Dispatch();
+
 // A separate, short-lived process retains MXC's policy/job until all workload descendants are terminated.
 // Workload output is framed so it cannot impersonate launcher diagnostics or launch status.
 Console.InputEncoding = new UTF8Encoding(false, true);
@@ -25,6 +27,7 @@ async Task Forward(Stream? stream, string channel)
 }
 
 bool launched = false;
+bool stagedLaunch = false;
 try
 {
     if (args is ["--system-paths"])
@@ -111,39 +114,10 @@ try
     var line = await Console.In.ReadLineAsync() ?? throw new IOException("Missing launch request");
     if (Encoding.UTF8.GetByteCount(line) > 8_000_000) throw new IOException("Launch request too large");
     var input = JsonSerializer.Deserialize<LaunchRequest>(line, json) ?? throw new IOException("Invalid launch request");
-    using var scopeLease = ConfinementScopeLease.Acquire(input.ReadonlyPaths, input.ReadwritePaths,
-        input.ReviewedIdentities ?? new Dictionary<string, string>());
-    var request = new ContainerRequest(input.Command)
-    {
-        Containment = new Containment.ProcessContainer {
-            Capabilities = ["registryRead"],
-            Ui = new ProcessContainerUiPolicy { Isolation = ProcessContainerUiIsolation.Desktop },
-            Filesystem = new ProcessContainerFilesystemPolicy {
-                EnumeratePaths = input.ReadonlyPaths.Concat(input.ReadwritePaths).Select(Path.GetPathRoot)
-                    .Where(root => root is not null && !root.StartsWith("\\\\")).Select(root => root!).Distinct(StringComparer.OrdinalIgnoreCase).ToList()
-            }
-        },
-        WorkingDirectory = input.WorkingDirectory,
-        Filesystem = new FilesystemPolicy { ReadonlyPaths = input.ReadonlyPaths, ReadwritePaths = input.ReadwritePaths, DeniedPaths = input.DeniedPaths },
-        Environment = input.Environment,
-        InheritDefaultEnvironment = false,
-        // Arbitrary processes are offline: a destination filter cannot enforce data-transfer consent.
-        Network = new NetworkPolicy { Egress = new NetworkEgressPolicy { Default = NetworkAction.Deny }, Ingress = new NetworkIngressPolicy { Default = NetworkAction.Deny, HostLoopback = NetworkAction.Deny } },
-        // Win32k/desktop handles are required during PowerShell and Node DLL startup.
-        Ui = new UiPolicy { Disable = false, Clipboard = ClipboardPolicy.None, AllowInputInjection = false },
-        TimeoutMs = input.TimeoutMs,
-    };
-    using var process = await MxcContainer.SpawnAsync(request);
-    launched = true;
-    await Emit(new { type = "started" });
-    var stdout = Forward(process.StandardOutput, "stdout");
-    var stderr = Forward(process.StandardError, "stderr");
-    if (process.StandardInput is not { } stdin) throw new IOException("Missing MXC input stream");
-    await stdin.WriteAsync(Encoding.UTF8.GetBytes(input.Script));
-    stdin.Close();
-    var result = await process.WaitAsync();
-    await Task.WhenAll(stdout, stderr);
-    await Emit(new { type = "result", exitCode = result.ExitCode, timedOut = result.TimedOut });
+    stagedLaunch = input.ProjectEdit is not null;
+    var exit = await RunWorkload(input);
+    await Emit(new { type = "result", exitCode = exit.ExitCode, timedOut = exit.TimedOut, cancelled = exit.Cancelled,
+        writeBackRefused = exit.WriteBackRefused, backend = "mxc", stagedWorkspace = stagedLaunch });
     return 0;
 }
 catch (Exception error)
@@ -153,12 +127,119 @@ catch (Exception error)
         await Emit(new { type = "error", launched, code = "ManagedPolicyValidation", reason = policyError.Reason, path = policyError.ResourcePath });
     else if (error is ConfinementScopeRefusedException scopeError)
         await Emit(new { type = "error", launched, code = "ConfinementScopeRefused", reason = scopeError.Reason });
+    else if (error is WorkspaceCleanupException cleanup)
+        await Emit(new { type = "error", launched, code = "WorkspaceCleanupIncomplete", applied = cleanup.Applied });
     else
         await Emit(new { type = "error", launched, code = error is MxcException mxc ? mxc.Code.ToString() : error.GetType().Name });
     return 1;
 }
 
+async Task<(int ExitCode, bool TimedOut, bool Cancelled, bool WriteBackRefused)> RunWorkload(LaunchRequest input)
+{
+    var cancellation = input.ProjectEdit is null ? null : Task.Run(() => Console.In.ReadLine());
+    using var scopeLease = input.ProjectEdit is null
+        ? ConfinementScopeLease.Acquire(input.ReadonlyPaths, input.ReadwritePaths,
+            input.ReviewedIdentities ?? new Dictionary<string, string>())
+        : null;
+    using var staged = input.ProjectEdit is null ? null : await StagedProjectEdit.Open(input.WorkingDirectory, input.ProjectEdit);
+    if (cancellation?.IsCompleted == true) return (125, false, true, false);
+    var script = input.Script;
+    var command = input.Command;
+    var workingDirectory = input.WorkingDirectory;
+    var readPaths = input.ReadonlyPaths;
+    var writePaths = input.ReadwritePaths;
+    var deniedPaths = input.DeniedPaths;
+    var environment = input.Environment;
+    if (staged is not null)
+    {
+        // Only the Windows PowerShell runtime is admitted for this slice.
+        // No launch-request filesystem grant is propagated to the staged view.
+        var system = Environment.SystemDirectory;
+        var runtime = Path.Combine(system, "WindowsPowerShell", "v1.0");
+        var powershell = Path.Combine(runtime, "powershell.exe");
+        var bootstrap = "[Console]::InputEncoding = [Text.UTF8Encoding]::new($false); " +
+            "$ErrorActionPreference = 'Stop'; " +
+            "$ProgressPreference = 'SilentlyContinue'; " +
+            "$env:TEMP = $env:TMP = '" + staged.TemporaryDirectory + "'; " +
+            "& ([ScriptBlock]::Create([Console]::In.ReadToEnd()))";
+        command = $"\"{powershell}\" -NoProfile -NonInteractive -EncodedCommand " +
+            Convert.ToBase64String(Encoding.Unicode.GetBytes(bootstrap));
+        workingDirectory = staged.WorkingDirectory;
+        readPaths = [runtime];
+        writePaths = [staged.WorkingDirectory, staged.TemporaryDirectory];
+        deniedPaths = [input.WorkingDirectory, ..input.DeniedPaths];
+        environment = new(StringComparer.OrdinalIgnoreCase)
+        {
+            ["SystemRoot"] = Directory.GetParent(system)!.FullName,
+            ["WINDIR"] = Directory.GetParent(system)!.FullName,
+            ["SystemDrive"] = Path.GetPathRoot(system)!.TrimEnd('\\'),
+            ["PATH"] = system,
+            ["LOCALAPPDATA"] = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            ["TEMP"] = staged.TemporaryDirectory,
+            ["TMP"] = staged.TemporaryDirectory,
+        };
+    }
+    var request = new ContainerRequest(command)
+    {
+        Containment = new Containment.ProcessContainer {
+            Capabilities = ["registryRead"],
+            Ui = new ProcessContainerUiPolicy { Isolation = ProcessContainerUiIsolation.Desktop },
+            Filesystem = new ProcessContainerFilesystemPolicy {
+                EnumeratePaths = readPaths.Concat(writePaths).Select(Path.GetPathRoot)
+                    .Where(root => root is not null && !root.StartsWith("\\\\")).Select(root => root!).Distinct(StringComparer.OrdinalIgnoreCase).ToList()
+            }
+        },
+        WorkingDirectory = workingDirectory,
+        Filesystem = new FilesystemPolicy { ReadonlyPaths = readPaths, ReadwritePaths = writePaths, DeniedPaths = deniedPaths },
+        Environment = environment,
+        InheritDefaultEnvironment = false,
+        // Arbitrary processes are offline: a destination filter cannot enforce data-transfer consent.
+        Network = new NetworkPolicy { Egress = new NetworkEgressPolicy { Default = NetworkAction.Deny }, Ingress = new NetworkIngressPolicy { Default = NetworkAction.Deny, HostLoopback = NetworkAction.Deny } },
+        // Win32k/desktop handles are required during PowerShell and Node DLL startup.
+        Ui = new UiPolicy { Disable = false, Clipboard = ClipboardPolicy.None, AllowInputInjection = false },
+        TimeoutMs = input.TimeoutMs,
+    };
+    WaitResult result;
+    staged?.WorkloadStarting();
+    using (var process = await MxcContainer.SpawnAsync(request))
+    {
+        launched = true;
+        try
+        {
+            await Emit(new { type = "started" });
+            var stdout = Forward(process.StandardOutput, "stdout");
+            var stderr = Forward(process.StandardError, "stderr");
+            if (process.StandardInput is not { } stdin) throw new IOException("Missing MXC input stream");
+            async Task Feed()
+            {
+                using (stdin) await stdin.WriteAsync(Encoding.UTF8.GetBytes(script));
+            }
+            var feed = Feed();
+            var workload = process.WaitAsync();
+            var completion = Task.WhenAll(feed, stdout, stderr, workload);
+            if (cancellation is not null && await Task.WhenAny(completion, cancellation) == cancellation)
+                process.Kill();
+            await completion;
+            result = await workload;
+        }
+        finally
+        {
+            if (staged is not null)
+            {
+                // Close out the MXC job before its filesystem lease can be released.
+                process.Kill();
+                await process.WaitAsync();
+            }
+        }
+    }
+    staged?.WorkloadStopped();
+    if (cancellation?.IsCompleted == true) return (125, false, true, false);
+    var refused = staged is not null && result.ExitCode == 0 && !result.TimedOut && !staged.TryWriteBack(cancellation!);
+    if (refused && cancellation?.IsCompleted == true) return (125, false, true, false);
+    return (refused ? 125 : result.ExitCode, result.TimedOut, false, refused);
+}
+
 sealed record LaunchRequest(string Command, string Script, string WorkingDirectory, List<string> ReadonlyPaths,
     List<string> ReadwritePaths, List<string> DeniedPaths, Dictionary<string, string> Environment, uint TimeoutMs,
-    Dictionary<string, string>? ReviewedIdentities = null);
+    Dictionary<string, string>? ReviewedIdentities = null, ProjectEditRequest? ProjectEdit = null);
 sealed record CommandPlan(string Command, string WorkingDirectory, string? TemporaryDirectory);

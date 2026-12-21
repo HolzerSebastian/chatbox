@@ -4,6 +4,8 @@
  */
 
 export const DEFAULT_EXEC_TIMEOUT = 120_000
+export const MXC_PROJECT_PATH_NOTICE =
+  'MXC stages the approved file on a separate volume. Use a project-relative path because the original absolute project path cannot reach the staged copy.'
 
 export const SANDBOX_EXEC_ERROR_CODES = {
   BASH_NOT_AVAILABLE: 'BASH_NOT_AVAILABLE',
@@ -24,6 +26,9 @@ export interface SandboxExecResult {
   stderr: string
   exitCode: number
   errorCode?: SandboxExecErrorCode
+  /** Actual native backend reported by the runner. */
+  backend?: 'mxc'
+  pathNotice?: string
   /** Complete output streamed to disk when the inline preview is truncated. */
   outputFile?: string
   /** Only a confirmed pre-launch failure can be retried without risking duplicate side effects. */
@@ -33,7 +38,7 @@ export interface SandboxExecResult {
 }
 
 export interface SandboxRunCommandResult extends SandboxExecResult {
-  /** Canonical working directory actually used by the sandbox process. */
+  /** Original project working directory authorized by the app. */
   cwd?: string
   /** Opaque one-time reference returned only when this exact failure may be retried on the host. */
   retryOf?: string

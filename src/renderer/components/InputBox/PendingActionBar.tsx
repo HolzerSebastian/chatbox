@@ -912,6 +912,11 @@ const PendingActionBarContent: FC<PendingActionContentProps> = ({ sessionId, mes
             {current.pauseReason.assessment.reason}
           </Text>
         )}
+        {current.kind === 'approval' && current.pauseReason.type === 'user_exec_approval' && current.pauseReason.pathNotice && (
+          <Text size="xs" c="chatbox-secondary">
+            {current.pauseReason.pathNotice}
+          </Text>
+        )}
         {needsImageQuota && imageQuotaUnavailable && (
           <Group gap="xs">
             {imageQuota.isFetching ? <Loader size="xs" /> : null}
