@@ -80,6 +80,15 @@ Please refer to the upstream Chatbox project for a list of the features: [Chatbo
   - The settings page allows complete and custom configuration freedom, including configuring: chunk size, chunk overlap, chunk min size target, reranking toggle, search candidate count, attachment and knowledge-base result limits, retrieval size threshold, restore retrieval defaults, embedding batches, parallel processing and concurrency, character threshold, hybrid search and enrichment, rerank batches, candidate/result limits, and answer instructions, and always use full text.
   - Suitable default values were chosen to "just work" with almost every provider.
 
+**📰 Built-In OCR**
+- Implemented three built-in OCR tools as an alternative to Chatbox AI
+- Local OCR tools:
+  - Tesseract OCR (Default)
+  - RapidOCR
+- Remote OCR tools:
+  - Docling Serve (You can setup docling serve on the local machine or on a computer in the network to use this)
+- OCR can be configured in the settings page.
+
 ## Download / Installation
 
 This fork does not provide regular up-to-date installers. You need to download/clone the repository and run `pnpm run package` or `pnpm run package:all` to build the installers.
