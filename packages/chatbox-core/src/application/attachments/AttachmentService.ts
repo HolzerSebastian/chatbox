@@ -1,4 +1,4 @@
-import { isTextFilePath } from '../../file-extensions'
+import { isHtmlFilePath, isTextFilePath } from '../../file-extensions'
 import type { BlobStoragePort, KeyValueStoragePort, LoggerPort } from '../../ports'
 import type {
   AttachmentAnalysisPort,
@@ -68,16 +68,19 @@ export class AttachmentService {
    * implement reporting or storage-quota recovery at the composition boundary.
    */
   async prepareOrThrow(asset: PickedAsset, options: AttachmentPreparationOptions = {}): Promise<PreparedAttachment> {
-    const storageKey = asset.id
-    const rawStorageKey = `${storageKey}_raw`
-    const isText = isTextFilePath(asset.name)
+    options.signal?.throwIfAborted()
+    const storageKey = options.parsedCacheSuffix ? `${asset.id}_${options.parsedCacheSuffix}` : asset.id
+    const rawStorageKey = `${asset.id}_raw`
+    const storesRaw = !isTextFilePath(asset.name) || isHtmlFilePath(asset.name)
 
     const existingContent = await this.dependencies.blobs.get(storageKey).catch(() => null)
     if (existingContent?.trim()) {
       const existingTokenCountMap =
         (await this.dependencies.metadata.get<Record<string, number>>(`${storageKey}_tokenMap`).catch(() => null)) ?? {}
       const parserType =
-        (await this.dependencies.metadata.get<string>(`${storageKey}_parserType`).catch(() => null)) ?? undefined
+        options.parsedCacheParserType ??
+        (await this.dependencies.metadata.get<string>(`${storageKey}_parserType`).catch(() => null)) ??
+        undefined
       const analysis = await this.dependencies.analysis.analyze({
         asset,
         content: existingContent,
@@ -88,7 +91,7 @@ export class AttachmentService {
       })
       await this.dependencies.metadata.set(`${storageKey}_tokenMap`, analysis.tokenCountMap)
 
-      const hasRaw = !isText
+      const hasRaw = storesRaw
         ? Boolean(
             (await this.dependencies.blobs.get(rawStorageKey).catch(() => null)) ??
               (await this.storeRawAsset(asset, rawStorageKey))
@@ -105,11 +108,12 @@ export class AttachmentService {
       }
     }
 
-    if (!isText) {
+    if (storesRaw) {
       await this.storeRawAsset(asset, rawStorageKey)
     }
 
     const parsed = await this.dependencies.parser.parse(asset, options)
+    options.signal?.throwIfAborted()
     if (parsed.content) {
       await this.dependencies.blobs.set(storageKey, parsed.content)
     }
@@ -118,7 +122,7 @@ export class AttachmentService {
         asset,
         content: parsed.content,
         storageKey,
-        rawStorageKey: isText ? undefined : rawStorageKey,
+        rawStorageKey: storesRaw ? rawStorageKey : undefined,
         ragMode: 'inline',
         parserType: parsed.parserType,
       }
@@ -138,7 +142,7 @@ export class AttachmentService {
       asset,
       content: parsed.content,
       storageKey,
-      rawStorageKey: isText ? undefined : rawStorageKey,
+      rawStorageKey: storesRaw ? rawStorageKey : undefined,
       parserType: parsed.parserType,
       ...analysis,
     }

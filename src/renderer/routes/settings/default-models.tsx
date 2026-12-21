@@ -1,10 +1,19 @@
 /** biome-ignore-all lint/style/noNonNullAssertion: auto-text fallbacks are always defined for these selectors */
 
 import { filterImageModelGroups, resolveImageModelSelection } from '@chatbox/core/application/image-generation'
+import {
+  effectiveVoiceInputSelection,
+  hasPaidChatboxAIPlan,
+  isSystemVoiceInput,
+  resolveVoiceInputLanguage,
+  UNSUPPORTED_SYSTEM_SPEECH,
+} from '@chatbox/core/domain/settings'
 import NiceModal from '@ebay/nice-modal-react'
 import { Anchor, Button, Flex, Stack, Text, Title } from '@mantine/core'
 import { TestId } from '@shared/automation/testids'
+import { DESKTOP_OCR_NAMES, isDesktopOcrConfig, resolveBuiltInOcr } from '@shared/built-in-ocr'
 import { SystemProviders } from '@shared/defaults'
+import { supportsModelVision } from '@shared/models/capabilities'
 import type { ProviderModelInfo } from '@shared/types'
 import { ModelProviderEnum } from '@shared/types'
 import type { DocumentParserType } from '@shared/types/settings'
@@ -64,6 +73,7 @@ import {
 } from './-modelRigSettings'
 import { runSlotTest, type SlotTestStatus } from './-modelRigTest'
 import { modelEndpointLocation } from './-modelSource'
+import { VoiceInputSlotSelector } from './-voiceInputSlot'
 
 export const Route = createFileRoute('/settings/default-models')({
   component: RouteComponent,
@@ -75,7 +85,7 @@ const IDLE_SLOT: SlotUiState = { status: 'idle', latencyMs: 0 }
 
 const ACTIVE_SLOT_IDS = MODEL_RIG_SLOT_IDS.filter((id) => !FUTURE_SLOT_IDS.has(id))
 
-const GROUPS: { title: string; hint: string; slotIds: ModelRigSlotId[] }[] = [
+const GROUPS: { title: string; hint: string; slotIds: ModelRigSlotId[]; anchor?: string }[] = [
   { title: 'Conversations', hint: 'Default models for chats and everyday tasks.', slotIds: ['llm', 'fast'] },
   { title: 'Images & documents', hint: 'Make attachments readable by your models.', slotIds: ['ocr', 'parser'] },
   {
@@ -84,6 +94,13 @@ const GROUPS: { title: string; hint: string; slotIds: ModelRigSlotId[] }[] = [
     slotIds: ['embedding', 'rerank', 'search'],
   },
   { title: 'Image creation', hint: 'Choose the model used in Image Creator.', slotIds: ['image', 'image-editing'] },
+  {
+    title: 'Voice input',
+    hint: 'Dictate messages with the microphone in the chat input.',
+    slotIds: ['asr'],
+    // Local Models links here.
+    anchor: 'voice-input',
+  },
 ]
 
 const SLOT_COPY: Record<ModelRigSlotId, { name: string; desc: string }> = {
@@ -173,7 +190,7 @@ export function RouteComponent() {
     picture?.provider ?? '',
     picture?.modelId ?? ''
   )
-  const preferredEditing = pictureEditing ?? picture
+  const preferredEditing = pictureEditing ?? (picture?.provider !== ModelProviderEnum.ChatboxAI ? picture : undefined)
   const editingSelection = resolveImageModelSelection(
     imageModelGroups,
     preferredEditing?.provider ?? '',
@@ -184,9 +201,6 @@ export function RouteComponent() {
   const [results, setResults] = useState(idleResults)
   const [running, setRunning] = useState(false)
   const runningRef = useRef(false)
-
-  const licenseKey = settings.licenseKey
-  const chatboxAIAutoText = licenseKey ? t('Auto (Use Chatbox AI)')! : t('None')!
 
   const chatboxImageGroups = useMemo(
     () => imageModelGroups.filter((group) => group.providerId === ModelProviderEnum.ChatboxAI),
@@ -224,12 +238,39 @@ export function RouteComponent() {
       hasLicense: Boolean(settingsStore.getState().licenseKey),
       isDesktopLike: platform.isDesktopLike,
       pingChat,
+      testLocalOcr: platform.recognizeImage
+        ? async () => {
+            const signal = AbortSignal.timeout(30_000)
+            const doclingCacheKey =
+              resolveBuiltInOcr(settingsStore.getState()).provider === 'docling'
+                ? await platform.getDoclingCacheKey!({ signal })
+                : undefined
+            const sample = document.createElement('canvas')
+            sample.width = 480
+            sample.height = 100
+            const context = sample.getContext('2d')!
+            context.fillStyle = '#fff'
+            context.fillRect(0, 0, sample.width, sample.height)
+            context.fillStyle = '#000'
+            context.font = '36px sans-serif'
+            context.fillText('Sample text 123', 25, 62)
+            const { text } = await platform.recognizeImage!(sample.toDataURL(), { signal, doclingCacheKey })
+            if (!text.includes('123')) throw new Error('The selected OCR provider could not read the test image')
+          }
+        : undefined,
       testMineru: async (token: string) => {
         const result = await platform.getKnowledgeBaseController().testMineruConnection(token)
         return result.success
       },
       searchWeb: async () => {
         await testWebSearchConnection(AbortSignal.timeout(20_000))
+      },
+      getSystemSpeechStatus: async () => {
+        const { voiceInputLanguage, language } = settingsStore.getState()
+        return (
+          (await platform.systemSpeech?.getStatus(resolveVoiceInputLanguage(voiceInputLanguage, language))) ??
+          UNSUPPORTED_SYSTEM_SPEECH
+        )
       },
     }),
     [pingChat, providers, imageModelGroups]
@@ -270,23 +311,11 @@ export function RouteComponent() {
     const current = settingsStore.getState()
     setSettings({
       ...applyAllPresetsSettings(),
-      extension: applyAllPresetsExtension(current),
+      extension: applyAllPresetsExtension(current, getPlatformDefaultDocumentParser().type),
     })
-    const firstChatboxImage = filterImageModelGroups(imageModelGroups, 'generation').find(
-      (group) => group.providerId === ModelProviderEnum.ChatboxAI
-    )?.models[0]
-    const firstChatboxEditingImage = filterImageModelGroups(imageModelGroups, 'editing').find(
-      (group) => group.providerId === ModelProviderEnum.ChatboxAI
-    )?.models[0]
-    if (firstChatboxImage) {
-      setPictureModel(ModelProviderEnum.ChatboxAI, firstChatboxImage.modelId)
-    } else {
-      lastUsedModelStore.setState({ picture: undefined })
-    }
-    if (firstChatboxEditingImage) setPictureEditingModel(ModelProviderEnum.ChatboxAI, firstChatboxEditingImage.modelId)
-    else lastUsedModelStore.setState({ pictureEditing: undefined })
+    lastUsedModelStore.setState({ picture: undefined, pictureEditing: undefined })
     setResults(idleResults())
-  }, [imageModelGroups, setPictureModel, setPictureEditingModel, setSettings])
+  }, [setSettings])
 
   const setModelSlot = useCallback(
     (slotId: ModelSlotId, provider?: string, model?: string) => {
@@ -371,7 +400,7 @@ export function RouteComponent() {
       </Stack>
 
       {GROUPS.map((group) => (
-        <Stack key={group.title} gap="sm">
+        <Stack key={group.title} id={group.anchor} gap="sm">
           <Stack gap={2}>
             <Text fw={600}>{t(group.title)}</Text>
             <Text size="xs" c="chatbox-tertiary">
@@ -406,8 +435,6 @@ export function RouteComponent() {
                 }
                 chatboxImageGroups={chatboxImageGroups}
                 customImageGroups={customImageGroups}
-                licenseKey={licenseKey}
-                chatboxAIAutoText={chatboxAIAutoText}
                 running={running}
                 onTest={() => void testSlot(slotId)}
                 onSelectModel={(provider, model) => {
@@ -441,7 +468,7 @@ export function RouteComponent() {
       ))}
       <Stack gap="xs" pt="sm" className="border-0 border-t border-solid border-chatbox-border-primary">
         <Text size="sm" fw={500}>
-          {t('Speech recognition & speech synthesis')}
+          {t('Speech synthesis')}
         </Text>
         <Text size="xs" c="chatbox-tertiary">
           {t('Not available yet. No setup is needed.')}
@@ -459,7 +486,7 @@ export function RouteComponent() {
           void NiceModal.show('confirm', {
             title: t('Reset model selections?'),
             message: t(
-              'This replaces your selections on this page with automatic models and Chatbox services. Your provider credentials are kept. Some services require Chatbox AI.'
+              'This clears your model selections and restores the default document parser and Bing search. Your provider credentials are kept.'
             ),
             confirmText: t('Reset selections'),
             cancelText: t('Cancel'),
@@ -484,8 +511,6 @@ function SlotCard(props: {
   picture?: { provider: string; modelId: string }
   chatboxImageGroups: ImageModelGroup[]
   customImageGroups: ImageModelGroup[]
-  licenseKey?: string
-  chatboxAIAutoText: string
   running: boolean
   onTest: () => void
   onSelectModel: (provider?: string, model?: string) => void
@@ -498,13 +523,15 @@ function SlotCard(props: {
   const Icon = SLOT_ICONS[props.slotId]
   const modelSlot = isModelSlot(props.slotId) ? props.slotId : undefined
   const selection = modelSlot ? getSlotModelRef(modelSlot, settings) : undefined
+  const ocr = props.slotId === 'ocr' && platform.getOcrSettings ? resolveBuiltInOcr(settings) : undefined
+  const localOcrLabel =
+    ocr?.mode === 'disabled' ? t('Disabled') : isDesktopOcrConfig(ocr) ? t(DESKTOP_OCR_NAMES[ocr.provider]) : undefined
   const imagePurpose =
     props.slotId === 'image-editing' ? 'editing' : props.slotId === 'image' ? 'generation' : undefined
   const autoText =
-    imagePurpose &&
-    !filterImageModelGroups([...props.chatboxImageGroups, ...props.customImageGroups], imagePurpose).length
+    imagePurpose && !filterImageModelGroups(props.customImageGroups, imagePurpose).length
       ? t('None')!
-      : autoTextForSlot(props.slotId, props.licenseKey, t, props.chatboxAIAutoText)
+      : autoTextForSlot(props.slotId, t)
   const modelText = displayTextForSlot(props, autoText, t)
 
   return (
@@ -543,9 +570,15 @@ function SlotCard(props: {
       </Flex>
 
       <Flex align="center" gap="xs" wrap="wrap">
-        <fieldset className="w-full sm:w-[320px] min-w-0 m-0 p-0 border-0 [&>button]:w-full" disabled={props.running}>
-          <SlotSelector {...props} selection={selection} autoText={autoText} modelText={modelText} />
-        </fieldset>
+        {localOcrLabel ? (
+          <Text size="sm" fw={500}>
+            {localOcrLabel}
+          </Text>
+        ) : (
+          <fieldset className="w-full sm:w-[320px] min-w-0 m-0 p-0 border-0 [&>button]:w-full" disabled={props.running}>
+            <SlotSelector {...props} selection={selection} autoText={autoText} modelText={modelText} />
+          </fieldset>
+        )}
         <Button
           variant="default"
           size="sm"
@@ -553,24 +586,34 @@ function SlotCard(props: {
           disabled={props.running || props.result.status === 'testing'}
           aria-label={t('Check {{name}}', { name: props.name })}
         >
-          {t(isConnectionCheck(props.slotId, selection, props.parser) ? 'Test connection' : 'Check configuration')}
+          {t(
+            ocr?.mode === 'disabled'
+              ? 'Check configuration'
+              : localOcrLabel
+                ? 'Test OCR'
+                : isConnectionCheck(props.slotId, selection, props.parser)
+                  ? 'Test connection'
+                  : 'Check configuration'
+          )}
         </Button>
         <SlotStatus result={props.result} connection={isConnectionCheck(props.slotId, selection, props.parser)} />
       </Flex>
 
-      <Text size="xs" c="chatbox-tertiary">
-        {t(
-          sourceForSlot(
-            props.slotId,
-            props.slotId === 'image' || props.slotId === 'image-editing'
-              ? props.picture?.provider
-              : selection?.provider,
-            settings,
-            props.parser
-          )
-        )}
-      </Text>
-      {props.slotId === 'parser' && (
+      {!localOcrLabel && (
+        <Text size="xs" c="chatbox-tertiary">
+          {t(
+            sourceForSlot(
+              props.slotId,
+              props.slotId === 'image' || props.slotId === 'image-editing'
+                ? props.picture?.provider
+                : selection?.provider,
+              settings,
+              props.parser
+            )
+          )}
+        </Text>
+      )}
+      {(props.slotId === 'parser' || props.slotId === 'ocr') && (
         <Button
           component={Link}
           to="/settings/document-parser"
@@ -578,7 +621,7 @@ function SlotCard(props: {
           size="compact-xs"
           className="self-start"
         >
-          {t('Document parser settings')}
+          {t(props.slotId === 'ocr' ? 'OCR settings' : 'Document parser settings')}
         </Button>
       )}
       {props.slotId === 'search' && (
@@ -627,6 +670,10 @@ function SlotSelector(
         <ScalableIcon icon={IconSelector} className="text-inherit" />
       </Flex>
     )
+  }
+
+  if (props.slotId === 'asr') {
+    return <VoiceInputSlotSelector disabled={props.running} />
   }
 
   if (props.slotId === 'parser') {
@@ -772,16 +819,10 @@ function isModelSlot(slotId: ModelRigSlotId): slotId is ModelSlotId {
   return slotId === 'llm' || slotId === 'fast' || slotId === 'ocr' || slotId === 'embedding' || slotId === 'rerank'
 }
 
-function autoTextForSlot(
-  slotId: ModelRigSlotId,
-  licenseKey: string | undefined,
-  t: (key: string) => string,
-  chatboxAIAutoText: string
-) {
+function autoTextForSlot(slotId: ModelRigSlotId, t: (key: string) => string) {
   if (slotId === 'llm') return t('Auto (Use Last Used)')
   if (slotId === 'fast') return t('Auto (Use Chat Model)')
-  if (slotId === 'image' || slotId === 'image-editing') return licenseKey ? t('Chatbox AI / Image model') : t('None')
-  return chatboxAIAutoText
+  return t('None')
 }
 
 function displayTextForSlot(props: Parameters<typeof SlotCard>[0], autoText: string, t: (key: string) => string) {
@@ -823,6 +864,13 @@ function sourceForSlot(
         ? 'Built-in parsing. Image recognition may use the selected OCR provider.'
         : 'Uses local parsing where supported, with Chatbox cloud parsing as a fallback.'
   if (slotId === 'search') return 'Search requests are sent to the selected service.'
+  if (slotId === 'asr') {
+    const voiceInputModel = effectiveVoiceInputSelection(settings.voiceInputModel, hasPaidChatboxAIPlan(settings))
+    if (!voiceInputModel)
+      return 'Automatic uses on-device recognition only. Audio is never uploaded unless you choose a cloud service.'
+    if (isSystemVoiceInput(voiceInputModel)) return 'On-device model'
+    provider = voiceInputModel.provider
+  }
   if (!provider) return 'Automatic selection follows the defaults for this feature.'
   const endpoint =
     settings.providers?.[provider]?.apiHost ||
@@ -834,7 +882,7 @@ function modelFilterForSlot(slotId: ModelRigSlotId) {
   return (model: ProviderModelInfo) => {
     if (slotId === 'embedding') return isEmbeddingModel(model)
     if (slotId === 'rerank') return isRerankModel(model)
-    if (slotId === 'ocr') return Boolean(model.capabilities?.includes('vision'))
+    if (slotId === 'ocr') return supportsModelVision(model)
     return isChatType(model)
   }
 }

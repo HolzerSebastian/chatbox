@@ -15,6 +15,7 @@ import {
   Stack,
   Text,
 } from '@mantine/core'
+import { isDesktopOcrConfig, resolveBuiltInOcr } from '@shared/built-in-ocr'
 import {
   KNOWLEDGE_BASE_MAX_FILE_SIZE,
   KNOWLEDGE_BASE_MAX_FILE_SIZE_LABEL,
@@ -48,7 +49,7 @@ import { useChunksPreview } from '@/hooks/useChunksPreview'
 import { toastError } from '@/packages/toast'
 import platform from '@/platform'
 import { useSettingsStore } from '@/stores/settingsStore'
-
+import { getOcrProgressLabel } from '@/utils/ocr-progress'
 import ChunksPreviewModal from './ChunksPreviewModal'
 import { KnowledgeBaseFileErrorButton } from './KnowledgeBaseFileErrorButton'
 import {
@@ -78,6 +79,12 @@ const KnowledgeBaseDocuments: React.FC<KnowledgeBaseDocumentsProps> = ({ knowled
 
   const scrollAreaRef = useRef<HTMLDivElement>(null)
   const globalDocumentParserType = useSettingsStore((state) => state.extension?.documentParser?.type)
+  const ocrSettings = useSettingsStore((state) => state.builtInOcr)
+  const ocrModel = useSettingsStore((state) => state.ocrModel)
+  const builtInOcr = resolveBuiltInOcr({ builtInOcr: ocrSettings, ocrModel })
+  const builtInImages = Boolean(
+    platform.getOcrSettings && isDesktopOcrConfig(builtInOcr) && builtInOcr.mode !== 'disabled'
+  )
 
   // Chunks preview hook
   const chunksPreview = useChunksPreview()
@@ -236,18 +243,18 @@ const KnowledgeBaseDocuments: React.FC<KnowledgeBaseDocumentsProps> = ({ knowled
       : [...baseDocumentMimeTypes, ...extendedDocumentMimeTypes]
     const imageMimeTypes = ['image/jpeg', 'image/png', 'image/gif', 'image/webp', 'image/bmp']
 
-    const hasVisionModel = knowledgeBase?.visionModel && knowledgeBase.visionModel.trim() !== ''
+    const hasImageParser = (isLocalParser && builtInImages) || Boolean(knowledgeBase?.visionModel?.trim())
 
     // Combine file extensions and MIME types for better compatibility
     const allDocumentTypes = [...documentTypes, ...documentMimeTypes]
-    const allImageTypes = hasVisionModel ? [...imageTypes, ...imageMimeTypes] : []
+    const allImageTypes = hasImageParser ? [...imageTypes, ...imageMimeTypes] : []
     const allTypes = [...allDocumentTypes, ...allImageTypes]
 
     return {
       accept: allTypes.join(','),
-      display: hasVisionModel ? [...documentTypes, ...imageTypes] : documentTypes,
+      display: hasImageParser ? [...documentTypes, ...imageTypes] : documentTypes,
     }
-  }, [knowledgeBase?.documentParser?.type, knowledgeBase?.visionModel, globalDocumentParserType])
+  }, [knowledgeBase?.documentParser?.type, knowledgeBase?.visionModel, globalDocumentParserType, builtInImages])
 
   // Handle file upload (shared logic)
   const uploadFiles = useCallback(
@@ -932,6 +939,19 @@ const KnowledgeBaseDocuments: React.FC<KnowledgeBaseDocumentsProps> = ({ knowled
                                       </Pill>
                                     )}
                                   </>
+                                )}
+                                {doc.status === 'processing' && doc.ocrProgress && (
+                                  <Box style={{ minWidth: 100 }}>
+                                    <Text size="xs" c="dimmed">
+                                      {getOcrProgressLabel(doc.ocrProgress, t)}
+                                    </Text>
+                                    {'completed' in doc.ocrProgress && (
+                                      <Progress
+                                        size="xs"
+                                        value={getProgressPercentage(doc.ocrProgress.completed, doc.ocrProgress.total)}
+                                      />
+                                    )}
+                                  </Box>
                                 )}
                                 {(doc.status === 'processing' || doc.status === 'paused') && doc.total_chunks > 0 && (
                                   <Box style={{ flex: 1, minWidth: 100 }}>

@@ -1,3 +1,6 @@
+// Polyfills first: ES modules evaluate in import order, so this runs before any
+// other module (and before anything that can start a request).
+import './setup/load_polyfill'
 import '../shared/utils/disable-console'
 import './setup/desktop_fetch'
 import { SplashScreen } from '@capacitor/splash-screen'
@@ -27,9 +30,6 @@ import { captureRendererDevLaunchOptions } from './utils/dev-launch'
 import { CHATBOX_BUILD_TARGET } from './variables'
 
 const MobileExecutionHost = lazy(() => import('./packages/mobile-work-mode/MobileExecutionHost'))
-
-// 按需加载 polyfill
-import './setup/load_polyfill'
 
 // Publish the automation contract version during renderer startup.
 import './setup/automation_contract'

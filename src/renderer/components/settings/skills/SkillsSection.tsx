@@ -162,13 +162,7 @@ export const SkillsSection: FC = () => {
     try {
       const discovered = await skillsController.discoverSkills()
       const defaultEnabledBuiltinSkillNames = discovered
-        .filter(
-          (skill) =>
-            skill.isBuiltin &&
-            DEFAULT_ENABLED_BUILTIN_SKILL_NAMES.includes(
-              skill.name as (typeof DEFAULT_ENABLED_BUILTIN_SKILL_NAMES)[number]
-            )
-        )
+        .filter((skill) => skill.isBuiltin && DEFAULT_ENABLED_BUILTIN_SKILL_NAMES.includes(skill.name))
         .map((skill) => skill.name)
       const discoveredNames = new Set(discovered.map((skill) => skill.name))
       const currentSkillSettings = settingsStore.getState().skills

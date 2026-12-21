@@ -34,7 +34,7 @@ vi.mock('../store-node', () => ({
 vi.mock('../util', () => ({ getLogger: () => ({ info: vi.fn(), debug: vi.fn(), warn: vi.fn(), error: vi.fn() }) }))
 vi.mock('../adapters', () => ({
   createModel: async (settings: any) => {
-    const { getModel } = await import('../../shared/models')
+    const { getModel } = await import('../../shared/providers')
     return getModel(settings, state.settings as never, {} as never, dependencies)
   },
   createModelDependencies: async () => dependencies,

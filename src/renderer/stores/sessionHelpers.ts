@@ -1,3 +1,5 @@
+import { parsePageDirect } from '@/packages/direct-page-parser'
+import { StorageKeyGenerator } from '@/storage/StoreStorage'
 import {
   type AttachmentAnalysis,
   type AttachmentPreparationOptions,
@@ -7,11 +9,24 @@ import {
 } from '@chatbox/core/application/attachments'
 import { projectSessionMeta, type SessionSearchOptions, SessionSearchService } from '@chatbox/core/application/session'
 import { isActionAvailableInMode, resolveSessionMode } from '@chatbox/core/session/mode-policy'
-import { isSessionAttachmentRagSupportedFilePath, isSupportedFile, isTextFilePath } from '@shared/file-extensions'
+import {
+  isDoclingCacheKey,
+  isDoclingDocument,
+  pdfOcrCacheKey,
+  resolveBuiltInOcr,
+  type OcrOperation,
+} from '@shared/built-in-ocr'
+import {
+  isPdfFilePath,
+  isSessionAttachmentRagSupportedFilePath,
+  isSupportedFile,
+  isTextFilePath,
+} from '@shared/file-extensions'
 import {
   CHATBOX_AI_PARSER_LICENSE_KEY_REQUIRED_ERROR,
   EMPTY_ATTACHMENT_CONTENT_ERROR,
   NON_RECOVERABLE_LOCAL_PARSER_ERROR_CODES,
+  PARSING_CANCELLED,
 } from '@shared/file-parse-errors'
 import { ChatboxAIAPIError } from '@shared/models/errors'
 import {
@@ -20,13 +35,7 @@ import {
   isDeepSeekOcrFile,
   recognizeDocumentWithDeepSeek,
 } from '@shared/services/deepseek-ocr'
-import {
-  ModelProviderEnum,
-  type SessionHeader,
-  type SessionMeta,
-  type SessionSettings,
-  type Settings,
-} from '@shared/types'
+import { ModelProviderEnum, type SessionHeader, type SessionMeta, type SessionSettings } from '@shared/types'
 import type { DocumentParserConfig } from '@shared/types/settings'
 import { resolveRagSettings } from '@shared/types/settings'
 import { BrowserAttachmentAdapter } from '@/adapters/BrowserAttachmentAdapter'
@@ -34,23 +43,21 @@ import { CapacitorAttachmentAdapter } from '@/adapters/CapacitorAttachmentAdapte
 import { DesktopAttachmentAdapter } from '@/adapters/DesktopAttachmentAdapter'
 import { rendererApplication } from '@/app/renderer-application'
 import { getLogger } from '@/lib/utils'
-import { PREVIEW_LINES } from '@/packages/context-management/attachment-payload'
-import * as localParser from '@/packages/local-parser'
+import { PREVIEW_LINES } from '@shared/context/attachments'
 import { prepareLocalWorkAttachment } from '@/packages/mobile-work-mode/attachments'
 import * as remote from '@/packages/remote'
 import { estimateTokens } from '@/packages/token'
 import platform from '@/platform'
 import storage from '@/storage'
 import { nonSessionStorageKey } from '@/storage/non-session-key'
-import { StorageKeyGenerator } from '@/storage/StoreStorage'
 import { authInfoStore } from '@/stores/authInfoStore'
 import { getChatboxAIParserAccountError } from '@/utils/file-parse-error'
 
 import * as defaults from '../../shared/defaults'
 import { SESSION_ATTACHMENT_RAG_LOG_PREFIX } from '../../shared/session-attachment-rag/logging'
-import { createMessage, type Message, SessionSettingsSchema, TOKEN_CACHE_KEYS } from '../../shared/types'
+import { createMessage, type Message, TOKEN_CACHE_KEYS } from '../../shared/types'
 import type { AttachmentPreparationResult, PreprocessedFile } from '../types/input-box'
-import { resolveChatboxLicenseDefaultModel } from './defaultChatModel'
+import { resolveDefaultChatModel } from './defaultChatModel'
 import { lastUsedModelStore } from './lastUsedModelStore'
 import { getSessionAgentModeEntry } from './session/agent-mode'
 import { SESSION_ATTACHMENT_RAG_LARGE_ATTACHMENT_WARNING } from './sessionAttachmentRagErrors'
@@ -66,12 +73,6 @@ export {
   SESSION_ATTACHMENT_RAG_REQUIRES_KNOWLEDGE_BASE_ERROR,
   SESSION_ATTACHMENT_RAG_REQUIRES_TOOL_USE_MODEL_ERROR,
 } from './sessionAttachmentRagErrors'
-
-/** Session meta repository access for maintenance/setup flows (initializes the service first). */
-export async function getMetaStorage() {
-  await rendererApplication.sessions.initialize()
-  return rendererApplication.sessions.repository.meta
-}
 
 const log = getLogger('session-helpers')
 const FILE_STORAGE_QUOTA_EXCEEDED_ERROR = 'file_storage_quota_exceeded'
@@ -273,6 +274,7 @@ function hasParsedText(content: string): boolean {
 
 type LocalParserFallbackOptions = {
   forceChatboxAIFallback?: boolean
+  ocr?: OcrOperation
 }
 
 function canFallbackToChatboxAI(): boolean {
@@ -349,8 +351,8 @@ async function canUseSessionAttachmentRag(): Promise<boolean> {
 /**
  * Parse file using local parser
  */
-async function parseFileWithLocalParser(file: File): Promise<ParsedAttachmentContent> {
-  const result = await platform.parseFileLocally(file)
+async function parseFileWithLocalParser(file: File, ocr?: OcrOperation): Promise<ParsedAttachmentContent> {
+  const result = await (ocr ? platform.parseFileLocally(file, ocr) : platform.parseFileLocally(file))
 
   if (!result.isSupported || !result.key) {
     // Preserve a specific parser error code (password-protected / too large) so the
@@ -362,7 +364,7 @@ async function parseFileWithLocalParser(file: File): Promise<ParsedAttachmentCon
   const content = (await storage.getBlob(result.key).catch(() => '')) || ''
 
   try {
-    return { content, tokenCountMap: {}, parserType: 'local' }
+    return { content, tokenCountMap: {}, parserType: ocr?.doclingCacheKey ? 'docling' : 'local' }
   } finally {
     await storage.delBlob(result.key).catch(() => undefined)
   }
@@ -405,7 +407,7 @@ async function parseFileWithLocalFallback(
   options: LocalParserFallbackOptions = {}
 ): Promise<ParsedAttachmentContent> {
   try {
-    const result = await parseFileWithLocalParser(file)
+    const result = await parseFileWithLocalParser(file, options.ocr)
     if (!hasParsedText(result.content)) {
       if (shouldFallbackToChatboxAI(options)) {
         return await fallbackToChatboxAIParser(file, 'empty_content')
@@ -421,6 +423,7 @@ async function parseFileWithLocalFallback(
     }
     return result
   } catch (error) {
+    if (options.ocr?.signal?.aborted) throw new Error(PARSING_CANCELLED)
     log.error(`Local parsing failed for "${file.name}":`, error)
 
     if (error instanceof FilePreprocessFailure) {
@@ -584,8 +587,19 @@ async function parsePickedAsset(
   switch (parserConfig.type) {
     case 'none':
       throw new Error('document_parser_not_configured')
-    case 'local':
+    case 'local': {
+      const doclingCacheKey = isDoclingCacheKey(options.parsedCacheSuffix) ? options.parsedCacheSuffix : undefined
+      if (doclingCacheKey || (platform.getOcrSettings && isPdfFilePath(asset.name))) {
+        return parseFileWithLocalFallback(file, {
+          ocr: {
+            signal: options.signal,
+            onProgress: options.onProgress,
+            doclingCacheKey,
+          },
+        })
+      }
       return parseFileWithLocalFallback(file)
+    }
     case 'chatbox-ai':
       return parseFileWithLocalFallback(file, { forceChatboxAIFallback: true })
     case 'mineru': {
@@ -701,6 +715,23 @@ async function prepareFileAttachmentOnce(
   options?: AttachmentPreparationOptions
 ): Promise<AttachmentPreparationResult> {
   try {
+    const ocrConfig =
+      platform.getOcrSettings && isDoclingDocument(file.name) && getEffectiveDocumentParserConfig().type === 'local'
+        ? resolveBuiltInOcr(settingsStore.getState())
+        : undefined
+    const parsedCacheSuffix =
+      ocrConfig?.provider === 'docling'
+        ? await platform.getDoclingCacheKey!({ signal: options?.signal })
+        : ocrConfig && isPdfFilePath(file.name)
+          ? pdfOcrCacheKey({ ...ocrConfig, provider: ocrConfig.provider })
+          : undefined
+    const parseOptions = parsedCacheSuffix
+      ? {
+          ...options,
+          parsedCacheSuffix,
+          parsedCacheParserType: ocrConfig?.provider === 'docling' ? 'docling' : undefined,
+        }
+      : options
     const result =
       platform.type === 'mobile' && options?.agentMode
         ? await prepareLocalWorkAttachment(
@@ -709,12 +740,13 @@ async function prepareFileAttachmentOnce(
             (key, value) => storage.setBlob(key, value)
           )
         : await attachmentService.prepareOrThrow(asset, {
-            ...options,
+            ...parseOptions,
             fullText: options?.fullText || resolveRagSettings(settingsStore.getState().rag).alwaysUseFullText,
           })
     const { asset: _preparedAsset, ...prepared } = result
     return { file, ...prepared }
   } catch (error) {
+    if (options?.signal?.aborted) throw new Error(PARSING_CANCELLED)
     log.error(`${SESSION_ATTACHMENT_RAG_LOG_PREFIX} Failed to preprocess file "${file.name}":`, error)
     throw normalizeFilePreprocessFailure(error, 'parse') ?? error
   }
@@ -851,8 +883,7 @@ async function preprocessLinkAccepted(
 
     {
       // Attaching a URL requests that page, never a Chatbox upload based on saved account state.
-      const { key, title } = await localParser.parseUrl(url)
-      const content = (await storage.getBlob(key).catch(() => '')) || ''
+      const { title, text: content } = await parsePageDirect(url)
 
       // 将内容存储到唯一键下
       if (content) {
@@ -974,37 +1005,10 @@ export function constructUserMessage(
   return msg
 }
 
-export function mergeSettings(
-  globalSettings: Settings,
-  sessionSetting?: SessionSettings,
-  sessionType?: 'picture' | 'chat' | 'guide'
-): SessionSettings {
-  if (!sessionSetting) {
-    return SessionSettingsSchema.parse(globalSettings)
-  }
-  return SessionSettingsSchema.parse({
-    ...globalSettings,
-    ...(sessionType === 'picture'
-      ? {
-          imageGenerateNum: defaults.pictureSessionSettings().imageGenerateNum,
-          dalleStyle: defaults.pictureSessionSettings().dalleStyle,
-        }
-      : {
-          maxContextMessageCount: defaults.chatSessionSettings().maxContextMessageCount,
-        }),
-    ...sessionSetting,
-  })
-}
-
 export function initEmptyChatSession(): Omit<SessionHeader, 'id'> & { messages: Message[] } {
   const settings = settingsStore.getState().getSettings()
   const { chat: lastUsedChatModel } = lastUsedModelStore.getState()
-  const defaultChatModel = settings.defaultChatModel
-    ? {
-        provider: settings.defaultChatModel.provider,
-        modelId: settings.defaultChatModel.model,
-      }
-    : lastUsedChatModel || resolveChatboxLicenseDefaultModel(settings)
+  const defaultChatModel = resolveDefaultChatModel(settings.defaultChatModel, lastUsedChatModel)
   const newSession: Omit<SessionHeader, 'id'> & { messages: Message[] } = {
     name: 'Untitled',
     type: 'chat',

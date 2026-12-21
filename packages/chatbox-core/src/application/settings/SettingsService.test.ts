@@ -51,6 +51,28 @@ describe('SettingsService', () => {
     const service = new SettingsService(storage, { isDesktopLike: true })
     expect(await service.hydrate()).toEqual(choices)
   })
+  test.each([
+    [true, undefined, true],
+    [false, undefined, false],
+    [true, false, false],
+    ['true', undefined, undefined],
+  ])('reads preview history search value %s with current value %s', async (preview, current, expected) => {
+    const storage = new MemorySettingsStorage({
+      ...createDefaultSettings(),
+      memorySearchEnabled: preview,
+      conversationHistorySearchEnabled: current,
+      __version: SETTINGS_PERSIST_VERSION,
+    })
+    const service = new SettingsService(storage, { isDesktopLike: true })
+
+    expect((await service.hydrate()).conversationHistorySearchEnabled).toBe(expected)
+
+    service.updateSettings({ conversationHistorySearchEnabled: false })
+    await service.flushPersistence()
+    expect(storage.value).toMatchObject({ conversationHistorySearchEnabled: false })
+    expect(storage.value).not.toHaveProperty('memorySearchEnabled')
+  })
+
   test('reloads external settings changes before the next user edit', async () => {
     const storage = new MemorySettingsStorage({
       ...createDefaultSettings(),

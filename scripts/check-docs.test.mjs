@@ -35,9 +35,9 @@ test('the checked-in documentation and plan registry are valid', () => {
 test('scans tracked Markdown outside the root and docs directory', () => {
   const markdownFiles = trackedMarkdownFiles()
 
-  assert.ok(markdownFiles.includes('README-CN.md'))
+  assert.ok(markdownFiles.includes('README.md'))
   assert.ok(markdownFiles.includes('.github/ISSUE_TEMPLATE/bug_report.md'))
-  assert.ok(markdownFiles.includes('.claude/rules/generation-flow.md'))
+  assert.ok(markdownFiles.includes('.claude/skills/i18n-translate/SKILL.md'))
   assert.ok(!markdownFiles.includes('.claude/skills/playwright-cli/SKILL.md'))
 })
 
@@ -306,12 +306,24 @@ test('does not read a plan path that resolves outside docs/plans', () => {
   }
 })
 
-test('rejects a plan entrypoint symlink that resolves outside docs/plans', () => {
+test('rejects a linked plan that resolves outside docs/plans', () => {
   const repositoryRoot = mkdtempSync(path.join(os.tmpdir(), 'chatbox-plan-registry-'))
   try {
-    mkdirSync(path.join(repositoryRoot, 'docs/plans/linked'), { recursive: true })
-    writeFileSync(path.join(repositoryRoot, 'outside-plan.md'), '# Outside\n\n> Status: Completed\n')
-    symlinkSync('../../../outside-plan.md', path.join(repositoryRoot, 'docs/plans/linked/README.md'), 'file')
+    const linkedDirectory = path.join(repositoryRoot, 'docs/plans/linked')
+    const outsideDirectory = path.join(repositoryRoot, 'outside-plans')
+    const outsidePlan = path.join(outsideDirectory, 'README.md')
+    mkdirSync(path.dirname(linkedDirectory), { recursive: true })
+    mkdirSync(outsideDirectory)
+    writeFileSync(outsidePlan, '# Outside\n\n> Status: Completed\n')
+    let expectedError = /must reference a regular plan file/
+    if (process.platform === 'win32') {
+      // Directory junctions do not require Windows file symlink privileges.
+      symlinkSync(outsideDirectory, linkedDirectory, 'junction')
+      expectedError = /must resolve inside docs\/plans/
+    } else {
+      mkdirSync(linkedDirectory)
+      symlinkSync(outsidePlan, path.join(linkedDirectory, 'README.md'), 'file')
+    }
     const registry = {
       schemaVersion: 1,
       updatedAt: '2026-08-31',
@@ -322,7 +334,7 @@ test('rejects a plan entrypoint symlink that resolves outside docs/plans', () =>
 
     assert.match(
       validatePlanRegistry(registry, { repositoryRoot, index }).join('\n'),
-      /must reference a regular plan file/
+      expectedError
     )
   } finally {
     rmSync(repositoryRoot, { recursive: true, force: true })

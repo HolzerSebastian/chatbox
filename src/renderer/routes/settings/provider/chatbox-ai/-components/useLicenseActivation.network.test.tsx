@@ -18,7 +18,7 @@ const mocks = vi.hoisted(() => ({
 }))
 vi.mock('@/packages/remote', () => ({ getLicenseDetailRealtime: mocks.detail }))
 vi.mock('@/hooks/useChatboxAIModels', () => ({ useRefreshChatboxAIModelsOnLicenseChange: vi.fn() }))
-vi.mock('@/stores/premiumActions', () => ({ useAutoValidate: () => true, activate: mocks.activate }))
+vi.mock('@/stores/premiumActions', () => ({ useHasValidatedLicense: () => true, activate: mocks.activate }))
 vi.mock('@/stores/settingsStore', () => ({
   useSettingsStore: (selector: (state: typeof mocks.saved) => unknown) => selector(mocks.saved),
   settingsStore: { setState: vi.fn() },

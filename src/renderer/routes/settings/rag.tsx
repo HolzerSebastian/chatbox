@@ -69,7 +69,7 @@ export function RagSettingsPage() {
     disabled = false
   ) => (
     <SettingRow
-      id={id}
+      settingId={id}
       label={t(label)}
       description={t(description)}
       disabled={disabled}
@@ -108,7 +108,7 @@ export function RagSettingsPage() {
   )
   const switchRow = (key: BooleanKey, id: string, label: string, description: string, disabled = false) => (
     <SettingSwitchRow
-      id={id}
+      settingId={id}
       label={t(label)}
       description={t(description)}
       checked={rag[key]}
@@ -295,7 +295,7 @@ export function RagSettingsPage() {
       </SettingsSection>
       <SettingsSection title={t('Answer instructions')}>
         <SettingRow
-          id={'rag-template'}
+          settingId={'rag-template'}
           label={t('Instructions for document answers')}
           description={t(
             '[RAG template prompt] Tell the model how to use retrieved passages. The app adds the passages, source identifiers, and question automatically. Leave empty to use the default instructions.'

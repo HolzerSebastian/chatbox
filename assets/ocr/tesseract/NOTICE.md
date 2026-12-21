@@ -1,0 +1,7 @@
+# Tesseract OCR redistribution notices
+
+The bundled `eng.traineddata` and `deu.traineddata` are unmodified LSTM language models from the upstream `tessdata_fast` 4.1.0 release. They are distributed under Apache License 2.0, included in `LICENSE`. Their SHA-256 checksums are pinned in the application source. [Upstream language files and license](https://github.com/tesseract-ocr/tessdata_fast/tree/4.1.0)
+
+Tesseract.js 7.0.0 and Tesseract.js Core 7.0.0 are Apache-2.0. The upstream JavaScript package licenses and notices are included with the installer. [Tesseract.js](https://github.com/naptha/tesseract.js/tree/v7.0.0) · [Published core source revision](https://github.com/naptha/tesseract.js-core/tree/acffef2b66eb44a31df297e11d905f4b39001068)
+
+The files under `licenses/` preserve upstream copyright and redistribution terms for the components compiled into the WebAssembly runtime. The pinned source revisions are in the core repository's submodule tree and its Emscripten 4.0.15 build script. These components include Tesseract, Leptonica, giflib, libjpeg, libpng, libtiff, libwebp, OpenLibm, zlib, and the Emscripten C and C++ runtimes. The core's patched Tesseract source is available from its published submodule. [Pinned components](https://github.com/naptha/tesseract.js-core/tree/acffef2b66eb44a31df297e11d905f4b39001068/third_party) · [WASM build script](https://github.com/naptha/tesseract.js-core/blob/acffef2b66eb44a31df297e11d905f4b39001068/build-with-docker.sh)

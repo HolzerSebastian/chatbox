@@ -1,9 +1,13 @@
 import NiceModal, { useModal } from '@ebay/nice-modal-react'
 import { Alert, Button, Stack, Text } from '@mantine/core'
 import {
+  BUILT_IN_OCR_FAILED,
+  DOCLING_ERRORS,
+  isDoclingErrorCode,
   LOCAL_PARSER_FILE_TOO_LARGE_ERROR,
   LOCAL_PARSER_MAX_PDF_FILE_SIZE_LABEL,
   LOCAL_PARSER_PDF_PASSWORD_PROTECTED_ERROR,
+  PARSING_CANCELLED,
 } from '@shared/file-parse-errors'
 import { IconAlertCircle } from '@tabler/icons-react'
 import { Trans, useTranslation } from 'react-i18next'
@@ -67,6 +71,17 @@ const FileParseError = NiceModal.create(({ errorCode, fileName }: FileParseError
 
   // 错误提示内容
   const renderErrorTips = () => {
+    if (isDoclingErrorCode(errorCode)) return <Text>{t(DOCLING_ERRORS[errorCode])}</Text>
+    if (errorCode === BUILT_IN_OCR_FAILED) {
+      return (
+        <Text>
+          {t(
+            'Built-in OCR could not read this PDF. Try opening the file in a PDF viewer, or lower the OCR rendering resolution and retry.'
+          )}
+        </Text>
+      )
+    }
+    if (errorCode === PARSING_CANCELLED) return <Text>{t('File processing was cancelled.')}</Text>
     if (errorCode === LOCAL_PARSER_PDF_PASSWORD_PROTECTED_ERROR) {
       return (
         <Text>

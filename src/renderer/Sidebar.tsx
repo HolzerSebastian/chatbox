@@ -348,7 +348,7 @@ export default function Sidebar() {
               size={footerButtonSize}
               iconSize={footerIconSize}
               onClick={() => {
-                navigate({ to: '/about' })
+                navigateToSettings('/about')
                 closeOnSmallScreen()
               }}
             />

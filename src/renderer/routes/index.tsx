@@ -1,3 +1,4 @@
+import { selectIsSignedIn } from '@chatbox/react/stores'
 import NiceModal from '@ebay/nice-modal-react'
 import { ActionIcon, Avatar, Box, Divider, Flex, ScrollArea, Space, Stack, Text } from '@mantine/core'
 import {
@@ -5,8 +6,8 @@ import {
   type CopilotDetail,
   createMessage,
   type ImageSource,
-  ModelProviderEnum,
   type Message,
+  ModelProviderEnum,
   type SessionHeader,
   type SessionSettings,
 } from '@shared/types'
@@ -29,13 +30,13 @@ import { contentColumnContainerClassName, paddedContentColumnClassName } from '@
 import Page from '@/components/layout/Page'
 import { getForceShowNewUserScenarioCardsFlag } from '@/dev/devToolsFlags'
 import { useMyCopilots, useRemoteCopilotsByCursor } from '@/hooks/useCopilots'
-import { useProviders } from '@/hooks/useProviders'
+import { useHomeWelcomeCardMode } from '@/hooks/useHomeWelcomeCardMode'
+import { clearMessageDraft, messageDraftStorageKey } from '@/hooks/useMessageInput'
 import { useIsSmallScreen } from '@/hooks/useScreenChange'
-import useVersion from '@/hooks/useVersion'
+import { getRouter } from '@/navigation'
 import * as remote from '@/packages/remote'
-import { router } from '@/router'
 import { useAuthInfoStore } from '@/stores/authInfoStore'
-import { resolveChatboxLicenseDefaultModel } from '@/stores/defaultChatModel'
+import { resolveDefaultChatModel } from '@/stores/defaultChatModel'
 import { getHasCompletedFirstSuccessfulChat } from '@/stores/firstSuccessfulChat'
 import { lastUsedModelStore } from '@/stores/lastUsedModelStore'
 import { getSessionAgentModeEntry } from '@/stores/session/agent-mode'
@@ -44,7 +45,6 @@ import { generate } from '@/stores/session/generation'
 import { submitNewUserMessage } from '@/stores/session/messages'
 import { settingsStore, useSettingsStore } from '@/stores/settingsStore'
 import { useUIStore } from '@/stores/uiStore'
-import { getHomeWelcomeCardMode } from '@/utils/homeWelcomeCard'
 import { NewUserScenarioGrid } from './-new-user-scenarios/NewUserScenarioGrid'
 import { type NewUserScenario, newUserScenarios, resolveNewUserScenarioContent } from './-new-user-scenarios/scenarios'
 import { applyCopilotToNewSession, clearCopilotFromNewSession, getNewChatAssistantFields } from './-newChatSession'
@@ -54,11 +54,6 @@ const scenarioAgentModeOff = {
   locked: false,
   lockReason: null,
 } satisfies AgentModeEntry
-
-const firstChatScenarioDefaultModel = {
-  provider: ModelProviderEnum.ChatboxAI,
-  modelId: 'chatboxai-3.5',
-} satisfies Pick<SessionSettings, 'provider' | 'modelId'>
 
 export const Route = createFileRoute('/')({
   component: Index,
@@ -92,9 +87,7 @@ function Index() {
   const clearSessionAgentMode = useUIStore((s) => s.clearSessionAgentMode)
   const [session, setSession] = useState<SessionHeader>(() => {
     const settings = settingsStore.getState().getSettings()
-    const model = settings.defaultChatModel
-      ? { provider: settings.defaultChatModel.provider, modelId: settings.defaultChatModel.model }
-      : lastUsedModelStore.getState().chat || resolveChatboxLicenseDefaultModel(settings)
+    const model = resolveDefaultChatModel(settings.defaultChatModel, lastUsedModelStore.getState().chat)
     return { id: 'new', name: 'Untitled', type: 'chat', threadName: '', settings: { ...model } }
   })
   const [systemPrompt, setSystemPrompt] = useState(() => settingsStore.getState().defaultPrompt || '')
@@ -102,28 +95,10 @@ function Index() {
   const [forceShowNewUserScenarioCards, setForceShowNewUserScenarioCards] = useState(
     getForceShowNewUserScenarioCardsFlag
   )
-  const hasUserSelectedModelRef = useRef(false)
 
-  const { providers } = useProviders()
   const defaultChatModel = useSettingsStore((s) => s.defaultChatModel)
-  const hasLicense = useSettingsStore((s) => Boolean(s.licenseKey))
-  const licenseKey = useSettingsStore((s) => s.licenseKey)
-  const licenseDetail = useSettingsStore((s) => s.licenseDetail)
-  const licensePlanName = useSettingsStore((s) => s.licensePlanName)
-  const hasExpiredLicense = useSettingsStore((s) => s.hasExpiredLicense)
-  const isLoggedIn = useAuthInfoStore((s) => Boolean(s.accessToken && s.refreshToken))
-  const { isExceeded, isExceededResolved } = useVersion()
-  const welcomeCardMode = useMemo(
-    () =>
-      getHomeWelcomeCardMode({
-        providerCount: providers.length,
-        isLoggedIn,
-        hasLicense,
-        hasExpiredLicense,
-        hideForStoreReview: isExceeded || !isExceededResolved,
-      }),
-    [providers.length, isLoggedIn, hasLicense, hasExpiredLicense, isExceeded, isExceededResolved]
-  )
+  const isLoggedIn = useAuthInfoStore(selectIsSignedIn)
+  const welcomeCardMode = useHomeWelcomeCardMode()
 
   const selectedModel = useMemo(() => {
     if (session.settings?.provider && session.settings?.modelId) {
@@ -158,40 +133,10 @@ function Index() {
 
   useEffect(() => {
     setSession((old) => {
-      if (
-        hasCompletedFirstSuccessfulChat === false &&
-        isLoggedIn &&
-        !session.copilotId &&
-        !hasUserSelectedModelRef.current
-      ) {
-        if (
-          old.settings?.provider === firstChatScenarioDefaultModel.provider &&
-          old.settings?.modelId === firstChatScenarioDefaultModel.modelId
-        ) {
-          return old
-        }
-        return {
-          ...old,
-          settings: {
-            ...(old.settings || {}),
-            ...firstChatScenarioDefaultModel,
-          },
-        }
-      }
       if (old.settings?.provider && old.settings?.modelId) {
         return old
       }
-      const defaultModel = defaultChatModel
-        ? {
-            provider: defaultChatModel.provider,
-            modelId: defaultChatModel.model,
-          }
-        : resolveChatboxLicenseDefaultModel({
-            licenseKey,
-            hasExpiredLicense,
-            licenseDetail,
-            licensePlanName,
-          })
+      const defaultModel = resolveDefaultChatModel(defaultChatModel)
       if (!defaultModel) {
         return old
       }
@@ -203,16 +148,7 @@ function Index() {
         },
       }
     })
-  }, [
-    defaultChatModel,
-    hasCompletedFirstSuccessfulChat,
-    hasExpiredLicense,
-    isLoggedIn,
-    licenseDetail,
-    licenseKey,
-    licensePlanName,
-    session.copilotId,
-  ])
+  }, [defaultChatModel])
 
   const { copilots: myCopilots } = useMyCopilots()
   const { copilots: remoteCopilots } = useRemoteCopilotsByCursor({ limit: 10 }, false)
@@ -334,7 +270,7 @@ function Index() {
       }
 
       switchCurrentSession(newSession.id)
-      localStorage.removeItem('new-chat')
+      clearMessageDraft(messageDraftStorageKey(undefined, true))
 
       return newSession
     },
@@ -397,7 +333,6 @@ function Index() {
   )
 
   const onSelectModel = useCallback((p: string, m: string) => {
-    hasUserSelectedModelRef.current = true
     setSession((old) => ({
       ...old,
       settings: {
@@ -637,7 +572,7 @@ const CopilotPicker = ({ selectedId, onSelect }: { selectedId?: string; onSelect
                 noAvatar={true}
                 selected={false}
                 onClick={() =>
-                  router.navigate({
+                  getRouter().navigate({
                     to: '/copilots',
                   })
                 }

@@ -37,6 +37,7 @@ vi.mock('@/stores/settingsStore', () => ({
   settingsStore: { getState: () => mocks.settings },
   getPlatformDefaultDocumentParser: () => ({ type: 'local' }),
 }))
+vi.mock('@/packages/voice-input/useSystemSpeechStatus', () => ({ useSystemSpeechStatus: () => ({}) }))
 vi.mock('@/hooks/useProviders', () => ({ useProviders: () => ({ providers: [{ id: 'custom', name: 'Local' }] }) }))
 vi.mock('@/hooks/useImageModelGroups', () => ({
   useImageModelGroups: () => [
@@ -99,6 +100,7 @@ vi.mock('@/packages/model-registry', () => ({
   useModelRegistryVersion: vi.fn(),
   enrichModelsFromRegistry: (models: unknown[]) => models,
 }))
+vi.mock('@/packages/voice-input/useSystemSpeechStatus', () => ({ useSystemSpeechStatus: () => ({}) }))
 vi.mock('@/packages/web-search', () => ({ testWebSearchConnection: vi.fn() }))
 vi.mock('@/adapters', () => ({ createModelDependencies: vi.fn() }))
 vi.mock('@/utils/model-tester', () => ({ pingModel: vi.fn() }))
@@ -170,7 +172,7 @@ describe('Default image models', () => {
     )
   })
 
-  it('resets generation and editing selections to models with the corresponding checkbox enabled', () => {
+  it('clears both image selections even when there is a Chatbox license', () => {
     mocks.chatbox = true
     mocks.settings.licenseKey = 'test-license'
     render(
@@ -179,7 +181,7 @@ describe('Default image models', () => {
       </MantineProvider>
     )
     fireEvent.click(screen.getByRole('button', { name: 'Reset selections' }))
-    expect(mocks.models.getState().picture).toEqual({ provider: 'chatbox-ai', modelId: 'chatbox-generator' })
-    expect(mocks.models.getState().pictureEditing).toEqual({ provider: 'chatbox-ai', modelId: 'chatbox-editor' })
+    expect(mocks.models.getState().picture).toBeUndefined()
+    expect(mocks.models.getState().pictureEditing).toBeUndefined()
   })
 })

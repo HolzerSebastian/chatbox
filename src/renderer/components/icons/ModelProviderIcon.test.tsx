@@ -24,7 +24,7 @@ Object.defineProperty(window, 'matchMedia', {
 
 vi.mock('@/hooks/useProviders', () => ({
   useProviders: () => ({
-    providers: [{ id: 'custom-provider', name: 'My Gateway', isCustom: true, iconUrl: 'https://example.com/icon.png' }],
+    providers: [{ id: 'custom-provider', name: 'My Gateway', isCustom: true, iconUrl: 'data:image/png;base64,AAAA' }],
   }),
 }))
 
@@ -52,7 +52,7 @@ describe('ModelProviderIcon', () => {
     const { getByRole, queryByTestId } = render(
       <MantineProvider><ModelProviderIcon modelId="my-model" providerId="custom-provider" /></MantineProvider>
     )
-    expect(getByRole('img', { name: 'My Gateway' }).getAttribute('src')).toBe('https://example.com/icon.png')
+    expect(getByRole('img', { name: 'My Gateway' }).getAttribute('src')).toBe('data:image/png;base64,AAAA')
     expect(queryByTestId('model-provider-badge')).toBeNull()
   })
 })

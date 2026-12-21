@@ -29,14 +29,23 @@ electronFuses:
 # Use separate Windows tool archives, which contain no macOS symlinks.
 toolsets:
   winCodeSign: "1.1.0"
+
+# beforePack installs the target's prebuilt Node-API packages from the npm lockfile.
+npmRebuild: false
 asarUnpack:
   - "**/*.{node,dll}"
   - "**/node_modules/libsql/**"
+  - "**/node_modules/onnxruntime-node/bin/**"
+  - "**/node_modules/@napi-rs/canvas-*/**"
+  - "**/node_modules/@img/sharp*/**"
+  - "**/node_modules/sherpa-onnx-*/**"
 files:
   - "dist"
   # - "!dist/**/*.map"
   # - "!dist/**/stats.html"
   - "node_modules"
+  - "!node_modules/tesseract.js/{dist,docs,examples,scripts}/**"
+  - "!node_modules/tesseract.js-core/*.wasm.js"
   - "!node_modules/@types"
   - "!node_modules/undici-types"
   - "package.json"
@@ -78,6 +87,9 @@ mac:
   entitlements: assets/entitlements.mac.plist
   entitlementsInherit: assets/entitlements.mac.plist
   gatekeeperAssess: false
+  extendInfo:
+    NSMicrophoneUsageDescription: Chatbox uses the microphone for voice input.
+    NSSpeechRecognitionUsageDescription: Chatbox converts your voice input to text on this Mac.
 
 dmg:
   contents:
@@ -129,5 +141,12 @@ directories:
 
 extraResources:
   - ./assets/**
+  - from: node_modules/pdfjs-dist
+    to: ocr-pdfjs
+    filter:
+      - LICENSE
+      - cmaps/**
+      - standard_fonts/**
+      - wasm/**
 
 publish: null

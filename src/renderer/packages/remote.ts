@@ -4,6 +4,15 @@ import {
   type ImageCompletionRequest,
   type ImageGenerationAPIResponse,
 } from '@chatbox/core/application/image-generation'
+import { throwIfAborted } from '@chatbox/core/utils/abort'
+import { extractMatchableDirectoryHost } from '@shared/provider-directory/match'
+import {
+  type DirectoryList,
+  DirectoryListSchema,
+  type DirectorySiteDetail,
+  DirectorySiteDetailSchema,
+  DirectorySiteMatchSchema,
+} from '@shared/provider-directory/schema'
 import { ofetch } from 'ofetch'
 import { z } from 'zod'
 import { getLogger } from '@/lib/utils'
@@ -11,25 +20,33 @@ import { type ClaimedAgentModeReward, ClaimFreeAgentModeRewardResponseSchema } f
 import { VibedropEmailRequiredError } from '@/packages/vibedrop-errors'
 import platform from '@/platform'
 import { authInfoStore } from '@/stores/authInfoStore'
-import { USE_BETA_CHATBOX, USE_LOCAL_CHATBOX } from '@/variables'
+import { CHATBOX_BUILD_CHANNEL, USE_BETA_CHATBOX, USE_LOCAL_CHATBOX } from '@/variables'
+import { MODEL_CAPABILITIES } from '../../shared/models/capability-vocabulary'
 import { ApiError } from '../../shared/models/errors'
 import * as chatboxaiAPI from '../../shared/request/chatboxai_pool'
 import { createAfetch, createAuthenticatedAfetch, uploadFile } from '../../shared/request/request'
+import {
+  loginNativeEmailCode,
+  type NativeAccountRequestOptions,
+  refreshNativeAccountTokens,
+} from '../../shared/services/native-account'
 import {
   activateNativeLicense,
   deactivateNativeLicense,
   type NativeLicenseRequestOptions,
   validateNativeLicense,
 } from '../../shared/services/native-license'
-import {
-  type ChatboxAILicenseDetail,
-  type ChatboxAIPlanType,
-  type Config,
-  type CopilotDetail,
-  type ModelProvider,
-  type RemoteConfig,
-  type SessionRagConfig,
-  type Settings,
+import type {
+  ChatboxAILicenseDetail,
+  ChatboxAIPlanType,
+  Config,
+  CopilotDetail,
+  MessageFeedbackReason,
+  MessageRating,
+  ModelProvider,
+  RemoteConfig,
+  SessionRagConfig,
+  Settings,
 } from '../../shared/types'
 import { getOS } from './navigator'
 import { parsePageDirect } from './direct-page-parser'
@@ -448,7 +465,7 @@ export async function createUserFile<T extends boolean>(
 }
 
 async function uploadUserFile(licenseKey: string, file: File, signal?: AbortSignal) {
-  signal?.throwIfAborted()
+  throwIfAborted(signal)
   const { url, filename } = await generateUploadUrl(
     {
       licenseKey,
@@ -456,9 +473,9 @@ async function uploadUserFile(licenseKey: string, file: File, signal?: AbortSign
     },
     signal
   )
-  signal?.throwIfAborted()
+  throwIfAborted(signal)
   await uploadFile(file, url, signal)
-  signal?.throwIfAborted()
+  throwIfAborted(signal)
   const result = await createUserFile(
     {
       licenseKey,
@@ -468,7 +485,7 @@ async function uploadUserFile(licenseKey: string, file: File, signal?: AbortSign
     },
     signal
   )
-  signal?.throwIfAborted()
+  throwIfAborted(signal)
   return result
 }
 
@@ -580,7 +597,7 @@ const RemoteModelInfoSchema = z.object({
   type: z.enum(['chat', 'embedding', 'rerank', 'image']).optional(),
   apiStyle: z.enum(['google', 'openai', 'openai-responses', 'anthropic']).optional(),
   contextWindow: z.number().optional(),
-  capabilities: z.array(z.enum(['vision', 'tool_use', 'reasoning'])).optional(),
+  capabilities: z.array(z.enum(MODEL_CAPABILITIES)).optional(),
 })
 
 export type RemoteModelInfo = z.infer<typeof RemoteModelInfoSchema>
@@ -629,6 +646,38 @@ export async function getModelManifest(params: { aiProvider: ModelProvider; lice
     throw error
   }
   return data.data
+}
+
+async function getProviderDirectoryJSON(path: string, signal?: AbortSignal): Promise<unknown> {
+  const afetch = await getAfetch()
+  const res = await afetch(
+    `${getAPIOrigin()}${path}`,
+    { method: 'GET', headers: await getChatboxHeaders(), signal },
+    { parseChatboxRemoteError: true, retry: 1 }
+  )
+  return await res.json()
+}
+
+export async function fetchProviderDirectory(signal?: AbortSignal): Promise<DirectoryList> {
+  return DirectoryListSchema.parse(await getProviderDirectoryJSON('/api/provider_directory', signal))
+}
+
+export async function fetchProviderDirectorySite(siteId: string, signal?: AbortSignal): Promise<DirectorySiteDetail> {
+  return DirectorySiteDetailSchema.parse(
+    await getProviderDirectoryJSON(`/api/provider_directory/${encodeURIComponent(siteId)}`, signal)
+  )
+}
+
+export async function fetchProviderDirectoryMatch(
+  host: string,
+  signal?: AbortSignal
+): Promise<DirectorySiteDetail | null> {
+  const normalizedHost = extractMatchableDirectoryHost(host)
+  if (!normalizedHost) return null
+  const result = DirectorySiteMatchSchema.parse(
+    await getProviderDirectoryJSON(`/api/provider_directory/match?host=${encodeURIComponent(normalizedHost)}`, signal)
+  )
+  return result.site
 }
 
 const ChatboxAIModelAccessSchema = z.object({
@@ -775,37 +824,7 @@ export async function sendEmailLoginCode(params: { email: string; lang?: string;
 }
 
 export async function loginOrSignupWithEmailCode(params: { email: string; code: string }) {
-  type Response = {
-    data: {
-      access_token: string
-      refresh_token: string
-    }
-    success: boolean
-  }
-  const afetch = await getAfetch()
-  const res = await afetch(
-    `${getAPIOrigin()}/api/auth/login_or_signup_with_email_code`,
-    {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        ...(await getChatboxHeaders()),
-      },
-      body: JSON.stringify({
-        email: params.email,
-        code: params.code,
-      }),
-    },
-    {
-      parseChatboxRemoteError: true,
-      retry: 1,
-    }
-  )
-  const json: Response = await res.json()
-  return {
-    accessToken: json.data.access_token,
-    refreshToken: json.data.refresh_token,
-  }
+  return loginNativeEmailCode(params.email, params.code, await accountRequestOptions(1))
 }
 
 export async function getWebAuthToken(): Promise<string> {
@@ -837,44 +856,36 @@ export async function checkLoginStatus(_ticketId: string): Promise<never> {
   throw new Error('Legacy device login is disabled. Use email-code login.')
 }
 
-export async function refreshAccessToken(params: { refreshToken: string }) {
-  type Response = {
-    data: {
-      result: string
-    }
-  }
+const inFlightTokenRefreshes = new Map<string, Promise<{ accessToken: string; refreshToken: string }>>()
+
+/**
+ * Exchanges a refresh token for new tokens. The server rotates the refresh token, so concurrent
+ * callers holding the same token share one request instead of invalidating each other.
+ */
+export function refreshAccessToken(params: {
+  refreshToken: string
+}): Promise<{ accessToken: string; refreshToken: string }> {
+  const inFlight = inFlightTokenRefreshes.get(params.refreshToken)
+  if (inFlight) return inFlight
+  const refresh = requestTokenRefresh(params.refreshToken).finally(() => {
+    inFlightTokenRefreshes.delete(params.refreshToken)
+  })
+  inFlightTokenRefreshes.set(params.refreshToken, refresh)
+  return refresh
+}
+
+async function requestTokenRefresh(currentRefreshToken: string) {
+  return refreshNativeAccountTokens(currentRefreshToken, await accountRequestOptions(2))
+}
+
+/** Account endpoints run through the renderer transport so Chatbox API errors keep their typed form. */
+async function accountRequestOptions(retry: number, signal?: AbortSignal): Promise<NativeAccountRequestOptions> {
   const afetch = await getAfetch()
-  const res = await afetch(
-    `${getAPIOrigin()}/api/auth/token_refresh`,
-    {
-      method: 'POST',
-      headers: {
-        'x-chatbox-refresh-token': params.refreshToken,
-        ...(await getChatboxHeaders()),
-      },
-    },
-    {
-      parseChatboxRemoteError: true,
-      retry: 2,
-    }
-  )
-  const json: Response = await res.json()
-  // log.info('✅ refreshAccessToken response', json)
-
-  const accessToken = res.headers.get('x-chatbox-access-token')
-  const refreshToken = res.headers.get('x-chatbox-refresh-token')
-
-  if (!accessToken || !refreshToken) {
-    log.error('❌ Missing tokens in response headers:', {
-      accessToken: accessToken ? 'present' : 'missing',
-      refreshToken: refreshToken ? 'present' : 'missing',
-    })
-    throw new Error('Failed to refresh token: missing tokens in response headers')
-  }
-
   return {
-    accessToken,
-    refreshToken,
+    apiOrigin: getAPIOrigin(),
+    fetchFn: (input, init) => afetch(input, init, { parseChatboxRemoteError: true, retry }),
+    headers: await getChatboxHeaders(),
+    signal,
   }
 }
 
@@ -1073,28 +1084,4 @@ export function pollImageTask(
   signal?: AbortSignal
 ): Promise<ImageGenerationTaskResponse> {
   return imageGenerationClient(licenseKey).poll(taskId, signal)
-}
-
-export async function pollTaskUntilComplete(
-  taskId: string,
-  licenseKey: string,
-  options?: {
-    signal?: AbortSignal
-    onPoll?: (response: ImageGenerationTaskResponse) => void | Promise<void>
-  }
-): Promise<ImageGenerationTaskResponse> {
-  while (true) {
-    if (options?.signal?.aborted) {
-      throw new DOMException('Polling aborted', 'AbortError')
-    }
-
-    const result = await pollImageTask(taskId, licenseKey, options?.signal)
-    await options?.onPoll?.(result)
-
-    if (result.is_finished) {
-      return result
-    }
-
-    await new Promise((resolve) => setTimeout(resolve, IMAGE_GENERATION_POLL_INTERVAL_MS))
-  }
 }

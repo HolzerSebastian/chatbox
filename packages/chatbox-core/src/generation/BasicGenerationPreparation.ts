@@ -2,7 +2,7 @@ import { buildContext, flattenToolCallPartsToText, selectMessagesBeforeTarget } 
 import { attachmentRagPolicy, type AttachmentPolicy } from '@shared/context/attachments'
 import type { Message, MessageContentParts } from '@shared/types'
 import type { MemoryToolContext } from '@shared/types/agent-persona'
-import { resolveReasoningReplayPolicy } from '@shared/utils/reasoning-control'
+import { resolveRequestReasoningReplay } from '@shared/utils/reasoning-control'
 import type { ToolSet } from 'ai'
 import type { GenerationPreparationPort, GenerationPreparationRequest } from './GenerationService'
 import { prepareModelMessages } from './model-message-preparation'
@@ -63,6 +63,11 @@ export class BasicGenerationPreparation<TContext> implements GenerationPreparati
   constructor(private readonly options: BasicGenerationPreparationOptions<TContext> = {}) {}
 
   async prepare(request: GenerationPreparationRequest<TContext>) {
+    const contextMessages = selectMessagesBeforeTarget(
+      request.messages,
+      request.targetMessageIndex,
+      request.preserveLastPromptMessageToolCalls
+    )
     const attachmentPolicy: AttachmentPolicy = {
       ...attachmentRagPolicy(request.globalSettings),
       sessionRetrievalEnabled: false,
@@ -70,11 +75,6 @@ export class BasicGenerationPreparation<TContext> implements GenerationPreparati
       modelSupportToolUseForFile: false,
       sandboxMode: false,
     }
-    const contextMessages = selectMessagesBeforeTarget(
-      request.messages,
-      request.targetMessageIndex,
-      request.preserveLastPromptMessageToolCalls
-    )
     let promptMessages = await buildContext(contextMessages, {
       attachmentResolver: request.attachments,
       compactionPoints: request.compactionPoints,
@@ -93,21 +93,19 @@ export class BasicGenerationPreparation<TContext> implements GenerationPreparati
         () => `generation-instructions-${request.session.id}`
       )
     }
-    const replay = resolveReasoningReplayPolicy(
-      request.settings.provider,
-      { modelId: request.model.modelId, apiStyle: request.model.apiStyle },
-      request.model.reasoningReplaySource
-    )
-    // Anthropic signed replay also needs the Renderer harness's unsigned-resume
-    // handling, so this path applies every other route's replay policy.
-    const portableReplay = !replay.replayNamespaces.includes('anthropic')
+    const replay = resolveRequestReasoningReplay({
+      provider: request.settings.provider,
+      model: request.model,
+      lastPromptMessage: promptMessages.at(-1),
+      providerOptions: request.providerOptions,
+    })
     const preparedMessages = await prepareModelMessages({
       messages: promptMessages,
       model: request.model,
       resolveImage: (storageKey) => request.attachments.read(storageKey),
       conversion: {
         ensureGoogleFunctionCallSignatures: request.model.apiStyle === 'google',
-        ...(portableReplay ? replay : {}),
+        ...replay.conversion,
       },
     })
     promptMessages = preparedMessages.promptMessages
@@ -121,7 +119,7 @@ export class BasicGenerationPreparation<TContext> implements GenerationPreparati
         sessionId: request.session.id,
         agentMode: false,
         signal: request.signal,
-        providerOptions: request.providerOptions,
+        providerOptions: replay.providerOptions,
       },
       infoParts: tools.infoParts ?? [],
       fallbackToolCallPart: tools.fallbackToolCallPart,

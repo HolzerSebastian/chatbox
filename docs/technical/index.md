@@ -1,6 +1,6 @@
 # Chatbox Community Edition 技术设计文档
 
-> Last updated: 2026-11
+> Last updated: 2026-12
 
 本目录包含 Chatbox Community Edition 的系统设计与技术决策文档，面向工程师和技术负责人。
 
@@ -8,6 +8,8 @@
 
 | 文档 | 描述 |
 |------|------|
+| [Built-in desktop OCR](./built-in-ocr.md) | Offline recognition, parser integration, deployment settings and packaging |
+| [Docling Serve on desktop](./docling-serve.md) | Self-hosted conversion, OCR settings, authentication and deployment |
 | [AI 供应商系统](./ai-providers.md) | 模型供应商注册表、OAuth 登录集成、模型类层级、能力声明、自建供应商 |
 | [Provider 网络兼容性请求](./provider-networking.md) | 改善网络兼容性的跨平台传输矩阵、Desktop 主进程直连、relay 与取消边界 |
 | [Cursor / OpenCode 订阅登录](./subscription-oauth-research.md) | 两个订阅产品的官方登录机制、Cursor 无私有 API 接入、OpenCode Zen / Go API Key 网关 |
@@ -22,15 +24,22 @@
 | [DeepSeek 对话导入](./deepseek-import.md) | ZIP/链接双入口、分支与附件转换和部分导入边界 |
 | [工具步间上下文压缩](./mid-run-compaction.md) | 生成分段、分支归属、摘要边界与步间上下文替换 |
 | [Session Attachment RAG 评测](./session-attachment-rag-eval.md) | 大文件问答 RAG 的模型工具调用评测、真实 Chatbox 流程与 fixture 策略 |
+| [文档与检索设置](./rag-settings.md) | 附件与知识库的分块、检索和排序设置 |
+| [Embedding 与 Rerank 集成](./embedding-rerank-integration.md) | 文档索引和检索的模型配置与请求行为 |
 | [工具与集成系统](./tools-and-integrations.md) | MCP 服务器、Web 搜索、内置工具集、Tool 构建 |
 | [Agent 文件编辑工具调研](./agent-file-editing-research.md) | 开源 edit 协议演进、Chatbox 当前实现、并发与容错边界、改进顺序和评测设计 |
 | [Chatbox Virtual CLI](./chatbox-virtual-cli.md) | 内置 Skill 的应用操作命令、权限边界、异步生图与会话 follow-up |
 | [Agent Skills 技术设计](./agent-skills.md) | Skills 发现/解析、IPC 通道、上下文注入与会话级配置 |
+| [分层 Agent 指令](./hierarchical-agent-instructions.md) | 管理员、个人与工作区指令的加载和优先级 |
+| [Agent 指令测试](./agent-instruction-testing.md) | 分层指令的本地验证方法 |
 | [Agent Soul 与 Memories](./agent-soul-memories.md) | 全局人格文档、智能体记忆、冻结快照与 prompt cache 稳定性设计 |
 | [Chat 代码执行](./code-execution.md) | Agent Mode、Code Execution 工具集、SandboxProvider 抽象、会话隔离 |
 | [移动端本地工作模式](./mobile-work-mode.md) | RN 本地 JavaScript 沙箱、文档产物、按需工具加载与系统权限 |
 | [Windows 原生代码执行](./windows-sandbox.md) | Windows 代码执行根因分析、SRT/Codex 方案对比、当前最小原生支持（放弃隔离）与未来强隔离演进 |
 | [构建与部署](./build-and-deployment.md) | 构建工具链、依赖管理、签名打包、CI/CD |
+| [Windows ARM64 libSQL](./libsql-win32-arm64.md) | 原生 libSQL 模块的构建和打包 |
+| [托管配置](./managed-configuration.md) | Windows 管理员配置与应用内置指令 |
+| [管理员设置导出](./admin-settings-export.md) | 配置导出、导入和 Windows 安装部署 |
 | [自动更新系统](./auto-updater.md) | electron-updater 机制、状态管理、Feed URL Fallback、本地测试方法 |
 | [Sentry 错误上报](./sentry-error-reporting.md) | 错误覆盖范围、统一分类、采样降噪、去重与隐私规则 |
 | [产品分析上报](./analytics.md) | GA 客户端 DAU、Plausible 页面趋势、跨平台事件与追踪授权边界 |

@@ -15,9 +15,10 @@ vi.mock('@/platform', () => ({ default: { type: 'web' } }))
 vi.mock('@/hooks/useAppTheme', () => ({ getThemeDesign: () => ({ breakpoints: { values: { sm: 640 } } }) }))
 vi.mock('@/hooks/useScreenChange', () => ({ useIsSmallScreen: () => h.smallScreen }))
 vi.mock('@/hooks/useProviders', () => ({ useProviders: () => ({ providers: [] }) }))
-vi.mock('@/router', () => ({
+vi.mock('@/navigation', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/navigation')>()),
   navigateToDynamicPath: h.navigate,
-  router: { state: { location: { pathname: '/session/chat' } } },
+  getRouter: () => ({ state: { location: { pathname: '/session/chat' } } }),
 }))
 vi.mock('@/stores/settingsStore', () => ({
   useSettingsStore: (selector: (state: Record<string, unknown>) => unknown) => selector({}),

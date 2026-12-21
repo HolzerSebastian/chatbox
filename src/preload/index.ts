@@ -51,7 +51,6 @@ const electronHandler: ElectronIPC = {
   onWindowFocused: createListener('window:focused'),
   onTaskCloseRequest: createListener('task-operation:close-requested'),
   onWindowShow: createListener('window-show'),
-  onUpdateDownloaded: createListener('update-downloaded'),
   addMcpStdioTransportEventListener,
   onNavigate: (callback: (path: string) => void) => {
     navigateCallback = callback
@@ -68,6 +67,12 @@ const electronHandler: ElectronIPC = {
   },
   onSkillsBuiltinUpdated: createListener('skills:builtin-updated'),
   onBuiltInBrowserTabs: createListener('built-in-browser:tabs'),
+  onBuiltInBrowserShortcut: createListener('built-in-browser:shortcut'),
+  onBuiltInBrowserFloatingChatAction: createListener('built-in-browser:floating-chat-action'),
+  onSpeechPrepareProgress: createListener('speech:prepare-progress'),
+  onOnDeviceEmbeddingDownloadProgress: createListener('on-device-embedding:download-progress'),
+  onOcrProgress: createListener('ocr:progress'),
+  onTokenUsageRecorded: createListener('token-usage:recorded'),
 
   // Auto-updater events
   onUpdaterChecking: createListener('updater:checking'),

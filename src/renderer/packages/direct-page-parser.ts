@@ -1,12 +1,11 @@
 import { Readability } from '@mozilla/readability'
-import { fetchWithProxy } from '@/utils/request'
 
 /** Fetch only the requested site; parsing its HTML must not load embedded resources. */
 export async function parsePageDirect(url: string, signal?: AbortSignal): Promise<{ title: string; text: string }> {
   const target = new URL(url)
   if (target.protocol !== 'http:' && target.protocol !== 'https:')
     throw new Error('Only HTTP and HTTPS pages are supported')
-  const response = await fetchWithProxy(target, { signal, credentials: 'omit', referrerPolicy: 'no-referrer' })
+  const response = await fetch(target, { signal, credentials: 'omit', referrerPolicy: 'no-referrer' })
   const html = await response.text()
   const template = document.createElement('template')
   template.innerHTML = html

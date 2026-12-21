@@ -1,6 +1,7 @@
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
+import { getChatboxAPIOrigin } from '@shared/request/chatbox-api-origin'
 import type { SkillInfo, SkillMetadata } from '@shared/types/skills'
 import { app } from 'electron'
 import { getLogger } from '../util'

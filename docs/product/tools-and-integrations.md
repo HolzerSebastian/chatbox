@@ -89,7 +89,7 @@ On 模式下，AI 可在任务需要用户真实环境时通过 `user_exec` 执�
 
 > Skills 当前为桌面端能力，Web/移动端不显示相关入口。
 
-详见 [Agent Skills](./agent-skills.md)。
+详见 [Agent Skills](../technical/agent-skills.md)。
 
 ## 代码执行
 
@@ -112,4 +112,4 @@ On 模式下，AI 可在任务需要用户真实环境时通过 `user_exec` 执�
 - 查看文件列表和元信息
 - 按块读取特定文档内容
 
-详见 [知识库](./knowledge-base.md)。
+详见 [文档与检索设置](../technical/rag-settings.md)。

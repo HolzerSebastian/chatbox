@@ -23,7 +23,7 @@ export type ModelRef = { provider: string; model: string }
 
 export type PictureRef = { provider: string; modelId: string }
 
-export const FUTURE_SLOT_IDS: ReadonlySet<ModelRigSlotId> = new Set(['asr', 'tts'])
+export const FUTURE_SLOT_IDS: ReadonlySet<ModelRigSlotId> = new Set(['tts'])
 
 export const MODEL_SLOTS = ['llm', 'fast', 'ocr', 'embedding', 'rerank'] as const
 export type ModelSlotId = (typeof MODEL_SLOTS)[number]
@@ -79,7 +79,7 @@ export function isSlotPresetOn(
     case 'parser':
       return effectiveParserType(settings, parserDefault) === 'chatbox-ai'
     case 'search':
-      return (settings.extension?.webSearch?.provider ?? 'build-in') === 'build-in'
+      return (settings.extension?.webSearch?.provider ?? 'bing') === 'build-in'
     case 'image':
     case 'image-editing':
       return !picture || isChatboxProvider(picture.provider)
@@ -120,7 +120,7 @@ export function settingsPatchForModelSlot(slotId: ModelSlotId, selection: ModelR
 }
 
 export function searchProvider(settings: Settings): WebSearchProviderValue {
-  return (settings.extension?.webSearch?.provider ?? 'build-in') as WebSearchProviderValue
+  return (settings.extension?.webSearch?.provider ?? 'bing') as WebSearchProviderValue
 }
 
 export function applyAllPresetsSettings(): Pick<
@@ -131,6 +131,7 @@ export function applyAllPresetsSettings(): Pick<
   | 'ocrModel'
   | 'defaultEmbeddingModel'
   | 'defaultRerankModel'
+  | 'voiceInputModel'
 > {
   return {
     defaultChatModel: undefined,
@@ -139,19 +140,23 @@ export function applyAllPresetsSettings(): Pick<
     ocrModel: undefined,
     defaultEmbeddingModel: undefined,
     defaultRerankModel: undefined,
+    voiceInputModel: undefined,
   }
 }
 
-export function applyAllPresetsExtension(settings: Settings): Settings['extension'] {
+export function applyAllPresetsExtension(
+  settings: Settings,
+  parserDefault: DocumentParserType = 'local'
+): Settings['extension'] {
   return {
     ...settings.extension,
     documentParser: {
       ...settings.extension.documentParser,
-      type: 'chatbox-ai',
+      type: parserDefault,
     },
     webSearch: {
       ...settings.extension.webSearch,
-      provider: 'build-in',
+      provider: 'bing',
     },
   }
 }

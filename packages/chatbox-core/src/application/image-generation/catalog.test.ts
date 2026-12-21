@@ -27,6 +27,22 @@ const providers: ImageModelProvider[] = [
 const capabilities = { aspectRatio: { values: ['16:9'] }, inputReferences: { min: 1, max: 2 } }
 
 describe('shared image catalog', () => {
+  it('requires an explicit Chatbox AI model selection even when it is the only provider', () => {
+    const groups = [
+      {
+        providerId: ModelProviderEnum.ChatboxAI,
+        label: 'Chatbox AI',
+        models: [{ modelId: 'image', displayName: 'Image' }],
+      },
+    ]
+    expect(resolveImageModelSelection(groups, '', '')).toBeNull()
+    expect(resolveImageModelSelection(groups, ModelProviderEnum.ChatboxAI, 'previous-model')).toBeNull()
+    expect(resolveImageModelSelection(groups, ModelProviderEnum.ChatboxAI, 'image')).toEqual({
+      provider: ModelProviderEnum.ChatboxAI,
+      model: 'image',
+    })
+  })
+
   it('defaults old image models to both modes and respects each explicit checkbox', () => {
     expect(supportsImageModelPurpose({}, 'generation')).toBe(true)
     expect(supportsImageModelPurpose({}, 'editing')).toBe(true)
@@ -283,5 +299,25 @@ describe('shared image catalog', () => {
     const groups = buildImageModelGroups({ providers: configured, settings, platform: 'desktop', remoteModels: {} })
     expect(groups.map((group) => group.providerId)).toEqual(['openai-responses'])
     expect(groups[0].models[0].modelId).toBe('gpt-mainline')
+  })
+
+  it('uses the configured API endpoint when determining whether a custom model supports image output', () => {
+    const settings = defaultSettings()
+    settings.providers = {
+      relay: {
+        endpoints: { [ModelProviderType.OpenAI]: { apiHost: 'https://openai.example' } },
+        models: [
+          { modelId: 'claude-model', type: 'image' },
+          { modelId: 'image-model', type: 'image', apiStyle: 'openai' },
+        ],
+      },
+    }
+    const groups = buildImageModelGroups({
+      providers: [{ id: 'relay', name: 'Relay', isCustom: true, type: ModelProviderType.Claude }],
+      settings,
+      platform: 'desktop',
+      remoteModels: {},
+    })
+    expect(groups.flatMap((group) => group.models.map((model) => model.modelId))).toEqual(['image-model'])
   })
 })

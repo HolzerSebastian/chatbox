@@ -1,45 +1,25 @@
-import { getModel } from '@shared/models'
+import { hasReusableImageOcr } from '@shared/built-in-ocr'
 import type { ModelInterface } from '@shared/models/types'
+import { getModel } from '@shared/providers'
 import type { Message, Settings } from '@shared/types'
-import { ModelProviderEnum } from '@shared/types'
 import type { ModelDependencies } from '@shared/types/adapters'
 import { getModelSettings } from '@shared/utils/model_settings'
 import type { ModelMessage } from 'ai'
 import pMap from 'p-map'
 import { createModelDependencies } from '@/adapters'
 
-/**
- * Resolve the OCR model based on user settings and license key.
- * User-configured OCR model takes priority; Chatbox AI is the fallback.
- * Returns null if no OCR model is available (caller decides how to handle).
- */
+/** OCR uses the configured model for this feature. */
 export function getOCRModel(
   globalSettings: Settings,
   configs: { uuid: string },
   dependencies: ModelDependencies
 ): { model: ModelInterface; providerName: string } | null {
-  const hasUserOcrModel = !!(globalSettings.ocrModel?.provider && globalSettings.ocrModel?.model)
-  const hasLicenseKey = !!globalSettings.licenseKey
-
-  if (!hasUserOcrModel && !hasLicenseKey) {
-    return null
-  }
-
-  if (hasUserOcrModel) {
-    // User has explicitly configured an OCR model — always respect their choice
-    const ocrModelSetting = globalSettings.ocrModel!
-    const modelSettings = getModelSettings(globalSettings, ocrModelSetting.provider, ocrModelSetting.model)
-    return {
-      model: getModel(modelSettings, globalSettings, configs, dependencies),
-      providerName: ocrModelSetting.provider,
-    }
-  }
-
-  // Fallback to Chatbox AI built-in OCR model
-  const modelSettings = getModelSettings(globalSettings, ModelProviderEnum.ChatboxAI, 'chatbox-ocr-1')
+  const selection = globalSettings.ocrModel
+  if (!selection?.provider || !selection.model) return null
+  const modelSettings = getModelSettings(globalSettings, selection.provider, selection.model)
   return {
     model: getModel(modelSettings, globalSettings, configs, dependencies),
-    providerName: 'Chatbox AI',
+    providerName: selection.provider,
   }
 }
 
@@ -50,9 +30,10 @@ export function getOCRModel(
  */
 export async function ocrImagesInMessages(
   messages: Message[],
-  ocrModel: ModelInterface,
+  ocrModel: ModelInterface | ((dataUrl: string) => Promise<string>),
   sessionId: string,
-  persistResult?: (messageId: string, storageKey: string, text: string) => Promise<void>
+  persistResult?: (messageId: string, storageKey: string, text: string, cacheKey?: string) => Promise<void>,
+  cacheKey?: string
 ): Promise<void> {
   const imageParts: Array<{
     messageId: string
@@ -61,7 +42,7 @@ export async function ocrImagesInMessages(
   }> = []
   for (const msg of messages) {
     for (const part of msg.contentParts) {
-      if (part.type === 'image' && !part.ocrResult) {
+      if (part.type === 'image' && !hasReusableImageOcr(part, cacheKey)) {
         imageParts.push({ messageId: msg.id, storageKey: part.storageKey, part })
       }
     }
@@ -91,14 +72,17 @@ export async function ocrImagesInMessages(
           { type: 'image' as const, image: imageData },
         ],
       }
-      const chatResult = await ocrModel.chat([ocrMsg], { sessionId })
-      const text = chatResult.contentParts
-        .filter((p) => p.type === 'text')
-        .map((p) => p.text)
-        .join('')
+      const text =
+        typeof ocrModel === 'function'
+          ? await ocrModel(imageData)
+          : (await ocrModel.chat([ocrMsg], { sessionId })).contentParts
+              .filter((p) => p.type === 'text')
+              .map((p) => p.text)
+              .join('')
 
       part.ocrResult = text
-      if (text) await persistResult?.(messageId, storageKey, text)
+      part.ocrResultCacheKey = cacheKey
+      if (text || cacheKey) await persistResult?.(messageId, storageKey, text, cacheKey)
     },
     { concurrency: 3 }
   )

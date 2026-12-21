@@ -4,9 +4,9 @@ import {
   WHOLE_DOCUMENT_READ_GUIDANCE,
 } from '@shared/context/attachment-guidance'
 import type { SessionAttachmentQueryPlan } from '@shared/types'
+import { validatedToolSchema } from '@chatbox/core/mcp/schema'
 import { resolveRagSettings } from '@shared/types/settings'
 import { escapeContextText, renderRagContext } from '@shared/session-attachment-rag/context-prompt'
-import { validatedToolSchema } from '@shared/validated-tool-schema'
 import type { ToolSet } from 'ai'
 import platform from '@/platform'
 import { settingsStore } from '@/stores/settingsStore'

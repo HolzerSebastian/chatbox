@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+
 import type { ProviderSettings } from '@shared/types'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react'
@@ -21,7 +22,7 @@ vi.mock('@/packages/remote', () => ({
   getChatboxAIModelList: mocks.getChatboxAIModelList,
   getLicenseDetailRealtime: mocks.getLicenseDetailRealtime,
 }))
-vi.mock('@/stores/premiumActions', () => ({ useAutoValidate: () => true }))
+vi.mock('@/stores/premiumActions', () => ({ useHasValidatedLicense: () => true }))
 vi.mock('@/stores/settingsStore', () => ({
   useLanguage: () => 'en',
   useSettingsStore: (selector: (state: typeof mocks.settings) => unknown) => selector(mocks.settings),

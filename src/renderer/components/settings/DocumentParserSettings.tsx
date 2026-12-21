@@ -2,6 +2,7 @@ import type { DocumentParserType } from '@shared/types/settings'
 import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { AdaptiveSelect } from '@/components/AdaptiveSelect'
+import { BuiltInOcrSettings } from '@/components/settings/BuiltInOcrSettings'
 import { CheckedFieldRow } from '@/components/settings/CheckedFieldRow'
 import { DeepSeekProviderKeyRow } from '@/components/settings/DeepSeekProviderKeyRow'
 import { SettingRow, SettingsSection } from '@/components/settings/SettingsLayout'
@@ -53,62 +54,67 @@ export function DocumentParserSettings() {
   const currentParserType = storedParserType === 'none' ? getPlatformDefaultDocumentParser().type : storedParserType
 
   return (
-    <SettingsSection title={t('Parser')}>
-      <SettingRow
-        id="parser-type"
-        label={t('Parser Type')}
-        description={
-          currentParserType === 'local' && platform.type === 'mobile'
-            ? t(
-                'Parses text, DOCX, XLSX, and PPTX files locally first (Office files up to 10 MB). If local parsing fails, Chatbox AI cloud parsing will be used when a license is available and compute points will be consumed.'
-              )
-            : t(PARSER_DESCRIPTIONS[currentParserType])
-        }
-        controlLayout="block"
-        control={(fieldId) => (
-          <AdaptiveSelect
-            id={fieldId}
-            comboboxProps={{ withinPortal: true, withArrow: true }}
-            aria-label={t('Parser Type') ?? undefined}
-            data={parserOptions.map((opt) => ({
-              value: opt.value,
-              label: t(opt.label),
-            }))}
-            value={currentParserType}
-            onChange={(value) => {
-              if (!value) return
+    <>
+      <SettingsSection title={t('Parser')}>
+        <SettingRow
+          settingId="parser-type"
+          label={t('Parser Type')}
+          description={
+            currentParserType === 'local' && platform.type === 'mobile'
+              ? t(
+                  'Parses text, DOCX, XLSX, and PPTX files locally first (Office files up to 10 MB). If local parsing fails, Chatbox AI cloud parsing will be used when a license is available and compute points will be consumed.'
+                )
+              : currentParserType === 'local' && platform.getOcrSettings
+                ? t('Reads common document formats and uses the selected OCR provider for scanned PDFs.')
+                : t(PARSER_DESCRIPTIONS[currentParserType])
+          }
+          controlLayout="block"
+          control={(fieldId) => (
+            <AdaptiveSelect
+              id={fieldId}
+              comboboxProps={{ withinPortal: true, withArrow: true }}
+              aria-label={t('Parser Type') ?? undefined}
+              data={parserOptions.map((opt) => ({
+                value: opt.value,
+                label: t(opt.label),
+              }))}
+              value={currentParserType}
+              onChange={(value) => {
+                if (!value) return
+                setSettings({
+                  extension: { ...extension, documentParser: { ...documentParser, type: value as DocumentParserType } },
+                })
+              }}
+            />
+          )}
+        />
+        {currentParserType === 'mineru' && (
+          <CheckedFieldRow
+            settingId="mineru-api-token"
+            label={t('MinerU API Token')}
+            secret
+            value={mineruToken}
+            onChange={(apiToken) =>
               setSettings({
-                extension: { ...extension, documentParser: { ...documentParser, type: value as DocumentParserType } },
+                extension: {
+                  ...extension,
+                  documentParser: { ...documentParser, type: documentParser?.type || 'mineru', mineru: { apiToken } },
+                },
               })
+            }
+            check={async (token) => {
+              const result = await platform.getKnowledgeBaseController().testMineruConnection(token)
+              if (!result.success) throw new Error('MinerU rejected the token')
             }}
+            failureMessage={t('API key invalid!')}
+            getKeyUrl="https://mineru.net/apiManage"
+            getKeyLabel={t('Get API Token') ?? undefined}
           />
         )}
-      />
-      {currentParserType === 'mineru' && (
-        <CheckedFieldRow
-          id="mineru-api-token"
-          label={t('MinerU API Token')}
-          secret
-          value={mineruToken}
-          onChange={(apiToken) =>
-            setSettings({
-              extension: {
-                ...extension,
-                documentParser: { ...documentParser, type: documentParser?.type || 'mineru', mineru: { apiToken } },
-              },
-            })
-          }
-          check={async (token) => {
-            const result = await platform.getKnowledgeBaseController().testMineruConnection(token)
-            if (!result.success) throw new Error('MinerU rejected the token')
-          }}
-          failureMessage={t('API key invalid!')}
-          getKeyUrl="https://mineru.net/apiManage"
-          getKeyLabel={t('Get API Token') ?? undefined}
-        />
-      )}
-      {currentParserType === 'deepseek' && <DeepSeekProviderKeyRow />}
-    </SettingsSection>
+        {currentParserType === 'deepseek' && <DeepSeekProviderKeyRow />}
+      </SettingsSection>
+      <BuiltInOcrSettings />
+    </>
   )
 }
 

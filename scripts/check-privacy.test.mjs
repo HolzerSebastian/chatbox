@@ -38,10 +38,7 @@ test('online account/catalog actions cannot be triggered by merely opening local
   assert.match(read('src/renderer/components/ModelSelectorV2/index.tsx'), /onClick=\{\(\) => void refetchChatboxAIModels\(\)\}/)
   assert.match(read('src/renderer/stores/premiumActions.ts'), /instanceName: 'KID-Chat'/)
   const installer = read('assets/installer.nsh')
-  const initialization = installer.slice(installer.indexOf('!macro customInit'))
-  assert.match(initialization, /\$\{If\} \$\{Silent\}[\s\S]*?SetErrorLevel 2[\s\S]*?Quit[\s\S]*?\$\{EndIf\}/)
-  assert.doesNotMatch(initialization, /inetc::get \/SILENT/)
-  assert.match(initialization, /Would you like to download and install it now/)
+  assert.doesNotMatch(installer, /inetc::get|vc_redist/)
 })
 
 test('reporting SDKs and update/logging transports are absent from direct dependencies', () => {
@@ -109,9 +106,19 @@ test('repeat audit prevents implicit Chatbox requests and browser pings', () => 
     assert.match(read(file), /refetchOnWindowFocus: false/, file)
   }
   assert.match(read('packages/chatbox-react/src/copilots/copilot-hooks.ts'), /enabled = false/)
+  for (const file of [
+    'src/renderer/routes/copilots/featured.tsx',
+    'src/renderer/routes/copilots/-components/FeaturedCopilotList.tsx',
+  ]) {
+    assert.match(read(file), /useRemoteCopilotTags\(loadOnline\)/, file)
+    assert.match(read(file), /onClick=\{\(\) => setLoadOnline\(true\)\}/, file)
+  }
+  assert.doesNotMatch(read('src/renderer/routes/settings/provider/$providerId.tsx'), /forceRefreshRegistry/)
   const publishing = read('src/main/skills/builtin/vibedrop.ts')
   assert.doesNotMatch(publishing, /share, deploy, publish, or preview|host, or preview/)
   assert.match(publishing, /does not authorize an upload/)
+  assert.match(publishing, /explicitly chooses VibeDrop/)
+  assert.match(read('src/shared/types/skills.ts'), /DEFAULT_ENABLED_BUILTIN_SKILL_NAMES: readonly string\[\] = \[\]/)
   assert.match(read('src/shared/skills/chatbox-product-info.ts'), /Use local settings, cached account details/)
   for (const file of ['src/main/proxy.ts', 'src/main/built-in-browser/controller.ts']) {
     assert.match(read(file), /mode: 'direct'/, file)

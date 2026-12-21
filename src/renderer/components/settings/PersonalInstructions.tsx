@@ -67,7 +67,7 @@ export function UserConfigurationFolder({ state }: { state: PersonalInstructions
   if (!state.supported) return null
   return (
     <SettingRow
-      id={id}
+      settingId={id}
       label={t('User configuration folder')}
       controlLayout="block"
       control={() => (
@@ -98,7 +98,7 @@ export function PersonalInstructionsEditor({ state }: { state: PersonalInstructi
   }
   return (
     <SettingRow
-      id={id}
+      settingId={id}
       label={t('Agents.md')}
       description={t(
         'Your personal contract with the agent: persistent communication preferences and working rules used across chats and workspaces.'

@@ -1,3 +1,4 @@
+import type { OcrOperation } from '../../../shared/built-in-ocr'
 import { isTextFilePath } from '../../../shared/file-extensions'
 import type { DocumentParserConfig, DocumentParserType } from '../../../shared/types/settings'
 import { getLogger } from '../../util'
@@ -64,7 +65,8 @@ export async function parseFileWithRouter(
   filePath: string,
   meta: ParserFileMeta,
   config: DocumentParserConfig,
-  kbId?: number
+  kbId?: number,
+  ocr?: OcrOperation
 ): Promise<ParserResult> {
   // 文本文件始终使用本地解析
   if (isTextFilePath(filePath)) {
@@ -77,7 +79,9 @@ export async function parseFileWithRouter(
   // 非文本文件使用配置的解析器
   log.debug(`[ROUTER] Using ${config.type} parser for: ${meta.filename}`)
   const parser = createParser(config, kbId)
-  const content = await parser.parse(filePath, meta)
+  const content = await (parser instanceof LocalParser
+    ? parser.parse(filePath, meta, ocr)
+    : parser.parse(filePath, meta))
   return { content, parserUsed: config.type }
 }
 

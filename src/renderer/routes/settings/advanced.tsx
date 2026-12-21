@@ -60,7 +60,7 @@ function ProxyRow() {
 
   return (
     <SettingRow
-      id="proxy"
+      settingId="proxy"
       label={t('Network Proxy')}
       description={t('Supports http, https and socks5. Leave empty to connect directly.')}
       controlLayout="block"
@@ -149,7 +149,7 @@ export function RouteComponent() {
         <ProxyRow />
       </SettingsSection>
       <SettingsSection title={t('Administration')}>
-        <SettingRow id="admin-settings-export" label={t('Admin Settings Export')} control={<AdminSettingsExport />} />
+        <SettingRow settingId="admin-settings-export" label={t('Admin Settings Export')} control={<AdminSettingsExport />} />
       </SettingsSection>
     </SettingsPage>
   )

@@ -17,8 +17,8 @@
 const { execSync } = require('child_process')
 const path = require('path')
 const fs = require('fs')
-const { Arch } = require('builder-util')
 const { verifyInstalledRuntimeDeps } = require('./runtime-deps.cjs')
+const { getTarget, patchRapidOcr, selectOcrBinaries } = require('./ocr-runtime.cjs')
 
 exports.default = async function ensureAppDeps(context) {
   if (context.electronPlatformName === 'win32') {
@@ -38,20 +38,21 @@ exports.default = async function ensureAppDeps(context) {
   }
 
   console.log('[ensure-app-deps] Installing production dependencies in release/app/ ...')
-  const { electronPlatformName, arch } = context
-  execSync('npm ci --omit=dev --ignore-scripts', {
+  const { platform, arch } = getTarget(context)
+  const target = platform && arch ? ` --os=${platform} --cpu=${arch}${platform === 'linux' ? ' --libc=glibc' : ''}` : ''
+  execSync(`npm ci --omit=dev --ignore-scripts${target}`, {
     cwd: appDir,
     stdio: 'inherit',
     env: {
       ...process.env,
       npm_config_registry: registry,
-      npm_config_os: electronPlatformName,
-      npm_config_cpu: typeof arch === 'number' ? Arch[arch] : arch,
     },
   })
 
   verifyInstalledRuntimeDeps(appDir)
   verifyVersionsMatchPnpmWorkspace(appDir)
+  patchRapidOcr(appDir)
+  selectOcrBinaries(appDir, context)
 
   // Remove type-only packages that are not needed at runtime.
   // @anthropic-ai/sandbox-runtime incorrectly lists @types/lodash-es
@@ -136,13 +137,23 @@ function verifyVersionsMatchPnpmWorkspace(appDir, options = {}) {
     )
   }
 
+  const npmLock = JSON.parse(fs.readFileSync(path.join(appDir, 'package-lock.json'), 'utf8'))
+  const npmPackages = new Map()
+  for (const [key, entry] of Object.entries(npmLock.packages)) {
+    const name = key.split('node_modules/').at(-1)
+    if (!key.startsWith('node_modules/')) continue
+    if (!npmPackages.has(name)) npmPackages.set(name, [])
+    npmPackages.get(name).push(entry)
+  }
   const pnpmVersions = new Map()
-  const walk = (node) => {
-    for (const [depName, dep] of Object.entries({ ...node?.dependencies, ...node?.optionalDependencies })) {
-      if (dep && dep.version) {
-        pnpmVersions.set(depName, dep.version)
-      }
-      walk(dep)
+  const walk = (name, node) => {
+    if (!node?.version) return
+    if (!pnpmVersions.has(name)) pnpmVersions.set(name, new Set())
+    pnpmVersions.get(name).add(node.version)
+    const pkg = npmPackages.get(name)?.find((entry) => entry.version === node.version)
+    for (const [depName, dep] of Object.entries({ ...node.dependencies, ...node.optionalDependencies })) {
+      if (pkg?.peerDependenciesMeta?.[depName]?.optional && !npmPackages.has(depName)) continue
+      walk(depName, dep)
     }
   }
   const workspaceTree = Array.isArray(pnpmList) ? pnpmList[0] : pnpmList
@@ -153,17 +164,15 @@ function verifyVersionsMatchPnpmWorkspace(appDir, options = {}) {
   }
   const appManifest = JSON.parse(fs.readFileSync(path.join(appDir, 'package.json'), 'utf8'))
   const runtimeNames = Object.keys({ ...appManifest.dependencies, ...appManifest.optionalDependencies })
-  const missing = runtimeNames.filter((name) => !workspaceDependencies[name]?.version)
+  for (const name of runtimeNames) walk(name, workspaceDependencies[name])
+  // The speech worker loads Sherpa from the packaged app's npm install.
+  const missing = runtimeNames.filter((name) => name !== 'sherpa-onnx-node' && !pnpmVersions.has(name))
   if (missing.length > 0) {
     throw new Error(
       `[ensure-app-deps] runtime dependencies missing from the root pnpm workspace lockfile: ${missing.join(', ')}. ` +
         'Declare these dependencies in the workspace root and update pnpm-lock.yaml.',
     )
   }
-  for (const name of runtimeNames) {
-    walk({ dependencies: { [name]: workspaceDependencies[name] } })
-  }
-
   if (pnpmVersions.size === 0) {
     // Fail closed: an empty tree means the check saw nothing to compare, which
     // would silently report every skew as verified. Better to fail the build
@@ -174,18 +183,16 @@ function verifyVersionsMatchPnpmWorkspace(appDir, options = {}) {
     )
   }
 
-  const npmLock = JSON.parse(fs.readFileSync(path.join(appDir, 'package-lock.json'), 'utf8'))
   const mismatches = []
-  for (const [name, pnpmVersion] of pnpmVersions) {
+  for (const [name, versions] of pnpmVersions) {
     if (name.startsWith('@types/') || name === 'undici-types') {
       continue
     }
-    const npmKey = Object.keys(npmLock.packages).find((key) => {
-      return key === `node_modules/${name}` || key.endsWith(`/node_modules/${name}`)
-    })
-    const npmVersion = npmKey != null ? npmLock.packages[npmKey].version : undefined
-    if (npmVersion !== pnpmVersion) {
-      mismatches.push(`  ${name}: npm lock ${npmVersion ?? '(missing)'} != pnpm lock ${pnpmVersion}`)
+    const npmVersions = npmPackages.get(name)?.map((entry) => entry.version) ?? []
+    for (const version of versions) {
+      if (!npmVersions.includes(version)) {
+        mismatches.push(`  ${name}: npm lock ${npmVersions.join(', ') || '(missing)'} != pnpm lock ${version}`)
+      }
     }
   }
 

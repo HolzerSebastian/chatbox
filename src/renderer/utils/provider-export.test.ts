@@ -1,7 +1,7 @@
 import { SystemProviders } from '@shared/defaults'
 import { ModelProviderType, type ProviderInfo } from '@shared/types'
 import { describe, expect, it } from 'vitest'
-import { buildImportedProviderSettingsUpdate } from '@/components/settings/provider/importProviderState'
+import { buildImportedProviderSettingsUpdate } from '@shared/providers/import-provider-settings'
 import { parseProviderFromJson } from './provider-config'
 import { exportProviderConfig } from './provider-export'
 

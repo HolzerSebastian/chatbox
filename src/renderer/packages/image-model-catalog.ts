@@ -5,6 +5,7 @@ import {
   type RemoteImageModels,
   isOpenAIImageGenerationAuthSupported as supportsOpenAIImageAuth,
 } from '@chatbox/core/application/image-generation'
+import { throwIfAborted } from '@chatbox/core/utils/abort'
 import { mergeSharedOAuthProviderSettings } from '@shared/oauth'
 import type { PlatformType } from '@shared/platform'
 import {
@@ -16,7 +17,6 @@ import {
 } from '@shared/types'
 import { queryOptions } from '@tanstack/react-query'
 import { getLogger } from '@/lib/utils'
-import type { RemoteModelInfo } from '@/packages/remote'
 import platform from '@/platform'
 import { queryClient } from '@/stores/queryClient'
 import { settingsStore } from '@/stores/settingsStore'
@@ -38,15 +38,6 @@ export interface AvailableImageModel {
   capabilities?: ImageModelCapabilities
   imageGeneration?: boolean
   imageEditing?: boolean
-}
-
-export function remoteImageModelToOption(model: RemoteModelInfo): ImageModelOption {
-  return {
-    modelId: model.modelId,
-    displayName: model.modelName || model.modelId,
-    ...(model.description ? { description: model.description } : {}),
-    ...(model.points_per_image !== undefined ? { pointsPerImage: model.points_per_image } : {}),
-  }
 }
 
 export { manualImageModelToOption, mergeImageModels } from '@chatbox/core/application/image-generation'
@@ -120,7 +111,7 @@ export async function getImageModelCapabilities(
   settings: Settings = settingsStore.getState(),
   signal?: AbortSignal
 ): Promise<ImageModelCapabilities | undefined> {
-  signal?.throwIfAborted()
+  throwIfAborted(signal)
   if (model.provider !== ModelProviderEnum.OpenRouter) return undefined
   const models = await waitForCatalog(loadRemoteModels(ModelProviderEnum.OpenRouter, settings), signal)
   return models.find((option) => option.modelId === model.modelId)?.capabilities

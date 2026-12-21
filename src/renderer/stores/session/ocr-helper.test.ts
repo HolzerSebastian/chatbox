@@ -30,6 +30,26 @@ describe('ocrImagesInMessages', () => {
     expect(chatMock).toHaveBeenCalledWith(expect.any(Array), { sessionId: 'session-1' })
     expect(messages[0].contentParts[0]).toMatchObject({ type: 'image', ocrResult: 'OCR result' })
   })
+
+  it('recognizes images again after switching providers and preserves unversioned saved text', async () => {
+    const messages: Message[] = [
+      {
+        id: 'user-1',
+        role: 'user',
+        contentParts: [
+          { type: 'image', storageKey: 'previous', ocrResult: 'RapidOCR text', ocrResultCacheKey: 'rapid' },
+          { type: 'image', storageKey: 'legacy', ocrResult: 'Saved OCR text' },
+        ],
+      },
+    ]
+    const recognize = vi.fn().mockResolvedValue('Tesseract text')
+    const persist = vi.fn().mockResolvedValue(undefined)
+    await ocrImagesInMessages(messages, recognize, 'session-1', persist, 'tesseract')
+    await ocrImagesInMessages(messages, recognize, 'session-1', persist, 'tesseract')
+    expect(recognize).toHaveBeenCalledOnce()
+    expect(persist).toHaveBeenCalledWith('user-1', 'previous', 'Tesseract text', 'tesseract')
+    expect(messages[0].contentParts[1]).toMatchObject({ ocrResult: 'Saved OCR text' })
+  })
 })
 
 describe('OCR results across turns', () => {

@@ -1,7 +1,20 @@
 import type { ToolSet } from 'ai'
-import type { MCPController } from './controller'
+import { throwIfAborted } from '../utils/abort'
 import { getBuiltinServerConfig } from './builtin'
+import type { MCPController } from './controller'
+import { exposeMCPTools } from './deferred-tools'
 import type { MCPServerConfig } from './types'
+
+/** Whether a generation offers MCP tools; when it does not, no server is started for it. */
+export function usesMCPTools({
+  enabled,
+  model,
+}: {
+  enabled: boolean
+  model: { isSupportToolUse(mode: 'agent'): boolean }
+}): boolean {
+  return enabled && model.isSupportToolUse('agent')
+}
 
 export async function prepareRemoteMCPTools({
   controller,
@@ -17,9 +30,9 @@ export async function prepareRemoteMCPTools({
   settings: { mcp: { enabledBuiltinServers: string[]; servers: MCPServerConfig[] }; licenseKey?: string }
   signal: AbortSignal
   includeStdio?: boolean
-}): Promise<{ tools: ToolSet; unavailable: string[] }> {
-  if (!enabled || !model.isSupportToolUse('agent')) return { tools: {}, unavailable: [] }
-  signal.throwIfAborted()
+}): Promise<{ tools: ToolSet; instructions: string; unavailable: string[] }> {
+  if (!usesMCPTools({ enabled, model })) return { tools: {}, instructions: '', unavailable: [] }
+  throwIfAborted(signal)
   const mcp = settings.mcp ?? { enabledBuiltinServers: [], servers: [] }
   const configs = [
     ...mcp.enabledBuiltinServers
@@ -32,7 +45,7 @@ export async function prepareRemoteMCPTools({
       .filter((config) => includeStdio || config.transport.type === 'http')
       .map((config) => controller.startServer(config, { interactive: false, signal }))
   )
-  signal.throwIfAborted()
+  throwIfAborted(signal)
   const ready = new Set(
     configs
       .filter(
@@ -43,7 +56,7 @@ export async function prepareRemoteMCPTools({
       .map((config) => config.id)
   )
   return {
-    tools: controller.getAvailableTools(ready),
+    ...(await exposeMCPTools(controller.getAvailableToolGroups(ready))),
     unavailable: configs.filter((config) => !ready.has(config.id)).map((config) => config.name),
   }
 }

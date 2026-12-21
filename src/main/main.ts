@@ -5,6 +5,7 @@ import './runtime-security-init'
 // after the runtime security preflight. See pdfjs-globals.ts for details.
 import './pdfjs-globals'
 import '../shared/utils/disable-console'
+import { isDebugBuild } from './build-flags'
 
 // Validate QA profile and task isolation before any Electron module can touch userData.
 import { CHATBOX_QA_PREFLIGHT } from './qa-preflight'
@@ -53,7 +54,7 @@ import * as sourceMapSupport from 'source-map-support'
 import type { ShortcutSetting } from 'src/shared/types'
 import { applyDevLaunchHashToUrl, buildDevLaunchHash, parseDevLaunchOptions } from '../shared/dev-launch'
 import type { FileEditRequest } from '../shared/file-edits'
-import { KNOWN_LOCAL_PARSER_ERROR_CODES } from '../shared/file-parse-errors'
+import { BUILT_IN_OCR_FAILED, KNOWN_LOCAL_PARSER_ERROR_CODES, PARSING_CANCELLED } from '../shared/file-parse-errors'
 import { VIEW_IMAGE_MAX_READ_BYTES } from '../shared/tools/view-image'
 import { disabledLogger as log } from '../shared/utils/disabled-logger'
 
@@ -71,7 +72,14 @@ import Locale from './locales'
 
 import * as mcpIpc from './mcp/ipc-stdio-transport'
 import MenuBuilder from './menu'
+import { mainModelRegistry } from './model-registry'
 import { registerOAuthHandlers } from './oauth'
+import { registerOnDeviceEmbeddingHandlers } from './on-device-embedding/ipc-handlers'
+import { stopEmbeddingWorker } from './on-device-embedding/process'
+import { registerOcrHandlers, withOcrRequest } from './ocr/ipc'
+import { parseFileWithBuiltInOcr } from './ocr/local-parser'
+import { doclingSettingsManaged, managedOcrSettings, preservePersonalOcrSettings } from './ocr/managed-settings'
+import { stopOcrWorkers } from './ocr/process'
 import * as proxy from './proxy'
 import { getMainRuntimePolicy } from './qa-runtime'
 import { getQaWindowPlacementMode, resolveQaWindowBounds } from './qa-window'
@@ -79,6 +87,8 @@ import { runRipgrepSearch } from './ripgrep-search'
 import { cleanupSandboxResources, registerSandboxHandlers } from './sandbox'
 import { bufferToArrayBuffer } from './sandbox/read-file-base64'
 import { registerSkillsHandlers } from './skills'
+import { registerSpeechHandlers } from './speech/ipc-handlers'
+import { stopQwen3AsrWorker } from './speech/qwen3-asr-process'
 import {
   delStoreBlob,
   getConfig,
@@ -88,6 +98,7 @@ import {
   setStoreBlob,
   store,
 } from './store-node'
+import { registerTokenUsageHandlers } from './token-usage'
 import * as windowState from './window_state'
 import { loadWorkspaceInstructions } from './workspace-instructions'
 
@@ -176,11 +187,13 @@ process.on('uncaughtException', (error) => {
 
 const knowledgeBaseInitPromise =
   IS_HARMONY_BUILD && !IS_HARMONY_KB_ENABLED
-    ? Promise.resolve()
+    ? Promise.resolve(false)
     : import('./knowledge-base/index.js')
         .then((mod) => mod.getInitPromise())
+        .then(() => true)
         .catch((error) => {
           log.error('[KB] Failed to initialize knowledge base during bootstrap:', error)
+          return false
         })
 
 const TRUTHY_ENV_VALUES = new Set(['1', 'true', 'yes', 'on'])
@@ -447,7 +460,7 @@ if (process.env.NODE_ENV === 'production') {
   sourceMapSupport.install()
 }
 
-const isDebug = process.env.NODE_ENV === 'development' || process.env.DEBUG_PROD === 'true'
+const isDebug = isDebugBuild()
 
 if (isDebug) {
   electronDebug()
@@ -508,6 +521,7 @@ async function createWindow() {
     icon: getAssetPath('icon.png'),
     webPreferences: {
       spellcheck: false,
+      devTools: !app.isPackaged,
       webSecurity: true,
       sandbox: true,
       contextIsolation: true,
@@ -806,6 +820,9 @@ if (quitForInstallRequested) {
           log.error('shortcut: failed to unregister', e)
         }
         mcpIpc.closeAllTransports()
+        stopQwen3AsrWorker()
+        stopEmbeddingWorker()
+        stopOcrWorkers()
         destroyTray()
       })
       app.on('before-quit', (event) => {
@@ -858,13 +875,19 @@ app.on('open-url', async (_event, url) => {
 
 registerFileTransferIpc()
 registerInstructionHandlers()
+registerTokenUsageHandlers()
+registerOcrHandlers()
 
 ipcMain.handle('getStoreValue', (event, key) => {
+  if (key === 'settings' && (managedOcrSettings || doclingSettingsManaged)) return getSettings()
   return store.get(key)
 })
 ipcMain.handle('setStoreValue', (event, key, dataJson) => {
   // 仅在传输层用 JSON 序列化，存储层用原生数据，避免存储层 JSON 损坏后无法自动处理的情况
   const data = JSON.parse(dataJson)
+  if (key === 'settings' && data && typeof data === 'object' && !Array.isArray(data)) {
+    return store.set(key, preservePersonalOcrSettings(data, store.get('settings')?.builtInOcr))
+  }
   return store.set(key, data)
 })
 ipcMain.handle('delStoreValue', (event, key) => {
@@ -878,6 +901,9 @@ ipcMain.handle('getAllStoreKeys', (event) => {
 })
 ipcMain.handle('setAllStoreValues', (event, dataJson) => {
   const data = JSON.parse(dataJson)
+  if (data?.settings && typeof data.settings === 'object' && !Array.isArray(data.settings)) {
+    data.settings = preservePersonalOcrSettings(data.settings, store.get('settings')?.builtInOcr)
+  }
   store.store = { ...store.store, ...data }
 })
 
@@ -902,9 +928,6 @@ ipcMain.handle('getPlatform', () => {
 })
 ipcMain.handle('getArch', () => {
   return process.arch
-})
-ipcMain.handle('getHostname', () => {
-  return os.hostname()
 })
 ipcMain.handle('getDeviceName', () => {
   if (process.platform === 'darwin') {
@@ -997,15 +1020,26 @@ ipcMain.handle('ensureAutoLaunch', (event, enable: boolean) => {
 })
 
 ipcMain.handle('parseFileLocally', async (event, dataJSON: string) => {
-  const params: { filePath: string } = JSON.parse(dataJSON)
+  const params: { filePath: string; builtInOcr?: boolean; requestId?: string } = JSON.parse(dataJSON)
   try {
-    const data = await parseFile(params.filePath)
+    const data = params.builtInOcr
+      ? await withOcrRequest(event.sender, params.requestId, (options) =>
+          parseFileWithBuiltInOcr(params.filePath, options)
+        )
+      : await parseFile(params.filePath)
     return JSON.stringify({ text: data, isSupported: true })
   } catch (e) {
     log.error(`parseFileLocally failed: "${params.filePath}"`, e)
     // Forward a known parser error code (e.g. password-protected / too large) so
     // the renderer can show an accurate message; keep other errors generic.
-    const errorCode = e instanceof Error && KNOWN_LOCAL_PARSER_ERROR_CODES.has(e.message) ? e.message : undefined
+    const errorCode =
+      e instanceof Error && KNOWN_LOCAL_PARSER_ERROR_CODES.has(e.message)
+        ? e.message
+        : e instanceof Error && e.name === 'AbortError'
+          ? PARSING_CANCELLED
+          : params.builtInOcr
+            ? BUILT_IN_OCR_FAILED
+            : undefined
     return JSON.stringify({ isSupported: false, errorCode })
   }
 })
@@ -1116,14 +1150,6 @@ ipcMain.handle('fs:write', async (_event, params: { filePath: string; content: s
 
 ipcMain.handle('fs:edit', async (_event, params: FileEditRequest) => editTextFile(params))
 
-ipcMain.handle('parseUrl', async (event, url: string) => {
-  // const result = await readability(url, { maxLength: 1000 })
-  // const key = 'parseUrl-' + uuidv4()
-  // await setStoreBlob(key, result.text)
-  // return JSON.stringify({ key, title: result.title })
-  return JSON.stringify({ key: '', title: '' })
-})
-
 ipcMain.handle('isFullscreen', () => {
   return mainWindow?.isFullScreen() || false
 })
@@ -1220,6 +1246,8 @@ registerSandboxHandlers()
 registerSkillsHandlers()
 registerOAuthHandlers()
 registerAgentPersonaHandlers()
+registerSpeechHandlers()
+registerOnDeviceEmbeddingHandlers(knowledgeBaseInitPromise)
 if (!IS_HARMONY_BUILD) {
   registerDesktopDirectRequestHandlers()
   registerBuiltInBrowserHandlers()

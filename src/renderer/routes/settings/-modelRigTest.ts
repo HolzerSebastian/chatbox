@@ -3,6 +3,8 @@ import {
   type ImageModelPurpose,
   resolveImageModelSelection,
 } from '@chatbox/core/application/image-generation'
+import { isSystemVoiceInput, type SystemSpeechStatus } from '@chatbox/core/domain/settings'
+import { isDesktopOcrConfig, resolveBuiltInOcr } from '@shared/built-in-ocr'
 import { resolveNativeWebSearchApiKey } from '@shared/services/native-web-search'
 import type { Settings } from '@shared/types'
 import { ModelProviderEnum } from '@shared/types'
@@ -27,11 +29,11 @@ export type ModelRigTestDeps = {
   hasLicense: boolean
   isDesktopLike: boolean
   pingChat: (provider: string, modelId: string, vision?: boolean) => Promise<void>
+  testLocalOcr?: () => Promise<void>
   testMineru: (token: string) => Promise<boolean>
   searchWeb: () => Promise<void>
+  getSystemSpeechStatus: () => Promise<SystemSpeechStatus>
 }
-
-const CHATBOX_OCR_MODEL_ID = 'chatbox-ocr-1'
 
 async function timed(run: () => Promise<void>): Promise<{ latencyMs: number }> {
   const started = performance.now()
@@ -51,6 +53,7 @@ export async function runSlotTest(slotId: ModelRigSlotId, deps: ModelRigTestDeps
   try {
     switch (slotId) {
       case 'asr':
+        return await testVoiceInputSlot(deps)
       case 'tts':
         return fail('This feature is not available yet', 'No setup is needed.')
       case 'llm':
@@ -85,14 +88,17 @@ async function testChatSlot(slotId: 'llm' | 'fast', deps: ModelRigTestDeps): Pro
 
 async function testOcrSlot(deps: ModelRigTestDeps): Promise<SlotTestResult> {
   const selection = deps.settings.ocrModel
-  if (!selection) {
-    if (!deps.hasLicense) {
-      return fail('No OCR model is available', 'Activate Chatbox AI, or pick a vision model of your own.')
+  if (deps.testLocalOcr) {
+    const config = resolveBuiltInOcr(deps.settings)
+    if (config.mode === 'disabled') return ok(0)
+    if (isDesktopOcrConfig(config)) {
+      const { latencyMs } = await timed(deps.testLocalOcr)
+      return ok(latencyMs)
     }
-    const { latencyMs } = await timed(() =>
-      pingResolvedChat(deps, ModelProviderEnum.ChatboxAI, CHATBOX_OCR_MODEL_ID, true)
-    )
-    return ok(latencyMs)
+    if (!selection) return fail('No OCR model is available', 'Pick a vision model or select Built-in OCR.')
+  }
+  if (!selection) {
+    return fail('No OCR model is selected', 'Choose a vision model in Default Models.')
   }
   const { latencyMs } = await timed(() => pingResolvedChat(deps, selection.provider, selection.model, true))
   return ok(latencyMs)
@@ -100,7 +106,10 @@ async function testOcrSlot(deps: ModelRigTestDeps): Promise<SlotTestResult> {
 
 function testMemorySlot(slotId: 'embedding' | 'rerank', deps: ModelRigTestDeps): SlotTestResult {
   const selection = slotId === 'embedding' ? deps.settings.defaultEmbeddingModel : deps.settings.defaultRerankModel
-  if (!selection || isChatboxProviderSafe(selection.provider)) {
+  if (!selection) {
+    return fail('No model is selected', 'Choose a model in Default Models.')
+  }
+  if (isChatboxProviderSafe(selection.provider)) {
     if (!deps.hasLicense) {
       return fail(
         'Chatbox AI is not activated',
@@ -120,13 +129,39 @@ function testMemorySlot(slotId: 'embedding' | 'rerank', deps: ModelRigTestDeps):
   return ok(0)
 }
 
+async function testVoiceInputSlot(deps: ModelRigTestDeps): Promise<SlotTestResult> {
+  const selection = deps.settings.voiceInputModel
+  if (!selection || isSystemVoiceInput(selection)) {
+    const status = await deps.getSystemSpeechStatus()
+    if (!status.available || !status.localeSupported) {
+      return fail(
+        'On-device speech recognition is not available',
+        'Choose Chatbox AI or a speech recognition model from a provider you configured.'
+      )
+    }
+    return ok(0)
+  }
+  if (isChatboxProviderSafe(selection.provider)) {
+    return deps.hasLicense
+      ? ok(0)
+      : fail('Chatbox AI is not activated', 'Activate Chatbox AI, or choose a speech recognition model of your own.')
+  }
+  if (!deps.configuredProviderIds.has(selection.provider)) {
+    return fail(
+      'This provider is not configured',
+      'Check the credentials in Model Provider settings, or choose another provider.'
+    )
+  }
+  return ok(0)
+}
+
 async function testParserSlot(deps: ModelRigTestDeps): Promise<SlotTestResult> {
-  const type = effectiveParserType(deps.settings, deps.isDesktopLike ? 'local' : 'chatbox-ai')
-  if (type === 'local') {
+  const type = effectiveParserType(deps.settings, deps.isDesktopLike ? 'local' : 'none')
+  if (type === 'local' || type === 'none') {
     return ok(0)
   }
   if (type === 'chatbox-ai') {
-    if (!deps.hasLicense && !deps.isDesktopLike) {
+    if (!deps.hasLicense) {
       return fail(
         'Chatbox AI is not activated',
         'Activate Chatbox AI for cloud parsing, or switch to local parsing on desktop.'
@@ -197,7 +232,10 @@ function testImageSlot(
       )
     picture = { provider: selected.provider, modelId: selected.model }
   }
-  if (!picture || isChatboxProviderSafe(picture.provider)) {
+  if (!picture) {
+    return fail('No image model is selected', 'Choose an image model in Default Models.')
+  }
+  if (isChatboxProviderSafe(picture.provider)) {
     if (!deps.hasLicense) {
       return fail('Chatbox AI is not activated', 'Activate Chatbox AI, or pick an image model from another provider.')
     }

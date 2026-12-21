@@ -3,7 +3,7 @@ import { createRequire } from 'node:module'
 import { describe, expect, test } from 'vitest'
 
 interface EnsureAppDepsModule {
-  getProjectRegistry: (projectDir: string, options?: { readNpmrc?: (projectDir: string) => string }) => string
+  getProjectRegistry: (projectDir: string, options?: { readRegistry?: (projectDir: string) => string }) => string
   verifyVersionsMatchPnpmWorkspace: (appDir: string, options?: { readPnpmList?: (appDir: string) => string }) => void
 }
 
@@ -15,9 +15,9 @@ describe('ensure-app-deps registry', () => {
   test('uses the effective registry from the workspace root', () => {
     expect(
       getProjectRegistry('/workspace', {
-        readNpmrc: (projectDir) => {
+        readRegistry: (projectDir) => {
           expect(projectDir).toBe('/workspace')
-          return 'registry=https://registry.npmmirror.com\nregistry=https://registry.npmjs.org/\n'
+          return 'https://registry.npmjs.org/\n'
         },
       })
     ).toBe('https://registry.npmjs.org/')
@@ -26,9 +26,9 @@ describe('ensure-app-deps registry', () => {
   test('fails when the effective registry is empty', () => {
     expect(() =>
       getProjectRegistry('/workspace', {
-        readNpmrc: () => 'auto-install-peers=true\n',
+        readRegistry: () => '\n',
       })
-    ).toThrow('[ensure-app-deps] workspace .npmrc must configure a default registry')
+    ).toThrow('[ensure-app-deps] npm returned an empty default registry')
   })
 
   test('keeps the release lockfile switchable by the configured registry', () => {

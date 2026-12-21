@@ -36,23 +36,21 @@ export class SQLiteImageGenerationStorage implements ImageGenerationStorage {
 
     await this.database.execute(CAPACITOR_IMAGE_GENERATION_SCHEMA_SQL)
 
-    // Migration: add new columns if they don't exist (for existing databases)
-    await this.addColumnIfNotExists('task_id', 'TEXT')
-    await this.addColumnIfNotExists('aspect_ratio', 'TEXT')
-    await this.addColumnIfNotExists('error_item_uuid', 'TEXT')
-    await this.addColumnIfNotExists('generated_image_thumbnails', 'TEXT')
-    await this.addColumnIfNotExists('source', 'TEXT')
-    const columns = await this.database.query('PRAGMA table_info(image_generation)')
-    if (!columns.values?.some((column) => column.name === 'conversation_id')) {
-      await this.database.execute('ALTER TABLE image_generation ADD COLUMN conversation_id TEXT')
+    const { values } = await this.database.query('PRAGMA table_info(image_generation)')
+    const existingColumns = new Set(values?.map((column) => column.name))
+    const columns = {
+      task_id: 'TEXT',
+      aspect_ratio: 'TEXT',
+      error_item_uuid: 'TEXT',
+      generated_image_thumbnails: 'TEXT',
+      source: 'TEXT',
+      conversation_id: 'TEXT',
+      task_finished: 'INTEGER',
     }
-  }
-
-  private async addColumnIfNotExists(columnName: string, columnDef: string): Promise<void> {
-    try {
-      await this.database.execute(`ALTER TABLE image_generation ADD COLUMN ${columnName} ${columnDef}`)
-    } catch {
-      // Column likely already exists, ignore error
+    for (const [name, type] of Object.entries(columns)) {
+      if (!existingColumns.has(name)) {
+        await this.database.execute(`ALTER TABLE image_generation ADD COLUMN ${name} ${type}`)
+      }
     }
   }
 
@@ -79,6 +77,7 @@ export class SQLiteImageGenerationStorage implements ImageGenerationStorage {
       aspect_ratio: record.aspectRatio || null,
       source: record.source ? JSON.stringify(record.source) : null,
       conversation_id: record.conversationId ?? null,
+      task_finished: record.taskFinished ? 1 : null,
     }
   }
 
@@ -107,6 +106,7 @@ export class SQLiteImageGenerationStorage implements ImageGenerationStorage {
       aspectRatio: row.aspect_ratio as string | undefined,
       source: row.source ? JSON.parse(row.source as string) : undefined,
       conversationId: (row.conversation_id as string) || undefined,
+      taskFinished: row.task_finished ? true : undefined,
     }
   }
 
@@ -116,8 +116,8 @@ export class SQLiteImageGenerationStorage implements ImageGenerationStorage {
 
     await this.database.run(
       `INSERT INTO image_generation
-       (id, prompt, reference_images, generated_images, generated_image_thumbnails, created_at, model_provider, model_id, dalle_style, image_generate_num, status, parent_id, error, error_code, error_item_uuid, task_id, aspect_ratio, source, conversation_id)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       (id, prompt, reference_images, generated_images, generated_image_thumbnails, created_at, model_provider, model_id, dalle_style, image_generate_num, status, parent_id, error, error_code, error_item_uuid, task_id, aspect_ratio, source, conversation_id, task_finished)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         row.id,
         row.prompt,
@@ -138,6 +138,7 @@ export class SQLiteImageGenerationStorage implements ImageGenerationStorage {
         row.aspect_ratio,
         row.source,
         row.conversation_id,
+        row.task_finished,
       ]
     )
   }
@@ -155,7 +156,7 @@ export class SQLiteImageGenerationStorage implements ImageGenerationStorage {
        prompt = ?, reference_images = ?, generated_images = ?, generated_image_thumbnails = ?, created_at = ?,
        model_provider = ?, model_id = ?, dalle_style = ?, image_generate_num = ?,
        status = ?, parent_id = ?, error = ?, error_code = ?, error_item_uuid = ?,
-       task_id = ?, aspect_ratio = ?, source = ?, conversation_id = ?
+       task_id = ?, aspect_ratio = ?, source = ?, conversation_id = ?, task_finished = ?
        WHERE id = ?`,
       [
         row.prompt,
@@ -176,6 +177,7 @@ export class SQLiteImageGenerationStorage implements ImageGenerationStorage {
         row.aspect_ratio,
         row.source,
         row.conversation_id,
+        row.task_finished,
         id,
       ]
     )

@@ -5,7 +5,7 @@ import { currentModelFactory } from '@/adapters/CurrentModelFactory'
 import { rendererApplication } from '@/app/renderer-application'
 import { languageNameMap } from '@/i18n/locales'
 import { convertToModelMessages } from '@/packages/model-calls/message-utils'
-import { settingsService } from '@/settings-runtime'
+import { reportError } from '@/utils/sentry'
 
 const namingService = new SessionNamingService({
   sessions: {
@@ -15,7 +15,7 @@ const namingService = new SessionNamingService({
     executeStructureCommand: (sessionId, operation, onCommitted) =>
       rendererApplication.sessions.executeStructureCommand(sessionId, operation, onCommitted),
   },
-  settings: settingsService,
+  settings: rendererApplication.settings,
   models: currentModelFactory,
   scheduler: {
     schedule(callback, delayMs) {
@@ -48,7 +48,7 @@ export function syncSessionAutoTitle(sessionId: string) {
 export async function syncSessionAutoTitleOnOpen(session: SessionHeader, isCurrent: () => boolean): Promise<void> {
   if (
     !shouldBackfillThreadName(session) &&
-    (settingsService.getSettings().autoGenerateTitle === false ||
+    (rendererApplication.settings.getSettings().autoGenerateTitle === false ||
       (session.name !== UNTITLED_SESSION_NAME && session.threadName))
   )
     return
