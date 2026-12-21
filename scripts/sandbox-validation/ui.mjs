@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import { createServer } from 'node:http'
 import net from 'node:net'
@@ -40,6 +41,7 @@ report.suite = ipcOnly ? 'ipc' : liveWorkflows ? 'live-workflows' : recoveryOnly
   legacyAdmin ? 'legacy-administrator-ui' : legacyFallback ? 'legacy-fallback-ui' :
   legacyManual ? 'legacy-manual-ui' : 'complete-ui'
 let owned, socket, server
+let stagedSession
 let brokerHits = 0
 const heartbeat = setInterval(()=>console.log(`Isolated UI: ${report.cases.length} cases verified; still running`),30_000)
 const stopApp = async () => {
@@ -258,7 +260,11 @@ try {
     fs.writeFileSync(sibling, untouched)
     const policy = await evaluate("await window.electronAPI.invoke('sandbox:managed-policy')")
     assert.equal(policy.backend, 'mxc')
-    const request = command => evaluate(`await qa.request(${JSON.stringify(command)})`)
+    const request = async command => {
+      const pending = await evaluate(`await qa.request(${JSON.stringify(command)},${JSON.stringify(stagedSession)})`)
+      stagedSession ??= pending.sessionId
+      return pending
+    }
     const write = "Set-Content -LiteralPath './approved.txt' -Value 'approved bytes' -Encoding ascii -NoNewline"
     const relative = await request(`Get-Content -LiteralPath './approved.txt'; ${write}`)
     assert.equal(relative.state, 'paused')
@@ -296,8 +302,11 @@ try {
       await until(() => {
         const letter = ownedDrive()
         if (!/^[EFGHXYZ]$/.test(letter ?? '')) return false
-        const stagedFile = `${letter}:\\project\\approved.txt`
-        return fs.existsSync(stagedFile) && fs.readFileSync(stagedFile).equals(after)
+        const workspace = `${letter}:\\project`
+        return fs.readdirSync(workspace).some((invocation) => {
+          const stagedFile = path.join(workspace, invocation, 'approved.txt')
+          return fs.existsSync(stagedFile) && fs.readFileSync(stagedFile).equals(after)
+        })
       }, 60_000)
       if (cancel) {
         assert.equal((await evaluate(`await window.electronAPI.invoke('sandbox:kill', ${JSON.stringify({
@@ -312,11 +321,79 @@ try {
       assert.equal(outcome.part.result.backend, 'mxc')
       assert.equal(outcome.part.result.retryAvailable, undefined)
       assert.match(outcome.part.result.stderr, cancel ? /cancelled/ : /approved file changed/)
-      assert.ok(!ownedDrive())
       assert.deepEqual(fs.readFileSync(approved), cancel ? before : Buffer.from('concurrent user edit'))
       assert.deepEqual(fs.readFileSync(sibling), untouched)
       fs.writeFileSync(approved, before)
     }
+    const digest = async file => {
+      const hash = createHash('sha256')
+      for await (const chunk of fs.createReadStream(file)) hash.update(chunk)
+      return hash.digest('hex')
+    }
+    const largeInput = path.join(project, 'input.bin')
+    const largeOutput = path.join(project, 'output.bin')
+    const size = 140 * 1024 * 1024
+    const block = Buffer.alloc(1024 * 1024, 88)
+    const expected = createHash('sha256')
+    const descriptor = fs.openSync(largeInput, 'wx')
+    try {
+      for (let offset = 0; offset < size; offset += block.length) {
+        assert.equal(fs.writeSync(descriptor, block), block.length)
+        expected.update(block)
+      }
+    } finally { fs.closeSync(descriptor) }
+    const inputDigest = expected.copy().digest('hex')
+    const suffix = 'grown'
+    expected.update(suffix, 'ascii')
+    const grown = await decide(await request(
+      "Copy-Item -LiteralPath './input.bin' -Destination './output.bin'; " +
+      "Add-Content -LiteralPath './output.bin' -Value 'grown' -Encoding ascii -NoNewline"))
+    report.cases.push({ scenario: 'materialized-growth', inputBytes: size, outputBytes: size + suffix.length, ...grown })
+    assert.equal(grown.part.result.exitCode, 0, grown.part.result.stderr)
+    assert.equal(grown.part.result.backend, 'mxc')
+    assert.equal(path.relative(project, grown.part.result.cwd), '')
+    assert.equal(fs.statSync(largeOutput).size, size + suffix.length)
+    assert.equal(await digest(largeInput), inputDigest)
+    assert.equal(await digest(largeOutput), expected.digest('hex'))
+    assert.deepEqual(fs.readFileSync(sibling), untouched)
+    fs.unlinkSync(largeInput)
+    fs.unlinkSync(largeOutput)
+
+    const destination = path.join(project, 'approved-dir')
+    fs.mkdirSync(destination)
+    fs.writeFileSync(path.join(destination, 'peer.txt'), 'unchanged')
+    const directoryCopy = await decide(await request(
+      "Copy-Item -LiteralPath './approved.txt' -Destination './approved-dir'"))
+    report.cases.push({ scenario: 'directory-grant-create', ...directoryCopy })
+    assert.equal(directoryCopy.part.result.exitCode, 0, directoryCopy.part.result.stderr)
+    assert.equal(directoryCopy.part.result.backend, 'mxc')
+    assert.deepEqual(directoryCopy.part.result.writeBack, { published: 1, unchanged: 1, refused: 0 })
+    assert.deepEqual(fs.readFileSync(path.join(destination, 'approved.txt')), before)
+    assert.equal(fs.readFileSync(path.join(destination, 'peer.txt'), 'utf8'), 'unchanged')
+
+    const replacement = await decide(await request(
+      "Set-Content -LiteralPath './prepared.tmp' -Value 'complete replacement' -Encoding ascii -NoNewline; " +
+      "Move-Item -LiteralPath './prepared.tmp' -Destination './approved.txt' -Force"))
+    report.cases.push({ scenario: 'staged-file-replacement', ...replacement })
+    assert.equal(replacement.part.result.exitCode, 0, replacement.part.result.stderr)
+    assert.equal(replacement.part.result.backend, 'mxc')
+    assert.deepEqual(fs.readFileSync(approved), Buffer.from('complete replacement'))
+    assert.ok(!fs.existsSync(path.join(project, 'prepared.tmp')))
+    assert.deepEqual(fs.readFileSync(sibling), untouched)
+
+    const tempWrite = await decide(await request(
+      "$p = Join-Path $env:TEMP 'stable.txt'; Set-Content -LiteralPath $p -Value 'stable' -NoNewline; [Console]::WriteLine($env:TEMP)"))
+    const tempRead = await decide(await request(
+      "$p = Join-Path $env:TEMP 'stable.txt'; [Console]::WriteLine($env:TEMP); Get-Content -LiteralPath $p"))
+    report.cases.push({ scenario: 'stable-private-temp', write: tempWrite, read: tempRead })
+    assert.equal(tempWrite.part.result.exitCode, 0, tempWrite.part.result.stderr)
+    assert.equal(tempRead.part.result.exitCode, 0, tempRead.part.result.stderr)
+    const [tempPath, tempValue] = tempRead.part.result.stdout.trim().split(/\r?\n/)
+    assert.equal(tempPath, tempWrite.part.result.stdout.trim())
+    assert.equal(tempValue, 'stable')
+    assert.equal((await evaluate(`await window.electronAPI.invoke('sandbox:reset', ${JSON.stringify({ sessionId: stagedSession })})`)).success, true)
+    assert.ok(!ownedDrive())
+    stagedSession = undefined
   } else {
   const python = discoverPython(); report.python = python
   if (python.status !== 'usable') throw new Error(`Python UI prerequisite: ${python.status}`)
@@ -683,6 +760,11 @@ try {
 }
 finally {
   clearInterval(heartbeat)
+  if (stagedSession && socket?.readyState === WebSocket.OPEN) {
+    try {
+      report.cleanup = await evaluate(`await window.electronAPI.invoke('sandbox:reset', ${JSON.stringify({ sessionId: stagedSession })})`)
+    } catch (error) { report.cleanup = { success: false, error: error.message } }
+  }
   await stopApp()
   server?.closeAllConnections()
   await new Promise(resolve => server ? server.close(resolve) : resolve())

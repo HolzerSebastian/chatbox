@@ -1,9 +1,130 @@
 # Windows MXC implementation progress
 
-The first managed milestone covers one approved existing file in an MXC
-PowerShell project. Windows x64 release qualification requires a passing strict
-source pipeline for the exact candidate. See
+The managed MXC PowerShell path stages approved scopes inside a project.
+Windows x64 release qualification requires a passing strict source pipeline
+for the exact candidate. See
 [release acceptance](work-mode-release-acceptance.md).
+
+## 2026-12-21
+
+### Streamed workspace candidate
+
+- Rechecked the retained `KidChatSandbox-20261218T125900-mxc4` baseline.
+  All 2,849 archived files matched the transfer manifest. All 2,664 UI
+  source inputs matched that manifest, and all 222 helper files matched
+  both the UI helper digest and the installed service's hash list.
+- The candidate copies approved project scopes through fixed-size buffers
+  with 64-bit offsets and SHA-256 digests. Exact scopes copy only the
+  approved names. Directory scopes copy regular entries in the approved
+  tree and exclude protected names. The service provisions a dynamic NTFS
+  VHDX sized from its local backing volume and the VHDX format. Destination
+  publication checks space for a complete prepared copy. The runner uses
+  a new project view for each invocation and keeps TEMP on the session
+  volume until a confirmed session release.
+- Windows returned sharing violation 32 on both NTFS and ReFS when an
+  atomic rename-over targeted a file pinned against deletion. The
+  candidate instead moves the pinned original aside, then publishes the
+  flushed replacement with a no-replace rename. The destination can
+  briefly be absent between renames. The journal supports rollback when
+  the prepared file and original backup are present and the target is
+  absent. It retains ambiguous or changed destinations for review. Files
+  publish individually, and receipts count published, unchanged and
+  refused files. Earlier publications remain in place if a later file
+  fails or the user cancels.
+- The focused publication tests passed on local NTFS and ReFS. They
+  verified creation, replacement, preservation of a concurrent creation,
+  and repeatable recovery through four simulated checkpoints. NTFS
+  filename tunneling changed creation-time metadata after rename. The
+  runner now uses the native volume and 128-bit file ID through recovery.
+- The first frozen Windows x64 desktop run read the staged bytes after a
+  real approval click. Write-back returned exit 125 with zero files
+  published and no retry. A limited-user native reproduction reached
+  `workload-stopped` and returned `IOException` before publication.
+  The desktop run, source manifest and installed helper hashes are
+  retained under `test/output/windows-qa/KidChatSandbox-20261221-mxc-streaming/`.
+  Source SHA-256 `0ebadeaa2735bd6fae9951be6f68158d15dd44cc7681ce51ce39b04635cd4427`.
+  Helper SHA-256 `58d929d4aeafd4dd8efe9271b412bdee6d155fced756cf8df7700399b435e49f`.
+- The next native run identified Windows sharing violation `0x80070020`
+  in `move_reviewed_original`. The staged runner now pins reviewed
+  directories without delete sharing while allowing the write sharing
+  required to rename an entry inside the pinned directory. The focused
+  NTFS test passed while holding the revised reviewed-directory lease.
+- The strict run before the directory-sharing fix retained its failing
+  native and Python gates under
+  `test/output/windows-qa/KidChatSandbox-20261221-mxc-qualification/`.
+  Native build, runner contracts and native policy passed. Regression
+  recorded 972 passes, two failures and 14 skips. The MXC stage recorded
+  seven passes and 31 failures. The confinement fixture passed 10 checks
+  and failed the existing late exact-file alias insertion check.
+  The source and all 222 helper files matched the installed service and
+  collected evidence. Source SHA-256
+  `da67c396dd7b955ae813f2c18249b78f2c495e31e38db9aaa576b1fea206bfcc`.
+  Helper SHA-256 `ad30479459282a73b380ea501b8aa8dc4eb07385a082c01ae74ff2e6d3a82bef`.
+- The directory-sharing fix published the approved edit in the desktop
+  app and in limited-user NTFS and ReFS native fixtures. The desktop
+  receipt counted one published file, then returned exit 125 because it
+  missed the persistent-session release reply. The app subsequently
+  closed the session successfully. The service now keeps a terminal
+  reply available until the client closes the pipe, with a bounded
+  wait. The failing UI and strict reports are retained under
+  `test/output/windows-qa/KidChatSandbox-20261221-mxc-publish/`.
+  Source SHA-256 `0b9f748a95787cabcf1958b7aebb9a9941676a4686a786ba8ebf57339aee945d`.
+  Helper SHA-256 `9af638eb69aae82a27e088c85c9c8efe54f2f6a26b35d2c9b8582ec087885265`.
+- The matching helper completed a full non-sparse NTFS transfer in the
+  Windows x64 guest from 4,362,076,160 to 4,362,076,163 bytes. PowerShell
+  sought to offset 4,362,076,160 and appended three bytes. The native
+  runner's peak working set was 53,583,872 bytes. An independent
+  streaming digest of the published file matched
+  `9961068b852d06e8ce7e6ad231f0516437977e770be3e664374ef715d4c12603`.
+  The fixture missed its first interruption checkpoint because the
+  directory listing did not expose an in-progress file length. The
+  retained log and independent digest are under
+  `test/output/windows-qa/KidChatSandbox-20261221-mxc-large/`.
+- Local verification passed TypeScript, the Release native build, the
+  installer macro compile, 283 focused Vitest cases and 13 validation
+  and packaging contracts. Revalidation rejects an approved missing
+  target that another process has since created. The focused test now
+  checks that refusal and confirms that a fresh review preserves the
+  existing bytes before execution.
+- The final helper passed all eight focused real-click desktop cases on
+  Windows x64. The harness verified exact relative edits, original
+  absolute-path denial, concurrent edits, cancellation, a materialized
+  140 MiB input with a larger newly created output, directory-granted
+  creation, staged replacement, and stable private TEMP across commands
+  with confirmed session cleanup. Receipts reported the original working
+  directory and MXC. The source and matching guest evidence are under
+  `test/output/windows-qa/KidChatSandbox-20261221-mxc-session-final/`.
+  All 2,668 source inputs and 222 helper files matched the staged
+  manifest, the collected helper and the installed service.
+  Source SHA-256 `d15f6ab5075ad3c2b25aded715ad195472e555313c48c3887cbcf5ae64eee7aa`.
+  Helper SHA-256 `3049fced1c56183520f5f704031fe9d0db8a3cc1127619842777c6dd9c14c67b`.
+- On this helper the bounded NTFS destination had 236,388,352 bytes free
+  and refused publication of a 237,436,928-byte staged output with
+  `WorkspaceCapacityExceeded`. The fixture preserved the original.
+  The ReFS Dev Drive fixture passed write-back, cancellation with a child
+  process, and concurrent-edit refusal under the limited interactive
+  user. Both fixture commands exited zero.
+- The strict suite on the same frozen source failed its native and
+  Python gates. The MXC stage had nine passes and 29 failures, including
+  ordinary native workspace admission. The existing late exact-file
+  alias regression returned exit 7. The strict isolated UI passed Deny
+  and failed at Allow Once. The local test update for a concurrently
+  created destination and the Legacy write-capability compatibility
+  guard followed the freeze. The current focused suite covers those
+  changes. General MXC workspace qualification remains open.
+- A supplemental NTFS run used the same installed native helper and a
+  separately hashed fixture that detects write-back using process I/O
+  counters. The fixture stopped the helper at 4,499,440,721 cumulative
+  written bytes, after staging 4,362,076,160 bytes and starting the
+  prepared replacement. The original streaming digest stayed unchanged.
+  The next invocation recovered the pending copy, published the complete
+  4,362,076,163-byte output, matched its streaming digest, and removed the
+  recovery payloads. The completed round trip peaked at 47,943,680 bytes
+  of runner working set. The logs, fixture hash, and matching executable
+  SHA-256 are retained under
+  `test/output/windows-qa/KidChatSandbox-20261221-mxc-recovery-io/`.
+  The provisioner confirmed release of the one idle workspace left by the
+  strict UI harness. Its cleanup receipt recorded zero retained volumes.
 
 ## 2026-12-18
 
@@ -303,29 +424,22 @@ trusted provisioning component. The installer ships without a VM, guest OS,
 or prebuilt disk image. The disposable Windows guest and its elevated probe
 task are part of QA.
 
-1. **Verify the first real app workspace edit.** Wire trusted volume
-   provisioning through the managed installation and normal MXC launcher.
-   On the disposable Windows x64 guest, approve a PowerShell command that edits
-   an existing project-relative file and verify that the app writes the change
-   back. Preserve the original project path in app receipts. Show a visible
-   compatibility notice explaining that workloads see the isolated absolute
-   path and should use relative project paths. Require validated volume and
-   file identity, keep the volume attached through descendant exit, and
-   verify that a refused scope launches neither Legacy nor host execution.
-   Use the [new-chat handoff](work-mode-mxc-next-milestone-handoff.md) for
-   implementation and acceptance criteria.
-2. **Complete scoped staging and write-back.** Support approved directories
+1. **Complete scoped staging and write-back.** Support approved directories
    and exact-file grants, creation, staged replacement, and concurrent edits.
-   Qualify crash recovery, cancellation, cleanup after descendants exit, and
-   stable private session TEMP across commands. Verify that approvals never
-   authorize an unreviewed replacement or sibling.
-3. **Qualify the frozen Windows x64 candidate.** Verify the installed path
+   Remove the 64 KiB input and output limit and the fixed 128 MiB staging
+   ceiling. Stream file contents with bounded memory and support file sizes up
+   to local filesystem and available storage limits. Qualify crash recovery,
+   cancellation, cleanup after descendants exit, and stable private session
+   TEMP across commands. Use the
+   [new-chat handoff](work-mode-mxc-next-milestone-handoff.md) for implementation
+   and acceptance criteria.
+2. **Qualify the frozen Windows x64 candidate.** Verify the installed path
    with projects on local NTFS and ReFS. Keep the existing confinement and
    identity tests active. Run the full strict native, bundled Electron Node,
    installed Python and real approval UI suite. Retain source and helper
    hashes with passing and failed reports. Follow the
    [Windows QA runbook](../../scripts/windows-qa/README.md).
-4. **Close the independent release gates.** Qualify real automatic Legacy
+3. **Close the independent release gates.** Qualify real automatic Legacy
    fallback when its disposable environment is available. Track Windows ARM64,
    native macOS and Linux, signing and updates, and the other
    [release acceptance checks](work-mode-release-acceptance.md) separately.

@@ -178,7 +178,9 @@ describe('main-owned trusted folders and backend selection', () => {
     expect(existsSync(file)).toBe(false)
     expect(describeFileAccess(file, 'write')).toEqual(capability)
     writeFileSync(file, 'existing content')
-    validateMxcFileWrite(capability)
+    if (process.platform === 'win32')
+      expect(() => validateMxcFileWrite(capability)).toThrow('changed before MXC admission')
+    validateMxcFileWrite(describeFileAccess(file, 'write'))
     expect(readFileSync(file, 'utf8')).toBe('existing content')
   })
   test('validation leaves reads and directory capabilities alone and does not create missing parents', () => {

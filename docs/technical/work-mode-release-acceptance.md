@@ -12,7 +12,7 @@ publish or deploy this source candidate.
 
 | Required release target | Current qualification |
 | --- | --- |
-| Windows/x64 | The managed single-file PowerShell UI milestone and both independent Legacy selection runs passed. The strict MXC source gate remains open at general filesystem admission and confinement. Packaged installation qualification remains open. |
+| Windows/x64 | The eight focused managed PowerShell desktop cases and both independent Legacy selection runs passed. The strict MXC source gate remains open at general filesystem admission and confinement. Packaged installation qualification remains open. |
 | Windows/ARM64 | Helpers were cross-built previously; actual ARM64 execution, policy/UI and package deployment unqualified. |
 | macOS/x64 | Actual enforcement/runtime/UI/signing/notarization/package deployment unqualified. |
 | macOS/ARM64 | Actual enforcement/runtime/UI/signing/notarization/package deployment unqualified. |
@@ -32,6 +32,19 @@ the source commit, platform, commands and outcome for each verification round in
   cancellation cases. The NSIS macros installed and removed the matching
   service in a disposable fixture. The signed all-users package lifecycle
   remains part of release qualification.
+- [x] Remove the 64 KiB input/output limit and fixed 128 MiB staging ceiling
+  for the managed PowerShell path. Desktop QA verified a materialized
+  140 MiB input with a larger output. The guest native fixture verified
+  a full transfer above 4 GiB, 64-bit offsets, a bounded capacity
+  refusal, and recovery after interruption during a large write-back.
+  Publication and recovery passed NTFS and ReFS fixture checks. Usable
+  storage and the filesystem and VHDX format govern capacity.
+  See the [next-milestone handoff](work-mode-mxc-next-milestone-handoff.md).
+- [x] Qualify the managed in-project PowerShell path with real desktop clicks
+  for exact-file edits, directory-granted creation, replacement, path
+  compatibility, concurrent edits, cancellation, and private session TEMP.
+  The focused run passed all eight cases and recorded the original working
+  directory, MXC backend and write-back counts.
 - [ ] Restore ordinary Windows MXC workspace reads and writes with enforceable
   filesystem confinement. Pass the existing native confinement cases and the
   separate identity lease suite, then pass strict Windows x64 source QA with

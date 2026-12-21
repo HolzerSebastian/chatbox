@@ -96,7 +96,7 @@ export function describeFileAccess(
       .update(JSON.stringify([1, policyIdentity, backend]))
       .digest('hex'),
     directoryIdentities: directoryIdentities(canonicalPath),
-    ...(access === 'read' && existsSync(canonicalPath) && statSync(canonicalPath).isFile()
+    ...((access === 'read' || backend === 'mxc') && existsSync(canonicalPath) && statSync(canonicalPath).isFile()
       ? { fileIdentity: resourceIdentity(canonicalPath) }
       : {}),
   }

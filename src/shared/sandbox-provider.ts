@@ -5,7 +5,7 @@
 
 export const DEFAULT_EXEC_TIMEOUT = 120_000
 export const MXC_PROJECT_PATH_NOTICE =
-  'MXC stages the approved file on a separate volume. Use a project-relative path because the original absolute project path cannot reach the staged copy.'
+  'MXC stages approved files on a separate volume. Use a project-relative path because the original absolute project path cannot reach the staged copy.'
 
 export const SANDBOX_EXEC_ERROR_CODES = {
   BASH_NOT_AVAILABLE: 'BASH_NOT_AVAILABLE',
@@ -16,6 +16,12 @@ export const SANDBOX_EXEC_ERROR_CODES = {
 
 export type SandboxExecErrorCode = (typeof SANDBOX_EXEC_ERROR_CODES)[keyof typeof SANDBOX_EXEC_ERROR_CODES]
 export type SandboxExecLanguage = 'node' | 'powershell' | 'bash'
+
+export interface WorkspaceWriteBack {
+  published: number
+  unchanged: number
+  refused: number
+}
 
 export interface SandboxExecResult {
   /** Supported Work Mode backend; `sandboxed` separately describes OS containment. */
@@ -29,6 +35,7 @@ export interface SandboxExecResult {
   /** Actual native backend reported by the runner. */
   backend?: 'mxc'
   pathNotice?: string
+  writeBack?: WorkspaceWriteBack
   /** Complete output streamed to disk when the inline preview is truncated. */
   outputFile?: string
   /** Only a confirmed pre-launch failure can be retried without risking duplicate side effects. */

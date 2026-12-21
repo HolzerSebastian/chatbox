@@ -1,8 +1,9 @@
 import { createHash } from 'node:crypto'
 import { realpathSync, statSync, lstatSync } from 'node:fs'
 import path from 'node:path'
+import type { FileAccessCapability } from '../../shared/work-mode-policy'
 import { describeFileAccess } from './file-access'
-import { classifyPowerShell, isLocalWindowsPath, mxcResourceIdentity } from './mxc'
+import { classifyPowerShell, isLocalWindowsPath, type MxcProjectEdit } from './mxc'
 import { effectiveSandboxBackend, getManagedWorkPolicy } from './preferences'
 
 export function assertCommandIdentity(params: Parameters<typeof describeCommandIdentity>[0], expected?: string): void {
@@ -40,7 +41,7 @@ export function describeCommandAuthorization(params: {
   const policyIdentity = { ...previousPolicyFields, ...(useLegacyWindowsSandbox ? { useLegacyWindowsSandbox } : {}) }
   const mode = params.executionMode === 'host' ? 'host' : effectiveSandboxBackend(undefined, policy)
   const projectEdit = mode === 'mxc' && params.shell === 'powershell'
-    ? reviewedProjectEdit(params.command, canonicalCwd)
+    ? reviewedProjectEdit(params.command, canonicalCwd) ?? scopedProjectEdit(canonicalCwd, [])
     : undefined
   const identity = createHash('sha256')
     .update(
@@ -59,22 +60,41 @@ export function describeCommandAuthorization(params: {
   return { identity, canonicalCwd, projectEdit }
 }
 
-export function reviewedProjectEdit(command: string, project: string, plan = classifyPowerShell(command, project)) {
-  const write = plan.operations.find(({ operation }) => operation === 'write')
-  if (plan.unknown || plan.destructive || !write ||
-      plan.operations.some(({ path: target }) => path.relative(write.path, target) !== ''))
-    return undefined
-  const relativePath = path.relative(project, write.path)
-  if (!relativePath || path.isAbsolute(relativePath) || relativePath === '..' || relativePath.startsWith('..\\') ||
-      relativePath.includes(':') || !isLocalWindowsPath(write.path))
-    return undefined
-  const file = lstatSync(write.path, { throwIfNoEntry: false })
-  if (!file?.isFile() || file.nlink !== 1 || file.size > 64 * 1024) return undefined
-  const review = describeFileAccess(write.path, 'write')
-  if (path.relative(write.path, review.canonicalPath) || !review.directoryIdentities) return undefined
-  return {
-    relativePath,
-    fileIdentity: mxcResourceIdentity(review.canonicalPath),
-    directoryIdentities: review.directoryIdentities,
+export function scopedProjectEdit(project: string, grants: FileAccessCapability[]): MxcProjectEdit | undefined {
+  const scopes: MxcProjectEdit['scopes'] = []
+  if (!grants.length)
+    return { scopes, directoryIdentities: describeFileAccess(project, 'read', true).directoryIdentities ?? {} }
+  const directoryIdentities: Record<string, string> = {}
+  for (const grant of grants) {
+    const relativePath = path.relative(project, grant.canonicalPath)
+    const directory = grant.resourceType === 'directory'
+    if ((!relativePath && !directory) || path.isAbsolute(relativePath) || relativePath === '..' ||
+        relativePath.startsWith('..\\') || relativePath.includes(':') ||
+        path.relative(grant.path, grant.canonicalPath)) return undefined
+    const parent = directory ? grant.canonicalPath : path.dirname(grant.canonicalPath)
+    if (!grant.directoryIdentities?.[parent.replaceAll('\\', '/').toLowerCase()]) return undefined
+    scopes.push({ relativePath, directory, writable: grant.access === 'write', fileIdentity: grant.fileIdentity ?? null })
+    Object.assign(directoryIdentities, grant.directoryIdentities)
   }
+  return { scopes, directoryIdentities }
+}
+
+export function reviewedProjectEdit(command: string, project: string, plan = classifyPowerShell(command, project)): MxcProjectEdit | undefined {
+  if (plan.unknown || plan.destructive) return undefined
+  const operations = new Map<string, { target: string; access: 'read' | 'write' }>()
+  for (const { path: target, operation } of plan.operations) {
+    const relative = path.relative(project, target)
+    if (path.isAbsolute(relative) || relative === '..' || relative.startsWith('..\\') ||
+        relative.includes(':') || !isLocalWindowsPath(target)) return undefined
+    const key = target.toLowerCase()
+    if (operation === 'write' || !operations.has(key)) operations.set(key, { target, access: operation })
+  }
+  const grants: FileAccessCapability[] = []
+  for (const { target, access } of operations.values()) {
+    const file = lstatSync(target, { throwIfNoEntry: false })
+    if ((file && !file.isDirectory() && (!file.isFile() || file.nlink !== 1)) || (!file && access === 'read'))
+      return undefined
+    grants.push(describeFileAccess(target, access, path.relative(project, target) === ''))
+  }
+  return scopedProjectEdit(project, grants)
 }

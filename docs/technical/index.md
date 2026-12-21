@@ -37,7 +37,7 @@
 | [Fast Model assessment quality](./work-mode-assessment-quality.md) | Luna/Nano comparison, unnecessary reviews, conservative grades and live token accounting |
 | [Work Mode release acceptance](./work-mode-release-acceptance.md) | Release blockers, disposable builder setup, candidate hashes and manual package acceptance |
 | [Windows MXC implementation progress](./work-mode-mxc-progress.md) | Filesystem confinement work and Windows x64 verification results |
-| [Windows MXC next-milestone handoff](./work-mode-mxc-next-milestone-handoff.md) | Implementation brief for provisioning a local workspace volume and verifying the first app-driven edit |
+| [Windows MXC next-milestone handoff](./work-mode-mxc-next-milestone-handoff.md) | Implementation brief for large-file streaming, scoped write-back, and Windows x64 qualification |
 | [构建与部署](./build-and-deployment.md) | 构建工具链、依赖管理、签名打包、CI/CD |
 | [自动更新系统](./auto-updater.md) | electron-updater 机制、状态管理、Feed URL Fallback、本地测试方法 |
 | [Sentry 错误上报](./sentry-error-reporting.md) | 错误覆盖范围、统一分类、采样降噪、去重与隐私规则 |

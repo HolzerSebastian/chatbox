@@ -49,9 +49,9 @@ Var /GLOBAL pid
       StrCpy $8 '$8 $$runner=Join-Path ([Environment]::GetFolderPath($\'ProgramFiles$\')) $\'${APP_FILENAME}\resources\mxc$\'; '
       StrCpy $8 '$8 $$expected=[char]34 + (Join-Path $$runner $\'KidChat.MxcRunner.exe$\') + [char]34 + $\' --workspace-volume-service$\'; '
       StrCpy $8 '$8 $$serviceKey=$\'HKLM:\SYSTEM\CurrentControlSet\Services\${KID_WORKSPACE_VOLUME_SERVICE}$\'; if((Get-ItemProperty -LiteralPath $$serviceKey).ImagePath -ne $$expected){exit 0}; '
-      StrCpy $8 '$8 $$image=Join-Path $$runner $\'workspace-volumes\workspace.vhdx$\'; if(Test-Path -LiteralPath $$image){exit 2}; '
+      StrCpy $8 '$8 $$storage=Join-Path $$runner $\'workspace-volumes$\'; if((Test-Path -LiteralPath $$storage) -and @(Get-ChildItem -LiteralPath $$storage -Filter $\'workspace*.vhdx$\' -Force).Count){exit 2}; '
       StrCpy $8 '$8 Stop-Service $$service; $$service.WaitForStatus($\'Stopped$\', [TimeSpan]::FromSeconds(65)); '
-      StrCpy $8 '$8 if(Test-Path -LiteralPath $$image){Start-Service $$service; exit 2}; & (Join-Path ([Environment]::SystemDirectory) $\'sc.exe$\') delete ${KID_WORKSPACE_VOLUME_SERVICE}; exit $$LASTEXITCODE'
+      StrCpy $8 '$8 if((Test-Path -LiteralPath $$storage) -and @(Get-ChildItem -LiteralPath $$storage -Filter $\'workspace*.vhdx$\' -Force).Count){Start-Service $$service; exit 2}; & (Join-Path ([Environment]::SystemDirectory) $\'sc.exe$\') delete ${KID_WORKSPACE_VOLUME_SERVICE}; exit $$LASTEXITCODE'
       nsExec::ExecToLog '"${KID_NATIVE_POWERSHELL}" -NoProfile -NonInteractive -Command "$8"'
       Pop $0
       ${If} $0 != 0

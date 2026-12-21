@@ -19,7 +19,7 @@ vi.mock('./mxc', () => ({
 }))
 vi.mock('../work-mode-policy', () => ({ readUnixManagedWorkPolicy: () => state.policy }))
 
-import { describeCommandIdentity } from './command-identity'
+import { describeCommandIdentity, reviewedProjectEdit } from './command-identity'
 
 let root: string
 beforeEach(() => {
@@ -81,5 +81,19 @@ describe('remembered exact command boundaries', () => {
     renameSync(file, path.join(root, 'displaced.txt'))
     writeFileSync(file, 'user edits leave the file identity intact')
     expect(describeCommandIdentity(request)).not.toBe(approved)
+  })
+
+  test.skipIf(process.platform !== 'win32')('MXC binds a large input and a missing output independently', () => {
+    const input = path.join(root, 'large.bin')
+    const output = path.join(root, 'new.bin')
+    writeFileSync(input, 'x'.repeat(192 * 1024))
+    state.operations = [{ operation: 'read', path: input }, { operation: 'write', path: output }]
+    const command = "Copy-Item -LiteralPath './large.bin' -Destination './new.bin'"
+    expect(reviewedProjectEdit(command, root)?.scopes).toEqual([
+      { relativePath: 'large.bin', fileIdentity: mockResourceIdentity(input), writable: false, directory: false },
+      { relativePath: 'new.bin', fileIdentity: null, writable: true, directory: false },
+    ])
+    writeFileSync(output, 'created after review')
+    expect(reviewedProjectEdit(command, root)?.scopes[1].fileIdentity).toBe(mockResourceIdentity(output))
   })
 })

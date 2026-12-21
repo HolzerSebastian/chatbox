@@ -9,5 +9,7 @@
   <ItemGroup>
     <ProjectReference Include="../../../native/mxc-runner/KidChat.MxcRunner.csproj" />
     <Compile Include="../../../native/mxc-runner/ConfinementScopeLease.cs" Link="ConfinementScopeLease.cs" />
+    <Compile Include="../../../native/mxc-runner/WorkspaceFileData.cs" Link="WorkspaceFileData.cs" />
+    <Compile Include="../../../native/mxc-runner/WorkspacePublication.cs" Link="WorkspacePublication.cs" />
   </ItemGroup>
 </Project>

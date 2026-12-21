@@ -64,7 +64,7 @@ import {
   readAttachmentSeedManifest,
   recordAttachmentSeed,
 } from './attachment-seed-store'
-import { describeCommandAuthorization } from './command-identity'
+import { describeCommandAuthorization, scopedProjectEdit } from './command-identity'
 import { buildSandboxStdinScript, stripCodesignNoise } from './exec-script'
 import { validateMxcFileWrite } from './file-access'
 import { buildSandboxReadScript } from './file-read'
@@ -72,6 +72,7 @@ import { getLoginShellPath } from './login-shell-env'
 import {
   cancelStagedMxc,
   classifyPowerShell,
+  closeMxcWorkspaceSession,
   isLocalWindowsPath,
   mxcRunnerPath,
   mxcSystemPaths,
@@ -136,6 +137,7 @@ interface WritePathValidationResult {
 
 interface SandboxSession {
   state: SandboxState
+  mxcWorkspaceSession?: string
   workingDirectory: string | null
   /** Private scratch storage, independent of the selected project directory. */
   temporaryDirectory: string | null
@@ -1188,13 +1190,18 @@ export async function execCode(params: {
   // $HOME itself write-free.
   const envOverrides: NodeJS.ProcessEnv = {}
   const approvedCommand = params.approvalSource === 'user' || params.approvalSource === 'persistent'
-  const projectEdit = params.stageApprovedProjectFile && authorization?.projectEdit && cwd && approvedCommand &&
-    !params.fileAccess && !params.fileAccesses?.length && session.workingDirectoryGrant &&
+  const scopedAccess = [...(params.fileAccess ? [params.fileAccess] : []), ...(params.fileAccesses ?? [])]
+  const implicitProjectEdit = params.stageApprovedProjectFile && authorization?.projectEdit && cwd && approvedCommand &&
+    session.workingDirectoryGrant &&
     path.relative(session.workingDirectoryGrant.canonicalRoot, authorization.canonicalCwd) === '' &&
     path.relative(authorization.canonicalCwd, cwd) === '' &&
     session.temporaryDirectory && path.relative(session.temporaryDirectory, cwd) !== ''
       ? authorization.projectEdit : undefined
+  const projectEdit = isWindows && !legacyWindows && params.language === 'powershell' && cwd && scopedAccess.length
+    ? scopedProjectEdit(path.resolve(cwd), scopedAccess)
+    : implicitProjectEdit
   if (projectEdit && cwd) {
+    session.mxcWorkspaceSession ??= randomUUID()
     const result = await runMxc({
       argv: [],
       script: buildSandboxStdinScript(params.code, 'powershell', process.execPath, false),
@@ -1205,7 +1212,7 @@ export async function execCode(params: {
       env: {},
       timeout,
       maxOutputBytes: params.maxOutputBytes,
-      projectEdit,
+      projectEdit: { ...projectEdit, session: session.mxcWorkspaceSession },
       onChild: (child) => {
         if (trackRunningChild(session, child, params.toolCallId)) terminateTrackedChild(child)
       },
@@ -1313,8 +1320,8 @@ export async function execCode(params: {
         stdout: '',
         stderr: 'Could not revalidate the approved file. Review the resource and current policy before trying again.',
         exitCode: 1,
-        errorCode: SANDBOX_EXEC_ERROR_CODES.SANDBOX_UNAVAILABLE,
-        launchFailed: true,
+        errorCode: SANDBOX_EXEC_ERROR_CODES.CONFINEMENT_SCOPE_REFUSED,
+        policyRefused: true,
       }
     }
     const result = await runMxc({
@@ -1916,8 +1923,18 @@ export async function resetSandbox(sessionId?: string): Promise<{ success: boole
   }
 
   try {
+    const children = session.mxcWorkspaceSession
+      ? [...session.runningChildren].map((child) => new Promise<void>((resolve) => {
+          child.once('close', () => resolve())
+          child.once('error', () => resolve())
+        }))
+      : []
     killRunningCommand(sessionId)
     sessions.delete(id)
+    if (session.mxcWorkspaceSession) {
+      await Promise.all(children)
+      await closeMxcWorkspaceSession(session.mxcWorkspaceSession)
+    }
     log.info(`Sandbox session ${id} reset`)
     return { success: true }
   } catch (error) {
@@ -1929,10 +1946,15 @@ export async function resetSandbox(sessionId?: string): Promise<{ success: boole
 }
 
 /** Reset all active sandbox sessions. Called on app quit to clean up. */
-export function resetAllSessions(): void {
+export function resetAllSessions(): Promise<void> | undefined {
   clearFailedCommandRetries()
   const ids = [...sessions.keys()]
+  const workspaces = []
   for (const id of ids) {
+    if (sessions.get(id)?.mxcWorkspaceSession) {
+      workspaces.push(resetSandbox(id))
+      continue
+    }
     try {
       killRunningCommand(id)
       sessions.delete(id)
@@ -1941,8 +1963,9 @@ export function resetAllSessions(): void {
     }
   }
   if (ids.length > 0) {
-    log.info(`Cleaned up ${ids.length} sandbox session(s) on quit`)
+    log.info(`Closing ${ids.length} sandbox session(s) on quit`)
   }
+  if (workspaces.length) return Promise.all(workspaces).then(() => undefined)
 }
 
 export function getStatus(sessionId?: string): SandboxStatus {

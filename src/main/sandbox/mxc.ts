@@ -5,7 +5,7 @@ import { createInterface } from 'node:readline'
 import { StringDecoder } from 'node:string_decoder'
 import { app } from 'electron'
 import type { ManagedWorkPolicy } from '../../shared/work-mode-policy'
-import { MXC_PROJECT_PATH_NOTICE, SANDBOX_EXEC_ERROR_CODES, type SandboxExecErrorCode } from '../../shared/sandbox-provider'
+import { MXC_PROJECT_PATH_NOTICE, SANDBOX_EXEC_ERROR_CODES, type SandboxExecErrorCode, type WorkspaceWriteBack } from '../../shared/sandbox-provider'
 import {
   DEFAULT_MANAGED_WORK_POLICY,
   ManagedWorkPolicySchema,
@@ -20,6 +20,20 @@ export function mxcRunnerPath(): string {
     : path.resolve(
         `native/mxc-runner/bin/Release/net10.0-windows/win-${process.arch === 'arm64' ? 'arm64' : 'x64'}/publish/KidChat.MxcRunner.exe`
       )
+}
+
+export async function closeMxcWorkspaceSession(session: string): Promise<void> {
+  const child = spawn(validatedRunner(true), ['--close-workspace-session', session], {
+    env: sanitizedWorkEnvironment(process.env),
+    detached: true,
+    stdio: 'ignore',
+    windowsHide: true,
+  })
+  child.unref()
+  await new Promise<void>((resolve, reject) => {
+    child.once('error', reject)
+    child.once('close', (code) => code === 0 ? resolve() : reject(new Error('MXC workspace session cleanup was not confirmed.')))
+  })
 }
 
 function validatedRunner(requireManagedInstallation = false): string {
@@ -227,6 +241,7 @@ export interface MxcResult {
   errorCode?: SandboxExecErrorCode
   backend?: 'mxc'
   pathNotice?: string
+  writeBack?: WorkspaceWriteBack
 }
 
 const stagedCancellations = new WeakMap<ChildProcess, () => void>()
@@ -251,6 +266,26 @@ export function mxcResourceIdentity(file: string): string {
   throw new Error('Native Windows resource identity is unavailable; review the local resource after repair')
 }
 
+export interface MxcProjectScope {
+  relativePath: string
+  fileIdentity: string | null
+  directory: boolean
+  writable: boolean
+}
+
+export interface MxcProjectEdit {
+  scopes: MxcProjectScope[]
+  directoryIdentities: Record<string, string>
+  session?: string
+}
+
+function readWriteBack(value: unknown): WorkspaceWriteBack | undefined {
+  if (!value || typeof value !== 'object') return undefined
+  const { published, unchanged, refused } = value as WorkspaceWriteBack
+  if ([published, unchanged, refused].every((count) => Number.isSafeInteger(count) && count >= 0))
+    return { published, unchanged, refused }
+}
+
 export function runMxc(params: {
   argv: string[]
   script: string
@@ -263,7 +298,7 @@ export function runMxc(params: {
   maxOutputBytes?: number
   onChild: (child: ChildProcess) => void
   reviewedIdentities?: Record<string, string>
-  projectEdit?: { relativePath: string; fileIdentity: string; directoryIdentities: Record<string, string> }
+  projectEdit?: MxcProjectEdit
 }): Promise<MxcResult> {
   const runner = validatedRunner(true)
   const reviewedIdentities: Record<string, string> = { ...params.reviewedIdentities }
@@ -283,7 +318,10 @@ export function runMxc(params: {
     environment: params.env,
     timeoutMs: params.timeout,
     reviewedIdentities,
-    projectEdit: params.projectEdit,
+    projectEdit: params.projectEdit && {
+      ...params.projectEdit,
+      recoveryDirectory: path.join(app.getPath('userData'), 'workspace-write-back'),
+    },
   })
   if (Buffer.byteLength(request) > 8_000_000) throw new Error('MXC launch request exceeds its size limit')
   return new Promise((resolve, reject) => {
@@ -305,8 +343,8 @@ export function runMxc(params: {
     const cancel = () => {
       if (!child.stdin.destroyed && !child.stdin.writableEnded) child.stdin.end('cancel\n')
     }
-    const timer = setTimeout(() => killProcessTree(child, 'SIGKILL'),
-      params.timeout + (params.projectEdit ? 145_000 : 15_000))
+    let timer: NodeJS.Timeout | undefined = params.projectEdit
+      ? undefined : setTimeout(() => killProcessTree(child, 'SIGKILL'), params.timeout + 15_000)
     const lines = createInterface({ input: child.stdout })
     const fail = () => {
       invalid = true
@@ -320,8 +358,13 @@ export function runMxc(params: {
           return
         }
         const frame = JSON.parse(line)
-        if (frame.type === 'started' && !started) started = true
-        else if (['stdout', 'stderr'].includes(frame.type) && started && typeof frame.data === 'string') {
+        const writeBack = readWriteBack(frame.writeBack)
+        if (frame.type === 'started' && !started) {
+          started = true
+          if (params.projectEdit) timer = setTimeout(cancel, params.timeout + 15_000)
+        } else if (frame.type === 'workload-stopped' && started && params.projectEdit) {
+          clearTimeout(timer)
+        } else if (['stdout', 'stderr'].includes(frame.type) && started && typeof frame.data === 'string') {
           const content = Buffer.from(frame.data, 'base64')
           if (frame.type === 'stdout') stdout += stdoutDecoder.write(content)
           else stderr += stderrDecoder.write(content)
@@ -335,11 +378,12 @@ export function runMxc(params: {
             stdout,
             stderr: stderr +
               (frame.timedOut ? '\nSandbox command timed out' : '') +
-              (frame.cancelled ? '\nMXC command cancelled. The project edit was discarded.' : '') +
+              (frame.cancelled ? '\nMXC command cancelled. Any files already published are recorded in the receipt.' : '') +
               (frame.writeBackRefused ? '\nMXC could not write back the staged edit because the approved file changed. No backend or host retry was attempted.' : ''),
             exitCode: frame.timedOut ? 124 : frame.exitCode,
             ...(started && frame.backend === 'mxc' ? { backend: 'mxc' as const } : {}),
             ...(frame.stagedWorkspace ? { pathNotice: MXC_PROJECT_PATH_NOTICE } : {}),
+            ...(writeBack ? { writeBack } : {}),
             ...(frame.writeBackRefused ? { policyRefused: true, errorCode: SANDBOX_EXEC_ERROR_CODES.CONFINEMENT_SCOPE_REFUSED } : {}),
           }
         } else if (frame.type === 'error' && typeof frame.launched === 'boolean') {
@@ -350,6 +394,10 @@ export function runMxc(params: {
             stdout,
             stderr: frame.code === 'WorkspaceCleanupIncomplete'
               ? `MXC workspace cleanup could not be confirmed. ${frame.applied ? 'The approved edit was written back. ' : ''}No backend or host retry was attempted.`
+              : frame.code === 'WorkspaceCapacityExceeded'
+              ? 'MXC ran out of local disk space. Free space and check the write-back receipt before trying again.'
+              : frame.code === 'WorkspaceRecoveryRequired'
+              ? 'An interrupted MXC write-back needs review. The recovery files were retained. No backend or host retry was attempted.'
               : policyRefused
               ? params.projectEdit
                 ? `MXC refused the staged project edit (${/^[a-z_]{1,80}$/.test(frame.reason ?? '') ? frame.reason : 'workspace_lease_failed'}). No backend or host retry was attempted.`
@@ -358,6 +406,7 @@ export function runMxc(params: {
             exitCode: 125,
             launchFailed: !policyRefused && !started && !frame.launched,
             ...(started && params.projectEdit ? { backend: 'mxc' as const, pathNotice: MXC_PROJECT_PATH_NOTICE } : {}),
+            ...(writeBack ? { writeBack } : {}),
             ...(policyRefused ? { policyRefused: true, errorCode: SANDBOX_EXEC_ERROR_CODES.CONFINEMENT_SCOPE_REFUSED } : {}),
           }
         } else fail()

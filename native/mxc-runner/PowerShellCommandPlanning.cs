@@ -110,6 +110,19 @@ static class PowerShellCommandPlanning
                     return Unknown();
                 continue;
             }
+            if (name is "copy-item" or "move-item")
+            {
+                var copy = Arguments(command, ["path", "literalpath", "destination"], ["force"]);
+                if (copy is null || copy.ContainsKey("path") && copy.ContainsKey("literalpath")) return Unknown();
+                var sourcePath = copy.GetValueOrDefault("literalpath") ?? copy.GetValueOrDefault("path") ?? copy.GetValueOrDefault("0");
+                var destination = copy.GetValueOrDefault("destination") ?? copy.GetValueOrDefault("1");
+                if (sourcePath is null || destination is null || sourcePath.IndexOfAny(['*', '?', '[', ']']) >= 0 ||
+                    destination.IndexOfAny(['*', '?', '[', ']']) >= 0 || copy.Keys.Count(k => int.TryParse(k, out _)) > 2)
+                    return Unknown();
+                operations.Add(new { operation = "read", path = Path.GetFullPath(sourcePath, cwd) });
+                operations.Add(new { operation = "write", path = Path.GetFullPath(destination, cwd) });
+                continue;
+            }
             var operation = name is "set-content" or "add-content" ? "write" : name is "get-content" or "get-childitem" ? "read" : null;
             if (operation is null) return Unknown();
             var arguments = Arguments(command,

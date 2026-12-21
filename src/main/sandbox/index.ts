@@ -15,10 +15,24 @@ export function registerSandboxHandlers(
   cleanupStaleSandboxDirs()
   cleanupStaleCommandOutputCaptures()
   // Kill running sandbox processes and clean up sessions on app quit
-  app.on('before-quit', cleanupSandboxResources)
+  let quitCleanup: Promise<void> | undefined
+  app.on('before-quit', (event) => {
+    if (quitCleanup) {
+      event.preventDefault()
+      return
+    }
+    quitCleanup = cleanupSandboxResources()
+    if (quitCleanup) {
+      event.preventDefault()
+      void quitCleanup.finally(() => {
+        quitCleanup = undefined
+        app.quit()
+      })
+    }
+  })
 }
 
-export function cleanupSandboxResources(): void {
+export function cleanupSandboxResources(): Promise<void> | undefined {
   stopSandboxHtmlPreviewServer()
-  resetAllSessions()
+  return resetAllSessions()
 }

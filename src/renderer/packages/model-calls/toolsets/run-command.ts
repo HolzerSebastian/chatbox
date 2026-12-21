@@ -1,4 +1,4 @@
-import type { SandboxProvider } from '@shared/sandbox-provider'
+import type { SandboxProvider, WorkspaceWriteBack } from '@shared/sandbox-provider'
 import type { CommandApprovalMode, RunCommandShell } from '@shared/types/command-execution'
 import type { UserExecApprovalSource } from '@shared/types/user-exec'
 import { validatedToolSchema } from '@shared/validated-tool-schema'
@@ -56,6 +56,7 @@ interface RunCommandResult {
   executionMode?: 'sandbox' | 'legacy' | 'host'
   backend?: 'mxc'
   pathNotice?: string
+  writeBack?: WorkspaceWriteBack
   success: boolean
   exitCode: number | null
   stdout: string
@@ -90,6 +91,9 @@ function formatRunCommandOutput(output: unknown): string {
   if (typeof record?.sandboxed === 'boolean') sections.push(`OS sandbox: ${record.sandboxed ? 'enabled' : 'not used'}`)
   if (cwd) sections.push(`Working directory: ${cwd}`)
   if (pathNotice) sections.push(pathNotice)
+  const writeBack = asRecord(record?.writeBack)
+  if (writeBack)
+    sections.push(`Write-back published ${numberField(writeBack, 'published')} files, left ${numberField(writeBack, 'unchanged')} unchanged, and refused ${numberField(writeBack, 'refused')}.`)
   if (stdout) sections.push(`Stdout:\n${stdout}`)
   if (stderr) sections.push(`Stderr:\n${stderr}`)
   if (!stdout && !stderr) sections.push('(no output)')
@@ -370,7 +374,8 @@ ${executionGuidance}
                   : 'Command-specific authorization is required. Folder trust does not approve unknown effects or script execution.',
                 false,
                 cwd,
-                commandApprovalPolicy(assessment)
+                commandApprovalPolicy(assessment),
+                plan?.projectPathNotice
               ),
               assessment
             )
@@ -475,6 +480,7 @@ ${executionGuidance}
               cwd: executedCwd,
               ...(result.backend ? { backend: result.backend } : {}),
               ...(result.pathNotice ? { pathNotice: result.pathNotice } : {}),
+              ...(result.writeBack ? { writeBack: result.writeBack } : {}),
               executionMode: result.executionMode ?? (result.sandboxed === false ? 'legacy' : 'sandbox'),
               sandboxed: result.sandboxed ?? true,
               ...(output.outputFile ? { outputFile: output.outputFile } : {}),

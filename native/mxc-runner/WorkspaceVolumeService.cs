@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Buffers.Binary;
 using System.Diagnostics;
 using System.IO.Pipes;
 using System.Runtime.InteropServices;
@@ -7,11 +8,15 @@ using System.Security.Principal;
 using System.Text;
 
 // The service protocol has no path, executable, disk identifier or command fields.
-// A connection can lease the single app-owned disk and release that same disk.
+// A connection can lease an app-owned disk with a minimum input size and
+// release that same disk. An opaque session ID keeps private TEMP attached.
 internal static class WorkspaceVolumeService
 {
     internal const string Name = "KidChatWorkspaceVolume";
-    internal const byte Allocate = 1, Release = 2, Released = 3;
+    internal const byte Allocate = 4, Release = 2, Released = 3, Allocated = 5, InsufficientCapacity = 6,
+        EndSession = 7, WorkloadStarting = 8, WorkloadStopped = 9, WorkloadStoppedConfirmed = 10;
+    private const long MiB = 1024 * 1024;
+    private const long MaximumVhdxMiB = 64 * 1024 * 1024;
     internal static readonly SecurityIdentifier SystemSid = new(WellKnownSidType.LocalSystemSid, null);
     private static readonly SecurityIdentifier Administrators = new(WellKnownSidType.BuiltinAdministratorsSid, null);
     private static readonly SecurityIdentifier Interactive = new(WellKnownSidType.InteractiveSid, null);
@@ -30,13 +35,13 @@ internal static class WorkspaceVolumeService
         return 0;
     }
 
-    internal static NamedPipeClientStream Connect()
+    internal static NamedPipeClientStream Connect(int waitMs = 2500)
     {
         var pipe = new NamedPipeClientStream(".", Name, ClientRights, PipeOptions.Asynchronous,
             TokenImpersonationLevel.Identification, HandleInheritability.None);
         try
         {
-            pipe.Connect(2500);
+            pipe.Connect(waitMs);
             if (!SystemSid.Equals(pipe.GetAccessControl().GetOwner(typeof(SecurityIdentifier))))
                 throw new IOException("The workspace provisioner pipe has an unexpected owner.");
             return pipe;
@@ -118,10 +123,15 @@ internal static class WorkspaceVolumeService
         => acl.AddAccessRule(new(sid, rights, InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit,
             PropagationFlags.None, AccessControlType.Allow));
 
+    private sealed record SessionDisk(SecurityIdentifier Owner, string Image, string Root, string VolumeName)
+    {
+        internal bool WorkloadMayBeAlive { get; set; }
+    }
+
     private static async Task Serve(NamedPipeServerStream pipe, string storage, CancellationToken stopping)
     {
-        var image = Path.Combine(storage, "workspace.vhdx");
-        var request = new byte[1];
+        var sessions = new Dictionary<Guid, SessionDisk>();
+        var request = new byte[1 + 16 + sizeof(long)];
         while (!stopping.IsCancellationRequested)
         {
             await pipe.WaitForConnectionAsync(stopping);
@@ -129,34 +139,77 @@ internal static class WorkspaceVolumeService
             {
                 using var handshake = CancellationTokenSource.CreateLinkedTokenSource(stopping);
                 handshake.CancelAfter(TimeSpan.FromSeconds(5));
-                if (await pipe.ReadAsync(request, handshake.Token) != 1 || request[0] != Allocate) continue;
+                if (await pipe.ReadAsync(request.AsMemory(0, 1), handshake.Token) != 1 ||
+                    request[0] is not (Allocate or EndSession)) continue;
+                var operation = request[0];
+                await pipe.ReadExactlyAsync(request.AsMemory(1), handshake.Token);
+                var session = new Guid(request.AsSpan(1, 16));
+                var inputBytes = BinaryPrimitives.ReadInt64LittleEndian(request.AsSpan(17));
+                if (inputBytes < 0 || (operation == EndSession && session == Guid.Empty)) continue;
                 SecurityIdentifier? user = null;
                 pipe.RunAsClient(() => {
                     using var client = WindowsIdentity.GetCurrent(true);
                     if (client is not null && new WindowsPrincipal(client).IsInRole(Interactive)) user = client.User;
                 });
                 if (user is null) continue;
-                if (Path.Exists(image)) throw new IOException("An earlier workspace disk needs administrator review.");
+                sessions.TryGetValue(session, out var disk);
+                if (disk is not null && (!disk.Owner.Equals(user) || disk.WorkloadMayBeAlive)) continue;
+                if (operation == EndSession)
+                {
+                    if (disk is not null) await RemoveSession(session, disk);
+                    else if (Path.Exists(ImagePath(storage, session)))
+                        throw new IOException("An earlier workspace disk needs administrator review.");
+                    await SendTerminalReply(pipe, Released, stopping);
+                    continue;
+                }
 
-                string root;
                 try
                 {
-                    root = await RunStorage(image, provision: true);
-                    PrepareVolume(root, user);
+                    WorkspaceCapacityException.Check(storage, inputBytes);
+                    if (disk is null)
+                    {
+                        disk = await Provision(storage, session, user, inputBytes);
+                        sessions.Add(session, disk);
+                    }
+                    if (StagedProjectEdit.GetVolumeName(disk.Root) != disk.VolumeName)
+                        throw new IOException("The workspace volume changed during its lease.");
+                    WorkspaceCapacityException.Check(disk.Root, inputBytes);
                 }
-                catch
+                catch (WorkspaceCapacityException)
                 {
-                    // Admission has not received the drive. No workload can be using this lease.
-                    await Clean(image);
-                    throw;
+                    await SendTerminalReply(pipe, InsufficientCapacity, stopping);
+                    continue;
                 }
-
-                // Once delivered, retain the disk on lost contact. Only an explicit release
-                // after MXC termination can unmount it. The fixed slot bounds crash leftovers.
-                await pipe.WriteAsync(Encoding.ASCII.GetBytes(root + StagedProjectEdit.GetVolumeName(root)), stopping);
-                if (await pipe.ReadAsync(request, stopping) != 1 || request[0] != Release) continue;
-                await Clean(image);
-                await pipe.WriteAsync(new byte[] { Released }, stopping);
+                try
+                {
+                    await pipe.WriteAsync(Encoding.ASCII.GetBytes((char)Allocated + disk.Root + disk.VolumeName), stopping);
+                    while (await pipe.ReadAsync(request.AsMemory(0, 1), stopping) == 1)
+                    {
+                        if (request[0] == WorkloadStarting && !disk.WorkloadMayBeAlive) disk.WorkloadMayBeAlive = true;
+                        else if (request[0] == WorkloadStopped && disk.WorkloadMayBeAlive)
+                        {
+                            disk.WorkloadMayBeAlive = false;
+                            if (StagedProjectEdit.GetVolumeName(disk.Root) != disk.VolumeName)
+                                throw new IOException("The workspace volume changed during execution.");
+                            var exhausted = new DriveInfo(disk.Root).AvailableFreeSpace == 0 ||
+                                new DriveInfo(Path.GetPathRoot(storage)!).AvailableFreeSpace == 0;
+                            await pipe.WriteAsync(new byte[] { exhausted ? InsufficientCapacity : WorkloadStoppedConfirmed }, stopping);
+                        }
+                        else if (request[0] == Release && !disk.WorkloadMayBeAlive)
+                        {
+                            if (session == Guid.Empty) await RemoveSession(session, disk);
+                            await SendTerminalReply(pipe, Released, stopping);
+                            break;
+                        }
+                        else break;
+                    }
+                }
+                finally
+                {
+                    // Loss of contact during MXC execution retains the volume.
+                    if (session == Guid.Empty && !disk.WorkloadMayBeAlive && sessions.ContainsKey(session))
+                        await RemoveSession(session, disk);
+                }
             }
             catch (OperationCanceledException) when (!stopping.IsCancellationRequested) { }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException or Win32Exception)
@@ -165,12 +218,78 @@ internal static class WorkspaceVolumeService
             }
             finally { pipe.Disconnect(); }
         }
+
+        async Task RemoveSession(Guid id, SessionDisk disk)
+        {
+            await Clean(disk.Image);
+            sessions.Remove(id);
+        }
+    }
+
+    private static string ImagePath(string storage, Guid session) =>
+        Path.Combine(storage, session == Guid.Empty ? "workspace.vhdx" : $"workspace-{session:N}.vhdx");
+
+    private static async Task SendTerminalReply(NamedPipeServerStream pipe, byte reply, CancellationToken stopping)
+    {
+        await pipe.WriteAsync(new byte[] { reply }, stopping);
+        // DisconnectNamedPipe can discard a reply before the client posts
+        // its read. The client closes the connection after reading the reply.
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(stopping);
+        timeout.CancelAfter(TimeSpan.FromSeconds(5));
+        try
+        {
+            if (await pipe.ReadAsync(new byte[1], timeout.Token) != 0)
+                throw new IOException("Unexpected request after the workspace reply.");
+        }
+        catch (OperationCanceledException) when (!stopping.IsCancellationRequested) { }
+    }
+
+    private static async Task<SessionDisk> Provision(string storage, Guid session, SecurityIdentifier user, long inputBytes)
+    {
+        var image = ImagePath(storage, session);
+        if (Path.Exists(image)) throw new IOException("An earlier workspace disk needs administrator review.");
+        var drive = new DriveInfo(Path.GetPathRoot(storage)!);
+        var size = drive.TotalSize;
+        // The dynamic image can use space freed while the session is active.
+        // Its logical size is bounded by the host volume and the VHDX format.
+        var maximumMiB = Math.Min(MaximumVhdxMiB, (size - size / 512) / MiB - 32);
+        if (maximumMiB < 64 || inputBytes > maximumMiB * MiB || drive.AvailableFreeSpace < 32 * MiB)
+            throw new WorkspaceCapacityException();
+        try
+        {
+            var root = await RunStorage(image, maximumMiB);
+            var volumeName = StagedProjectEdit.GetVolumeName(root);
+            PrepareVolume(root, user);
+            if (StagedProjectEdit.GetVolumeName(root) != volumeName)
+                throw new IOException("The workspace volume changed during provisioning.");
+            WorkspaceCapacityException.Check(root, inputBytes);
+            return new(user, image, root, volumeName);
+        }
+        catch
+        {
+            await Clean(image);
+            throw;
+        }
+    }
+
+    internal static async Task CloseSession(Guid session)
+    {
+        if (session == Guid.Empty) throw new ArgumentException("Missing workspace session.");
+        using var pipe = Connect(60_000);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(65));
+        var request = new byte[1 + 16 + sizeof(long)];
+        request[0] = EndSession;
+        session.TryWriteBytes(request.AsSpan(1, 16));
+        await pipe.WriteAsync(request, timeout.Token);
+        var status = new byte[1];
+        await pipe.ReadExactlyAsync(status, timeout.Token);
+        if (status[0] != Released) throw new IOException("The workspace session release was not confirmed.");
     }
 
     private static async Task Clean(string image)
     {
         if (!File.Exists(image)) return;
-        await RunStorage(image, provision: false);
+        await RunStorage(image);
         File.Delete(image);
     }
 
@@ -193,12 +312,11 @@ internal static class WorkspaceVolumeService
         new DirectoryInfo(Path.Combine(root, "temp")).Create(rootAcl);
     }
 
-    private static async Task<string> RunStorage(string image, bool provision)
+    private static async Task<string> RunStorage(string image, long? maximumMiB = null)
     {
-        // The only interpolated value is a single-quoted path under protected Program Files.
-        // Storage cmdlets act on the exact disk object associated with that image.
+        // Script inputs are a protected service-owned path and a service-calculated size.
         var script = "$ErrorActionPreference = 'Stop'\n$image = '" + image.Replace("'", "''") + "'\n" +
-            (provision ? ProvisionScript : CleanupScript);
+            (maximumMiB is long size ? FormattableString.Invariant($"$maximumMiB = {size}\n") + ProvisionScript : CleanupScript);
         var system = Environment.SystemDirectory;
         var powershellDirectory = Path.Combine(system, "WindowsPowerShell", "v1.0");
         var start = new ProcessStartInfo(Path.Combine(powershellDirectory, "powershell.exe"))
@@ -239,7 +357,7 @@ internal static class WorkspaceVolumeService
         $recipe = Join-Path ([IO.Path]::GetDirectoryName($image)) 'create-disk.txt'
         try {
             [IO.File]::WriteAllLines($recipe, @(
-                ('create vdisk file="{0}" maximum=128 type=expandable' -f $image)
+                ('create vdisk file="{0}" maximum={1} type=expandable' -f $image, $maximumMiB)
                 ('select vdisk file="{0}"' -f $image)
                 'attach vdisk'
             ), [Text.Encoding]::Default)
@@ -249,7 +367,7 @@ internal static class WorkspaceVolumeService
         $diskImage = Get-DiskImage -ImagePath $image
         $disks = @($diskImage | Get-Disk)
         if (!$diskImage.Attached -or $disks.Count -ne 1 -or $disks[0].PartitionStyle -ne 'RAW' -or
-            $disks[0].Size -ne 128MB -or $disks[0].BusType -ne 'File Backed Virtual') { throw 'Unexpected workspace disk identity' }
+            $disks[0].Size -ne ($maximumMiB * 1MB) -or $disks[0].BusType -ne 'File Backed Virtual') { throw 'Unexpected workspace disk identity' }
         $letter = @('E','F','G','H','X','Y','Z') | Where-Object {
             $candidate = [string]$_
             !([IO.DriveInfo]::GetDrives() | Where-Object Name -eq ($candidate + ':\'))

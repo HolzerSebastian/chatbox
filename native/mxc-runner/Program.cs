@@ -28,6 +28,9 @@ async Task Forward(Stream? stream, string channel)
 
 bool launched = false;
 bool stagedLaunch = false;
+Task? cancellation = null;
+WorkspaceWriteBack? writeBack = null;
+WorkspaceCleanupException? additionalCleanupFailure = null;
 try
 {
     if (args is ["--system-paths"])
@@ -76,6 +79,10 @@ try
     {
         await Emit(new { identity = ConfinementScopeLease.ReadIdentity(identityPath) }); return 0;
     }
+    if (args is ["--close-workspace-session", var sessionId] && Guid.TryParseExact(sessionId, "D", out var session))
+    {
+        await WorkspaceVolumeService.CloseSession(session); return 0;
+    }
     if (args is [("--review-deletion" or "--commit-deletion")])
     {
         var deletion = JsonSerializer.Deserialize<BoundDeletion.Request>(await Console.In.ReadLineAsync() ?? "", json)
@@ -115,9 +122,15 @@ try
     if (Encoding.UTF8.GetByteCount(line) > 8_000_000) throw new IOException("Launch request too large");
     var input = JsonSerializer.Deserialize<LaunchRequest>(line, json) ?? throw new IOException("Invalid launch request");
     stagedLaunch = input.ProjectEdit is not null;
+    if (stagedLaunch) cancellation = Task.Run(() => Console.In.ReadLine());
     var exit = await RunWorkload(input);
     await Emit(new { type = "result", exitCode = exit.ExitCode, timedOut = exit.TimedOut, cancelled = exit.Cancelled,
-        writeBackRefused = exit.WriteBackRefused, backend = "mxc", stagedWorkspace = stagedLaunch });
+        writeBackRefused = exit.WriteBackRefused, writeBack, backend = "mxc", stagedWorkspace = stagedLaunch });
+    return 0;
+}
+catch (OperationCanceledException) when (cancellation?.IsCompleted == true)
+{
+    await Emit(new { type = "result", exitCode = 125, cancelled = true, writeBack, backend = "mxc", stagedWorkspace = true });
     return 0;
 }
 catch (Exception error)
@@ -126,22 +139,44 @@ catch (Exception error)
     if (error is ManagedPolicyValidationException policyError)
         await Emit(new { type = "error", launched, code = "ManagedPolicyValidation", reason = policyError.Reason, path = policyError.ResourcePath });
     else if (error is ConfinementScopeRefusedException scopeError)
-        await Emit(new { type = "error", launched, code = "ConfinementScopeRefused", reason = scopeError.Reason });
+        await Emit(new { type = "error", launched, code = "ConfinementScopeRefused", reason = scopeError.Reason, writeBack });
     else if (error is WorkspaceCleanupException cleanup)
-        await Emit(new { type = "error", launched, code = "WorkspaceCleanupIncomplete", applied = cleanup.Applied });
+        await Emit(new { type = "error", launched, code = "WorkspaceCleanupIncomplete", applied = cleanup.Applied, writeBack,
+            failureKind = cleanup.InnerException?.GetType().Name, status = cleanup.InnerException?.HResult });
+    else if (error is WorkspaceRecoveryException)
+        await Emit(new { type = "error", launched, code = "WorkspaceRecoveryRequired", writeBack });
+    else if (error is IOException io && WorkspaceCapacityException.IsDiskFull(io))
+        await Emit(new { type = "error", launched, code = "WorkspaceCapacityExceeded", writeBack });
     else
-        await Emit(new { type = "error", launched, code = error is MxcException mxc ? mxc.Code.ToString() : error.GetType().Name });
+        await Emit(new { type = "error", launched, code = error is MxcException mxc ? mxc.Code.ToString() : error.GetType().Name,
+            writeBack, status = error.HResult, operation = error.Data["workspaceOperation"],
+            cleanupIncomplete = additionalCleanupFailure is not null });
     return 1;
 }
 
 async Task<(int ExitCode, bool TimedOut, bool Cancelled, bool WriteBackRefused)> RunWorkload(LaunchRequest input)
 {
-    var cancellation = input.ProjectEdit is null ? null : Task.Run(() => Console.In.ReadLine());
+    if (cancellation?.IsCompleted == true) return (125, false, true, false);
     using var scopeLease = input.ProjectEdit is null
         ? ConfinementScopeLease.Acquire(input.ReadonlyPaths, input.ReadwritePaths,
             input.ReviewedIdentities ?? new Dictionary<string, string>())
         : null;
-    using var staged = input.ProjectEdit is null ? null : await StagedProjectEdit.Open(input.WorkingDirectory, input.ProjectEdit);
+    var staged = input.ProjectEdit is null ? null : await StagedProjectEdit.Open(input.WorkingDirectory, input.ProjectEdit, cancellation!);
+    Exception? executionError = null;
+    try { return await RunInContainer(input, staged); }
+    catch (Exception error) { executionError = error; throw; }
+    finally
+    {
+        try { staged?.Dispose(); }
+        catch (WorkspaceCleanupException cleanup) when (executionError is not null)
+        {
+            additionalCleanupFailure = cleanup;
+        }
+    }
+}
+
+async Task<(int ExitCode, bool TimedOut, bool Cancelled, bool WriteBackRefused)> RunInContainer(LaunchRequest input, StagedProjectEdit? staged)
+{
     if (cancellation?.IsCompleted == true) return (125, false, true, false);
     var script = input.Script;
     var command = input.Command;
@@ -232,9 +267,18 @@ async Task<(int ExitCode, bool TimedOut, bool Cancelled, bool WriteBackRefused)>
             }
         }
     }
-    staged?.WorkloadStopped();
+    if (staged is not null)
+    {
+        await staged.WorkloadStopped();
+        await Emit(new { type = "workload-stopped" });
+    }
     if (cancellation?.IsCompleted == true) return (125, false, true, false);
-    var refused = staged is not null && result.ExitCode == 0 && !result.TimedOut && !staged.TryWriteBack(cancellation!);
+    bool refused = false;
+    if (staged is not null && result.ExitCode == 0 && !result.TimedOut)
+    {
+        try { refused = !staged.TryWriteBack(cancellation!); }
+        finally { writeBack = staged.Outcome; }
+    }
     if (refused && cancellation?.IsCompleted == true) return (125, false, true, false);
     return (refused ? 125 : result.ExitCode, result.TimedOut, false, refused);
 }

@@ -125,7 +125,8 @@ export function registerSandboxIPCHandlers(
       const project = params.sessionId ? getSessionWorkingDirectory(params.sessionId) : null
       const projectPathNotice = backend === 'mxc' && project &&
         path.relative(project, params.cwd) === '' &&
-        operations.every((item) => item.tier === 'workspace') && reviewedProjectEdit(params.command, project, plan)
+        params.shell !== 'bash' &&
+        (plan.unknown || (operations.every((item) => item.tier === 'workspace') && reviewedProjectEdit(params.command, project, plan)))
           ? MXC_PROJECT_PATH_NOTICE : undefined
       return {
         ...plan,

@@ -7,6 +7,12 @@ using Microsoft.Mxc.Sdk.V1;
 
 if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException();
 
+if (args is ["--managed-publication-check", var testRoot])
+{
+    ManagedPublicationChecks.Run(testRoot);
+    return;
+}
+
 var temp = new DirectoryInfo(Path.GetFullPath(Path.GetTempPath()));
 var drive = new DriveInfo(Path.GetPathRoot(temp.FullName)!);
 if (drive.DriveType != DriveType.Fixed || !drive.DriveFormat.Equals("NTFS", StringComparison.OrdinalIgnoreCase))
