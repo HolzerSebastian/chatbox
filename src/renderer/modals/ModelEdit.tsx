@@ -3,13 +3,13 @@ import { Button, Checkbox, Flex, Loader, NumberInput, Stack, Text, TextInput, Un
 import { TestId } from '@shared/automation/testids'
 import { SystemProviders } from '@shared/defaults'
 import { CLAUDE_IMAGE_OUTPUT_UNSUPPORTED } from '@shared/models/image-api-error'
-import { withResolvedModelApiStyle } from '@shared/providers/api-style'
 import {
   API_STYLE_BY_PROVIDER_TYPE,
   CUSTOM_API_TYPE_NAMES,
   type CustomProviderApiType,
   providerTypeFromApiStyle,
   settingsWithModelApiStyle,
+  withResolvedModelApiStyle,
 } from '@shared/providers/api-style'
 import type { ModelEditValues } from '@shared/providers/model-config'
 import type { ProviderModelInfo } from '@shared/types'
@@ -39,13 +39,6 @@ const ModelEdit = NiceModal.create((props: ModelEditProps) => {
   const customProviderType = useSettingsStore(
     (state) => state.customProviders?.find((provider) => provider.id === props.providerId)?.type
   )
-  const apiStyle = withResolvedModelApiStyle(
-    { ...props.model, modelId },
-    {
-      providerId: props.providerId,
-      providerType: customProviderType ?? SystemProviders().find((provider) => provider.id === props.providerId)?.type,
-    }
-  ).apiStyle
   const [contextWindow, setContextWindow] = useState<number | undefined>(props.model?.contextWindow)
   const [maxOutput, setMaxOutput] = useState<number | undefined>(props.model?.maxOutput)
   const apiTypes = props.apiTypes ?? []
@@ -63,6 +56,13 @@ const ModelEdit = NiceModal.create((props: ModelEditProps) => {
   const editedApiStyle = (selected: CustomProviderApiType | undefined) =>
     selected && selected !== primaryApiType ? API_STYLE_BY_PROVIDER_TYPE[selected] : undefined
 
+  const apiStyle = withResolvedModelApiStyle(
+    { ...props.model, modelId, apiStyle: apiType ? API_STYLE_BY_PROVIDER_TYPE[apiType] : props.model?.apiStyle },
+    {
+      providerId: props.providerId,
+      providerType: customProviderType ?? SystemProviders().find((provider) => provider.id === props.providerId)?.type,
+    }
+  ).apiStyle
   const discardTestResults = () => {
     testRun.current += 1
     const added = testAddedCapabilities.current

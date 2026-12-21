@@ -1,7 +1,8 @@
 import { supportsImageModelPurpose, supportsImageReferenceInput } from '@chatbox/core/application/image-generation'
 import { throwAbortErrorIfAborted } from '@chatbox/core/utils/abort'
 import { getAcceptedImageBackgroundTaskResult } from '@shared/image-background-task-result'
-import { type ImageGeneration, ModelProviderEnum, ModelProviderType } from '@shared/types'
+import { resolveCustomProviderRoute } from '@shared/providers/api-style'
+import { type ImageGeneration, ModelProviderEnum } from '@shared/types'
 import { requestAppActionApproval } from '@/packages/app-action-approval'
 import { type AvailableImageModel, getAvailableImageModels } from '@/packages/image-model-catalog'
 import storage from '@/storage'
@@ -358,12 +359,20 @@ async function generateImage(context: ChatboxCliCommandContext): Promise<Record<
       if (referenceImages.length === 0) return supportsPromptOnlyGeneration(model)
       if (!supportsImageModelPurpose(model, 'editing')) return false
       const custom = settings.customProviders?.find((provider) => provider.id === model.provider)
+      const providerSettings = settings.providers?.[model.provider]
+      const providerType = custom
+        ? resolveCustomProviderRoute({
+            primaryType: custom.type,
+            providerSetting: providerSettings,
+            apiHost: '',
+            apiPath: '',
+            model: providerSettings?.models?.find((configured) => configured.modelId === model.modelId) ?? {
+              modelId: model.modelId,
+            },
+          }).type
+        : undefined
       return (
-        supportsImageReferenceInput(
-          model,
-          model.capabilities,
-          custom?.type ?? (custom ? ModelProviderType.OpenAI : undefined)
-        ) &&
+        supportsImageReferenceInput(model, model.capabilities, providerType) &&
         referenceImages.length >= (model.capabilities?.inputReferences?.min ?? 0) &&
         referenceImages.length <= (model.capabilities?.inputReferences?.max ?? 16)
       )

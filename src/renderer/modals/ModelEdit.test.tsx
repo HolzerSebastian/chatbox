@@ -3,6 +3,7 @@
 import NiceModal from '@ebay/nice-modal-react'
 import { MantineProvider } from '@mantine/core'
 import { settings as defaultSettings } from '@shared/defaults'
+import { CLAUDE_IMAGE_OUTPUT_UNSUPPORTED } from '@shared/models/image-api-error'
 import { ModelProviderType, type ProviderModelInfo, type Settings } from '@shared/types'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import type { ButtonHTMLAttributes, ReactNode } from 'react'
@@ -17,7 +18,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock('@/utils/model-tester', () => ({ testModelCapabilities: mocks.testModel }))
 vi.mock('@/stores/settingsStore', () => ({
   settingsStore: { getState: () => mocks.settings },
-  useSettingsStore: (selector: (state: typeof mocks.settings) => unknown) => selector(mocks.settings),
+  useSettingsStore: (select: (settings: Settings) => unknown) => mocks.settings && select(mocks.settings),
 }))
 vi.mock('@/platform', () => ({ default: { getConfig: async () => ({ uuid: 'test' }) } }))
 vi.mock('@/adapters', () => ({ createModelDependencies: async () => ({}) }))
@@ -133,6 +134,17 @@ describe('ModelEdit model test', () => {
     await waitFor(() => expect(mocks.testModel).toHaveBeenCalledTimes(1))
     expect(testedModels()).toEqual([{ ...savedModel, apiStyle: 'anthropic' }])
     expect(mocks.settings?.providers?.relay?.models).toEqual([savedModel])
+  })
+
+  test('updates image compatibility guidance when the API format changes', async () => {
+    open({ ...savedModel, type: 'image' })
+    const apiMode = await apiModeSelect()
+
+    expect(screen.queryByText(CLAUDE_IMAGE_OUTPUT_UNSUPPORTED)).toBeNull()
+    fireEvent.change(apiMode, { target: { value: ModelProviderType.Claude } })
+    expect(screen.getByText(CLAUDE_IMAGE_OUTPUT_UNSUPPORTED)).toBeTruthy()
+    fireEvent.change(apiMode, { target: { value: ModelProviderType.OpenAI } })
+    expect(screen.queryByText(CLAUDE_IMAGE_OUTPUT_UNSUPPORTED)).toBeNull()
   })
 
   test('tests a new model with the API format selected in the form', async () => {

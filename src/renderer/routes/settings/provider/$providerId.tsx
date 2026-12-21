@@ -15,7 +15,6 @@ import {
 import { TestId } from '@shared/automation/testids'
 import { SystemProviders } from '@shared/defaults'
 import { type OAuthProviderInfo, toOAuthProviderId, toOAuthSettingsProviderId } from '@shared/oauth'
-import { fetchImageModelCatalog } from '@shared/providers/definitions/models/image-model-catalog-api'
 import {
   asCustomProviderApiType,
   CUSTOM_API_TYPE_NAMES,
@@ -24,8 +23,10 @@ import {
   customProviderApiTypes,
   customProviderEndpointTypes,
 } from '@shared/providers/api-style'
+import { fetchImageModelCatalog } from '@shared/providers/definitions/models/image-model-catalog-api'
 import {
   applyModelEdit,
+  applyReportedModelFacts,
   type ModelEditValues,
   NEW_MODEL_EDIT_VALUES,
   withConfirmedCapabilities,
@@ -453,7 +454,10 @@ function ProviderSettings({ providerId }: { providerId: string }) {
         const savedModels = providerSettings?.models
         if (savedModels) {
           const fetchedById = new Map(modelList.map((model) => [model.modelId, model]))
-          const refreshedModels = savedModels.map((model) => fetchedById.get(model.modelId) ?? model)
+          const refreshedModels = savedModels.map((model) => {
+            const fetched = fetchedById.get(model.modelId)
+            return fetched ? applyReportedModelFacts(model, fetched) : model
+          })
           if (!isEqual(refreshedModels, savedModels)) {
             setProviderSettings({ models: refreshedModels })
           }

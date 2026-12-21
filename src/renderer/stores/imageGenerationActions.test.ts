@@ -16,7 +16,6 @@ const mocks = vi.hoisted(() => ({
   bridge: {},
   setCurrentRecordId: vi.fn(),
   selectionRevision: 0,
-  setCurrentGeneratingId: vi.fn(),
   submit: vi.fn(),
   authorize: vi.fn(),
   refreshLicense: vi.fn(),
