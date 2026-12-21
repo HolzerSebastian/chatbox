@@ -40,9 +40,13 @@ export function describeCommandAuthorization(params: {
   const { useLegacyWindowsSandbox, ...previousPolicyFields } = policy
   const policyIdentity = { ...previousPolicyFields, ...(useLegacyWindowsSandbox ? { useLegacyWindowsSandbox } : {}) }
   const mode = params.executionMode === 'host' ? 'host' : effectiveSandboxBackend(undefined, policy)
-  const projectEdit = mode === 'mxc' && params.shell === 'powershell'
-    ? reviewedProjectEdit(params.command, canonicalCwd) ?? scopedProjectEdit(canonicalCwd, [])
-    : undefined
+  let projectEdit: MxcProjectEdit | undefined
+  if (mode === 'mxc' && params.shell === 'powershell') {
+    const plan = classifyPowerShell(params.command, canonicalCwd)
+    projectEdit = plan.unknown && !plan.destructive
+      ? scopedProjectEdit(canonicalCwd, [describeFileAccess(canonicalCwd, 'write', true)])
+      : reviewedProjectEdit(params.command, canonicalCwd, plan) ?? scopedProjectEdit(canonicalCwd, [])
+  }
   const identity = createHash('sha256')
     .update(
       JSON.stringify([

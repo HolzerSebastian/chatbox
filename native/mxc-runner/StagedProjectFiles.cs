@@ -12,6 +12,7 @@ internal sealed class StagedProjectFiles
 
     private readonly string project;
     private readonly string? recoveryDirectory;
+    private readonly string[] deniedPaths;
     private readonly IReadOnlyDictionary<string, string> reviewedDirectories;
     private readonly ProjectScope[] scopes;
     private readonly Dictionary<string, string> directories = new(StringComparer.OrdinalIgnoreCase);
@@ -20,10 +21,11 @@ internal sealed class StagedProjectFiles
     internal long InputBytes { get; private set; }
     internal WorkspaceWriteBack Outcome { get; private set; } = new(0, 0, 0);
 
-    internal StagedProjectFiles(string project, ProjectEditRequest request, Task cancellation)
+    internal StagedProjectFiles(string project, ProjectEditRequest request, IReadOnlyList<string> deniedPaths, Task cancellation)
     {
         this.project = project;
         recoveryDirectory = request.RecoveryDirectory;
+        this.deniedPaths = deniedPaths.Select(path => Path.TrimEndingDirectorySeparator(Path.GetFullPath(path))).ToArray();
         reviewedDirectories = request.DirectoryIdentities;
         scopes = request.Scopes ?? [new(request.RelativePath ?? "", request.FileIdentity, Directory: false, Writable: true)];
         foreach (var (absolute, identity) in request.DirectoryIdentities)
@@ -243,13 +245,17 @@ internal sealed class StagedProjectFiles
             !System.Text.RegularExpressions.Regex.IsMatch(component,
                 @"^(CON|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³])(\.|$)", System.Text.RegularExpressions.RegexOptions.IgnoreCase)));
 
-    private static bool ProtectedPath(string relative)
+    private bool ProtectedPath(string relative)
     {
+        var absolute = Path.Combine(project, relative);
+        if (deniedPaths.Any(denied => absolute.Equals(denied, StringComparison.OrdinalIgnoreCase) ||
+            absolute.StartsWith(Path.EndsInDirectorySeparator(denied) ? denied : denied + '\\', StringComparison.OrdinalIgnoreCase)))
+            return true;
         var components = relative.Split('\\');
         for (int index = 0; index < components.Length; index++)
         {
             var component = components[index].ToLowerInvariant();
-            if (component is ".ssh" or ".aws" or ".gnupg" or ".kube" or ".docker" or ".npmrc" or ".netrc" or ".env" or ".kid-chat" ||
+            if (component is ".ssh" or ".aws" or ".gnupg" or ".kube" or ".docker" or ".npmrc" or ".netrc" or ".env" or ".kid-chat" or ".chatbox-attachment-seeds.json" ||
                 component.StartsWith(".env.", StringComparison.Ordinal) || component.StartsWith(".kidchat-", StringComparison.Ordinal))
                 return true;
             if (component == ".git" && index + 1 < components.Length &&

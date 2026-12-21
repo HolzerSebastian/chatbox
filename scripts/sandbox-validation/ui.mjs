@@ -279,6 +279,21 @@ try {
     assert.deepEqual(fs.readFileSync(approved), after)
     assert.deepEqual(fs.readFileSync(sibling), untouched)
 
+    const protectedFixture = path.join(project, '.env')
+    fs.writeFileSync(protectedFixture, 'private QA fixture')
+    const workspace = await decide(await request(
+      "$name = 'sibling.txt'; $output = 'ordinary.txt'; " +
+      "[IO.File]::WriteAllText((Join-Path (Get-Location).Path $output), (Get-Content -LiteralPath $name -Raw)); " +
+      "Write-Output (Test-Path -LiteralPath '.env')"))
+    report.cases.push({ scenario: 'ordinary-workspace-relative-io', ...workspace })
+    assert.equal(workspace.part.result.exitCode, 0, workspace.part.result.stderr)
+    assert.equal(workspace.part.result.backend, 'mxc')
+    assert.equal(path.relative(project, workspace.part.result.cwd), '')
+    assert.equal(workspace.part.result.stdout.trim(), 'False')
+    assert.deepEqual(fs.readFileSync(path.join(project, 'ordinary.txt')), untouched)
+    assert.equal(fs.readFileSync(protectedFixture, 'utf8'), 'private QA fixture')
+    fs.unlinkSync(protectedFixture)
+
     fs.writeFileSync(approved, before)
     const absolute = await request(`Get-Content -LiteralPath '${approved.replaceAll("'", "''")}'; ${write}`)
     const denied = await decide(absolute)

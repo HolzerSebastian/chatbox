@@ -7,6 +7,74 @@ for the exact candidate. See
 
 ## 2026-12-21
 
+### Ordinary PowerShell workspace admission
+
+- Reverified the strict `KidChatSandbox-20261221-mxc-session-final` baseline
+  against 2,668 source inputs and 222 published and installed helper files.
+  The MXC stage reported 9 passes and 29 failures. Seventeen errors carried
+  the native filesystem admission refusal. Seven other failures covered direct
+  Node and PowerShell execution or structured reads. The remaining five
+  assertions covered late confinement, timeout and cancellation. The separate
+  native lease test reported exit 7 from its late exact-file alias check.
+- The direct launch request puts runtime directories and user paths in the
+  same native filesystem policy arrays. The native lease refuses directory
+  and writable-file grants before spawning. Direct Node and outside-project
+  exact-file workflows still use that launch path. Its filesystem refusals
+  carry no host or Legacy retry reference.
+- Python 3.12.1 discovery and both Legacy workflow runs succeeded in that
+  baseline. The MXC workflow started PowerShell and failed its first relative
+  fixture read before reaching the Python admission step. In the separate
+  real-click Allow Once case, the command receipt reported MXC and exit 0
+  with empty stdout, empty stderr and zero publications. The fixture timed
+  out waiting for the resulting file, leaving interpreter launch unverified.
+- Bind approved PowerShell commands with unclassified file operations to the
+  reviewed workspace directory. The managed runner stages that workspace on
+  its dedicated volume and publishes changes through the existing identity
+  and preimage checks. Classified commands retain their scoped plans. Staging
+  and write-back exclude the launch's denied paths, protected names and the
+  attachment seed manifest. Exact approvals for this workspace plan include
+  the new scope in their identity.
+- Local type checking, the Release native build, 143 focused Vitest cases
+  and 18 runner and packaging contracts passed. Six Vitest cases were skipped.
+- The frozen Windows x64 guest passed all nine focused desktop cases through
+  real approval clicks. The ordinary workspace case read a project-relative
+  fixture, published a new file, and kept the protected `.env` fixture outside
+  the staged view. The receipt identified MXC, the original project path, exit
+  0, and one published file. The original eight managed PowerShell cases passed
+  again.
+- On the same frozen candidate,
+  `node scripts/sandbox-validation/run.mjs --suite all --build-native --ui --require-native --require-python`
+  exited 1. MXC recorded 9 passes and 29 failures. Regression recorded 974
+  passes, one outside-project exact-write failure, and 14 skips. The mixed
+  workflow stopped at `powershell-project-temp` with MXC admission refusal
+  `identity_handle_unavailable`, exit 125, and no workload backend or retry
+  reference. The test supplies an uncreated mock profile path. Native
+  recovery requires an existing profile directory. Both Legacy workflows
+  reached and ran Python.
+- Native confinement again returned 10 passes and one late exact-file alias
+  failure. The owned Node check returned 7 and the native confinement stage
+  returned 1. The isolated desktop Python Allow Once receipt reported MXC,
+  exit 0, empty stdout and stderr, and zero publications. The fixture timed
+  out waiting for `ui-python.txt`. Both strict gates failed.
+- Retained the complete reports and receipts under
+  `test/output/windows-qa/KidChatSandbox-20261221-smarter-workspace/`.
+  All 2,853 archived files matched the transfer manifest, all 2,668 source
+  inputs matched both reports, and all 222 collected helper files matched
+  both reports and the installed service. The provisioner released the one
+  idle volume left by the strict UI and recorded zero retained volumes.
+  Source SHA-256 `2688cb8ebd52e655057b349401fde58932ab730f94be3000c2f33110d25e1838`.
+  Helper SHA-256 `6b30e2b2255b6f3d2ce40f9cee468de80a622af9516a7d7e58dfd6352c349f96`.
+- Two supplemental real-click probes used the same source and helper in
+  isolated desktop profiles. The ordinary PowerShell call operator returned
+  to PowerShell with an unset `$LASTEXITCODE`, no Python launch marker and
+  no publication. Its MXC command receipt reported exit 0. A second command
+  used `ProcessStartInfo` to start the same installed interpreter and waited
+  for the child to exit. The receipt recorded process creation, the Python
+  launch marker, child exit 0 and one published file under MXC. The standard
+  PowerShell invocation remains a separate failure. The probe sources and
+  hash-verified receipts are retained in `supplemental-python/` and
+  `supplemental-python-process/` under the same QA run.
+
 ### Streamed workspace candidate
 
 - Rechecked the retained `KidChatSandbox-20261218T125900-mxc4` baseline.

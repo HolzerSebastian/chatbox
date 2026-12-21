@@ -12,7 +12,7 @@ publish or deploy this source candidate.
 
 | Required release target | Current qualification |
 | --- | --- |
-| Windows/x64 | The eight focused managed PowerShell desktop cases and both independent Legacy selection runs passed. The strict MXC source gate remains open at general filesystem admission and confinement. Packaged installation qualification remains open. |
+| Windows/x64 | Nine focused managed PowerShell desktop cases passed, including ordinary relative workspace operations. Both independent Legacy selection runs passed. General MXC admission, confinement and the strict source gate remain open. Packaged installation qualification remains open. |
 | Windows/ARM64 | Helpers were cross-built previously; actual ARM64 execution, policy/UI and package deployment unqualified. |
 | macOS/x64 | Actual enforcement/runtime/UI/signing/notarization/package deployment unqualified. |
 | macOS/ARM64 | Actual enforcement/runtime/UI/signing/notarization/package deployment unqualified. |
@@ -46,9 +46,15 @@ the source commit, platform, commands and outcome for each verification round in
   The focused run passed all eight cases and recorded the original working
   directory, MXC backend and write-back counts.
 - [ ] Restore ordinary Windows MXC workspace reads and writes with enforceable
-  filesystem confinement. Pass the existing native confinement cases and the
-  separate identity lease suite, then pass strict Windows x64 source QA with
-  PowerShell, bundled Node, installed Python and the isolated approval UI.
+  filesystem confinement. Approved unclassified PowerShell now stages the
+  reviewed workspace and passed a real desktop read and write-back case.
+  Direct Node admission and outside-project exact-file grants remain open.
+  Pass the existing native confinement cases, including the late exact-file
+  alias assertion, then pass strict Windows x64 source QA with PowerShell,
+  bundled Node, installed Python and the isolated approval UI. A real-click
+  Python probe passed in MXC with explicit process creation and wait. The
+  standard PowerShell invocation still returns without the expected output
+  or file effect, and the strict Python gate remains open.
 - [x] Validate `sandbox:*` request shapes at runtime, authenticate the app's
   main frame and document, and check every token's binding before consuming a batch.
 - [x] Apply the main-frame and application-document guard to host execution

@@ -19,7 +19,7 @@ vi.mock('./mxc', () => ({
 }))
 vi.mock('../work-mode-policy', () => ({ readUnixManagedWorkPolicy: () => state.policy }))
 
-import { describeCommandIdentity, reviewedProjectEdit } from './command-identity'
+import { describeCommandAuthorization, describeCommandIdentity, reviewedProjectEdit } from './command-identity'
 
 let root: string
 beforeEach(() => {
@@ -81,6 +81,17 @@ describe('remembered exact command boundaries', () => {
     renameSync(file, path.join(root, 'displaced.txt'))
     writeFileSync(file, 'user edits leave the file identity intact')
     expect(describeCommandIdentity(request)).not.toBe(approved)
+  })
+
+  test.skipIf(process.platform !== 'win32')('an unclassified PowerShell command stages its reviewed workspace', () => {
+    const { canonicalCwd, projectEdit } = describeCommandAuthorization({
+      command: '$name = "fixture.txt"; [IO.File]::ReadAllText($name)',
+      cwd: root,
+      shell: 'powershell',
+      executionMode: 'work-mode',
+    })
+    expect(projectEdit?.scopes).toEqual([{ relativePath: '', directory: true, writable: true, fileIdentity: null }])
+    expect(projectEdit?.directoryIdentities[canonicalCwd.replaceAll('\\', '/').toLowerCase()]).toBe(mockResourceIdentity(root))
   })
 
   test.skipIf(process.platform !== 'win32')('MXC binds a large input and a missing output independently', () => {

@@ -58,11 +58,12 @@ internal sealed class StagedProjectEdit : IDisposable
         catch { Directory.Delete(WorkingDirectory, recursive: true); throw; }
     }
 
-    public static async Task<StagedProjectEdit> Open(string project, ProjectEditRequest approved, Task cancellation)
+    public static async Task<StagedProjectEdit> Open(string project, ProjectEditRequest approved,
+        IReadOnlyList<string> deniedPaths, Task cancellation)
     {
         project = Path.TrimEndingDirectorySeparator(Path.GetFullPath(project));
         using var projectLease = ConfinementScopeLease.OpenBoundDirectory(project, out var originalVolume);
-        var files = new StagedProjectFiles(project, approved, cancellation);
+        var files = new StagedProjectFiles(project, approved, deniedPaths, cancellation);
         NamedPipeClientStream? pipe = null;
         bool allocated = false, transferred = false;
         try

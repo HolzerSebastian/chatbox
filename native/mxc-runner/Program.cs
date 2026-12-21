@@ -161,7 +161,8 @@ async Task<(int ExitCode, bool TimedOut, bool Cancelled, bool WriteBackRefused)>
         ? ConfinementScopeLease.Acquire(input.ReadonlyPaths, input.ReadwritePaths,
             input.ReviewedIdentities ?? new Dictionary<string, string>())
         : null;
-    var staged = input.ProjectEdit is null ? null : await StagedProjectEdit.Open(input.WorkingDirectory, input.ProjectEdit, cancellation!);
+    var staged = input.ProjectEdit is null ? null : await StagedProjectEdit.Open(input.WorkingDirectory, input.ProjectEdit,
+        input.DeniedPaths, cancellation!);
     Exception? executionError = null;
     try { return await RunInContainer(input, staged); }
     catch (Exception error) { executionError = error; throw; }
