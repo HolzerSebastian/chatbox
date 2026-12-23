@@ -107,6 +107,17 @@ describe('Settings entry and in-memory page history', () => {
     expect(uiStore.getState().lastSettingsPath).toBe('/settings/appearance')
   })
 
+  test('reopens Model Provider at its default selection after visiting a specific provider', () => {
+    h.pathname = '/settings/provider/claude'
+    render(
+      <MantineProvider>
+        <SettingsRoot />
+      </MantineProvider>
+    )
+    navigateToSettings()
+    expect(h.navigate).toHaveBeenCalledWith(expect.objectContaining({ search: { settings: '/settings/provider' } }))
+  })
+
   test('explicit settings links override the remembered page', () => {
     uiStore.getState().setLastSettingsPath('/settings/agent')
     navigateToSettings('/appearance')

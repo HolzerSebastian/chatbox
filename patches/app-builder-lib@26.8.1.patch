@@ -1,0 +1,40 @@
+diff --git a/out/node-module-collector/nodeModulesCollector.js b/out/node-module-collector/nodeModulesCollector.js
+--- a/out/node-module-collector/nodeModulesCollector.js
++++ b/out/node-module-collector/nodeModulesCollector.js
+@@ -295,6 +295,7 @@ class NodeModulesCollector {
+     async streamCollectorCommandToFile(command, args, cwd, tempOutputFile) {
+         const execName = path.basename(command, path.extname(command));
+         const isWindowsScriptFile = process.platform === "win32" && path.extname(command).toLowerCase() === ".cmd";
++        const isWindowsExecutable = process.platform === "win32" && path.extname(command).toLowerCase() === ".exe";
+         if (isWindowsScriptFile) {
+             // If the command is a Windows script file (.cmd), we need to wrap it in a .bat file to ensure it runs correctly with cmd.exe
+             // This is necessary because .cmd files are not directly executable in the same way as .bat files.
+@@ -315,7 +316,8 @@ class NodeModulesCollector {
+             const child = childProcess.spawn(command, args, {
+                 cwd,
+                 env: { COREPACK_ENABLE_STRICT: "0", ...process.env }, // allow `process.env` overrides
+-                shell: true, // `true`` is now required: https://github.com/electron-userland/electron-builder/issues/9488
++                // Native Windows executables need no shell, which splits unquoted paths containing spaces.
++                shell: !isWindowsExecutable, // Keep shell handling for script shims (issue #9488).
+             });
+             let stderr = "";
+             child.stdout.pipe(outStream);
+diff --git a/out/winPackager.js b/out/winPackager.js
+--- a/out/winPackager.js
++++ b/out/winPackager.js
+@@ -181,7 +181,14 @@ class WinPackager extends platformPackager_1.PlatformPackager {
+         }
+         const timer = (0, timer_1.time)("wine&sign");
+         // rcedit crashed of executed using wine, resourcehacker works
+-        if (process.platform === "win32" || process.platform === "darwin") {
++        const winCodeSign = this.config.toolsets?.winCodeSign;
++        if (process.platform === "win32" && winCodeSign != null && winCodeSign !== "0.0.0") {
++            // Honor the selected toolset instead of the Go helper's legacy archive,
++            // which includes macOS symlinks requiring elevated privileges on Windows.
++            const vendor = await (0, windows_1.getRceditBundle)(winCodeSign);
++            await (0, builder_util_1.exec)(process.arch === "ia32" ? vendor.x86 : vendor.x64, args);
++        }
++        else if (process.platform === "win32" || process.platform === "darwin") {
+             await (0, builder_util_1.executeAppBuilder)(["rcedit", "--args", JSON.stringify(args)], undefined /* child-process */, {}, 3 /* retry three times */);
+         }
+         else if (this.info.framework.name === "electron") {

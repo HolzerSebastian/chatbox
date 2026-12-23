@@ -12,6 +12,7 @@ import { ImportProviderModal } from '@/components/settings/provider/ImportProvid
 import { ProviderList } from '@/components/settings/provider/ProviderList'
 import ProviderSpotlight, { providerSpotlight } from '@/components/settings/provider/ProviderSpotlight'
 import { useProviderImport } from '@/hooks/useProviderImport'
+import { useProviders } from '@/hooks/useProviders'
 import { useIsSmallScreen } from '@/hooks/useScreenChange'
 import useVersion from '@/hooks/useVersion'
 import platform from '@/platform'
@@ -23,6 +24,7 @@ import { parseProviderFromJson } from '@/utils/provider-config'
 const searchSchema = z.object({
   import: z.string().optional(), // base64 encoded config
   custom: z.boolean().optional(),
+  list: z.boolean().optional(),
 })
 
 export const Route = createFileRoute('/settings/provider')({
@@ -34,9 +36,11 @@ export function RouteComponent() {
   const { t } = useTranslation()
   const navigate = useNavigate()
   const isSmallScreen = useIsSmallScreen()
-  const routerState = useRouterState()
+  const pathname = useRouterState({ select: (state) => state.location.pathname })
+  const isProviderIndex = pathname === '/settings/provider' || pathname === '/settings/provider/'
   const customProviders = useSettingsStore((state) => state.customProviders)
   const providersMap = useSettingsStore((state) => state.providers)
+  const { providers: configuredProviders } = useProviders()
   const { isExceeded } = useVersion()
 
   const providers = useMemo<ProviderInfo[]>(() => {
@@ -96,6 +100,17 @@ export function RouteComponent() {
   } = useProviderImport(providers)
 
   const searchParams = Route.useSearch()
+  const { custom, import: importConfig, list } = searchParams
+  const defaultProviderId = providers.find((provider) => configuredProviders.some(({ id }) => id === provider.id))?.id
+
+  useEffect(() => {
+    if (!isProviderIndex || !defaultProviderId || importConfig || custom || list) return
+    void navigate({
+      to: defaultProviderId === 'chatbox-ai' ? '/settings/provider/chatbox-ai' : '/settings/provider/$providerId',
+      params: { providerId: defaultProviderId },
+      replace: true,
+    })
+  }, [custom, defaultProviderId, importConfig, isProviderIndex, list, navigate])
 
   // Show toast for import errors
   useEffect(() => {
@@ -151,10 +166,10 @@ export function RouteComponent() {
 
   return (
     <Flex h="100%" w="100%">
-      {(!isSmallScreen || routerState.location.pathname === '/settings/provider') && (
+      {(!isSmallScreen || isProviderIndex) && (
         <ProviderList providers={providers} onAddProvider={handleOpenSpotlight} />
       )}
-      {!(isSmallScreen && routerState.location.pathname === '/settings/provider') && (
+      {!(isSmallScreen && isProviderIndex) && (
         <Box flex="1 1 75%" className="overflow-auto">
           <Outlet />
         </Box>

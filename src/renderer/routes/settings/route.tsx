@@ -52,6 +52,9 @@ export function RouteComponent() {
   const canGoBack = useCanGoBack()
   const isSmallScreen = useIsSmallScreen()
   const section = useSettingsSection()
+  const isProviderDetail = useRouterState({
+    select: (s) => s.location.pathname.replace(/\/$/, '').startsWith('/settings/provider/'),
+  })
   const navItem = useMemo(
     () =>
       getSettingsNavGroups()
@@ -74,7 +77,7 @@ export function RouteComponent() {
     <Page
       title={pageTitle}
       left={
-        isSmallScreen && canGoBack ? (
+        isSmallScreen && (canGoBack || isProviderDetail) ? (
           <IconButton
             className="controls"
             size="lg"
@@ -82,7 +85,9 @@ export function RouteComponent() {
             icon={IconChevronLeft}
             aria-label={t('Back')}
             onClick={() => {
-              if (section) {
+              if (isProviderDetail) {
+                void router.navigate({ to: '/settings/provider', search: { list: true }, replace: true })
+              } else if (section) {
                 void router.navigate({ to: '/settings', replace: true })
               } else {
                 router.history.back()
@@ -229,7 +234,7 @@ export function SettingsRoot() {
   const setLastSettingsPath = useUIStore((s) => s.setLastSettingsPath)
   useEffect(() => {
     if (pathname.startsWith('/settings/') && pathname !== '/settings/') {
-      setLastSettingsPath(pathname)
+      setLastSettingsPath(pathname.startsWith('/settings/provider/') ? '/settings/provider' : pathname)
     }
   }, [pathname, setLastSettingsPath])
   const section = useSettingsSection()

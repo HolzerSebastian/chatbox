@@ -1,0 +1,49 @@
+name: Package desktop app
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    name: Package ${{ matrix.platform }}
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: win
+            runner: windows-latest
+            artifacts: release/build/*-Setup.exe
+          - platform: mac
+            runner: macos-15-intel
+            artifacts: |
+              release/build/*.dmg
+              release/build/*.zip
+          - platform: linux
+            runner: ubuntu-22.04
+            artifacts: |
+              release/build/*.AppImage
+              release/build/*.deb
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      USE_HARD_LINKS: 'false'
+    steps:
+      - uses: actions/checkout@v6
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+          cache: pnpm
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Build installer packages
+        run: pnpm run package --${{ matrix.platform }}
+      - uses: actions/upload-artifact@v6
+        with:
+          name: desktop-${{ matrix.platform }}
+          path: ${{ matrix.artifacts }}
+          if-no-files-found: error

@@ -37,8 +37,10 @@ import { RouteComponent as SettingsLocalModelsRouteComponent } from '@/routes/se
 import { RouteComponent as SettingsMcpRouteComponent } from '@/routes/settings/mcp'
 import { RouteComponent as SettingsProviderProviderIdRouteComponent } from '@/routes/settings/provider/$providerId'
 import { RouteComponent as SettingsProviderChatboxAiRouteComponent } from '@/routes/settings/provider/chatbox-ai'
-import { RouteComponent as SettingsProviderIndexRouteComponent } from '@/routes/settings/provider/index'
-import { RouteComponent as SettingsProviderRouteRouteComponent } from '@/routes/settings/provider/route'
+import {
+  Route as ProviderRoute,
+  RouteComponent as SettingsProviderRouteRouteComponent,
+} from '@/routes/settings/provider/route'
 import { SettingsRoot } from '@/routes/settings/route'
 import { RagSettingsPage } from '@/routes/settings/rag'
 import { RouteComponent as SettingsSkillsRouteComponent } from '@/routes/settings/skills'
@@ -185,12 +187,12 @@ const SettingsTokenUsageRoute = createRoute({
 
 const SettingsProviderRouteRoute = createRoute({
   component: SettingsProviderRouteRouteComponent,
+  validateSearch: ProviderRoute.options.validateSearch,
   path: '/settings/provider',
   getParentRoute: () => RootRoute,
 })
 
 const SettingsProviderIndexRoute = createRoute({
-  component: SettingsProviderIndexRouteComponent,
   path: '/',
   getParentRoute: () => SettingsProviderRouteRoute,
 })

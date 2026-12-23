@@ -22,8 +22,7 @@ function getTarget(context) {
   return { platform: context.electronPlatformName, arch: Arch[context.arch] ?? context.arch }
 }
 
-function selectOcrBinaries(appDir, context) {
-  const { platform, arch } = getTarget(context)
+function selectOcrBinaries(appDir, { platform, arch }) {
   const bin = path.join(appDir, 'node_modules', 'onnxruntime-node', 'bin', 'napi-v6')
   if (!fs.existsSync(path.join(bin, platform, arch, 'onnxruntime_binding.node'))) {
     throw new Error(`ONNX Runtime CPU binaries are missing for ${platform}-${arch}`)

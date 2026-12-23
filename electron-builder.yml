@@ -22,26 +22,33 @@ asar: true
 # Keep RunAsNode and custom CA support for the bundled command runner/providers.
 electronFuses:
   enableNodeCliInspectArguments: false
-# beforePack installs the target's prebuilt Node-API packages from the npm lockfile.
-npmRebuild: false
+# Select the Windows-only tools archive to avoid macOS symlink extraction on Windows.
+toolsets:
+  winCodeSign: "1.1.0"
 asarUnpack:
   - "**/*.{node,dll}"
   - "**/node_modules/libsql/**"
   - "**/node_modules/onnxruntime-node/bin/**"
   - "**/node_modules/@napi-rs/canvas-*/**"
   - "**/node_modules/@img/sharp*/**"
+  - "**/node_modules/sherpa-onnx-*/**"
 files:
   - "dist"
   # - "!dist/**/*.map"
   # - "!dist/**/stats.html"
-  - "node_modules"
-  - "!node_modules/tesseract.js/{dist,docs,examples,scripts}/**"
-  - "!node_modules/tesseract.js-core/*.wasm.js"
-  - "!node_modules/@types"
-  - "!node_modules/undici-types"
   - "package.json"
+  # beforeBuild stages the target's production dependencies from the npm lockfile.
+  - from: node_modules
+    to: node_modules
+    filter:
+      - "**/*"
+      - "!tesseract.js/{dist,docs,examples,scripts}/**"
+      - "!tesseract.js-core/*.wasm.js"
+      - "!.package-lock.json"
+      - "!**/.bin"
+      - "!**/*.pdb"
 
-beforePack: .erb/scripts/ensure-app-deps.cjs
+beforeBuild: .erb/scripts/ensure-app-deps.cjs
 afterPack: .erb/scripts/after-pack.cjs
 afterSign: .erb/scripts/notarize.js
 
@@ -100,7 +107,6 @@ win:
   verifyUpdateCodeSignature: false
   artifactName: ${productName}-${version}-Setup.${ext}
   signtoolOptions:
-    sign: ./custom_win_sign.js
     signingHashAlgorithms:
       - sha256
 
@@ -130,7 +136,8 @@ directories:
   output: release/build
 
 extraResources:
-  - ./assets/**
+  - from: assets
+    to: assets
   - from: node_modules/pdfjs-dist
     to: ocr-pdfjs
     filter:

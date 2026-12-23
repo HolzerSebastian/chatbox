@@ -4,7 +4,8 @@
 ; managed file, including future configuration, belongs in ProgramData\KidChat.
 !define KID_ADMIN_DIRECTORY "KidChat"
 !searchparse /file "${PROJECT_DIR}\release\app\package.json" '"name": "' KID_PROFILE_DIRECTORY '"'
-!ifndef APP_EXECUTABLE_FILENAME
+; electron-builder defines APP_EXECUTABLE_FILENAME in common.nsh after this include.
+!ifndef PRODUCT_FILENAME
   !define APP_EXECUTABLE_FILENAME "Chatbox.exe"
 !endif
 
