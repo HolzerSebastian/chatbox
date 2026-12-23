@@ -2,6 +2,10 @@ name: Package desktop app
 
 on:
   push:
+    branches:
+      - '**'
+    tags:
+      - 'release/**'
   workflow_dispatch:
 
 permissions:
@@ -38,10 +42,31 @@ jobs:
         with:
           node-version: '22'
           cache: pnpm
+      - name: Resolve fork release version
+        id: release
+        if: github.ref_type == 'tag' && startsWith(github.ref_name, 'release/')
+        shell: bash
+        run: node scripts/resolve-desktop-release.mjs >> "$GITHUB_OUTPUT"
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
       - name: Build installer packages
-        run: pnpm run package --${{ matrix.platform }}
+        shell: bash
+        env:
+          DESKTOP_PLATFORM: ${{ matrix.platform }}
+          RELEASE_VERSION: ${{ steps.release.outputs.version }}
+          RELEASE_BASE: ${{ steps.release.outputs.base }}
+          RELEASE_REVISION: ${{ steps.release.outputs.revision }}
+        run: |
+          args=("--$DESKTOP_PLATFORM")
+          if [[ -n "$RELEASE_VERSION" ]]; then
+            args+=("-c.extraMetadata.version=$RELEASE_VERSION" "-c.buildVersion=$RELEASE_VERSION")
+            case "$DESKTOP_PLATFORM" in
+              win) export BUILD_NUMBER="$RELEASE_REVISION" ;;
+              # macOS uses a three-part marketing version in the bundle.
+              mac) args+=("-c.mac.bundleShortVersion=$RELEASE_BASE") ;;
+            esac
+          fi
+          pnpm run package "${args[@]}"
       - uses: actions/upload-artifact@v6
         with:
           name: desktop-${{ matrix.platform }}

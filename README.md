@@ -91,7 +91,8 @@ Please refer to the upstream Chatbox project for a list of the features: [Chatbo
 
 ## Download / Installation
 
-This fork does not provide regular up-to-date installers. You need to download/clone the repository and run `pnpm run package` or `pnpm run package:all` to build the installers.
+To build installers locally, clone the repository and run `pnpm run package` or `pnpm run package:all`. Installers for
+tagged builds are available as artifacts in the corresponding Actions run. See [Build a fork release in GitHub Actions](#build-a-fork-release-in-github-actions).
 
 Alternatively, the upstream Chatbox repository provides already built installers for all platforms: [Downloads (Chatbox Repository, not this fork!)](https://github.com/chatboxai/chatbox#download)<br/>
 For more information for the Chatbox app: [chatboxai.app](https://chatboxai.app/)
@@ -174,6 +175,20 @@ Before you begin, ensure you have the following installed:
 | `pnpm run build` | Build for production without packaging |
 | `pnpm run lint` | Run Biome to check code quality |
 | `pnpm run test` | Run Vitest test suite |
+
+### Build a fork release in GitHub Actions
+
+The tagged commit's [desktop package manifest](release/app/package.json) sets the upstream base version. Choose the next
+hotfix number for that base and push a tag pointing to the commit you want to build. Start at `1` for each new upstream base.
+
+```sh
+git tag release/1.25.1/4
+git push origin release/1.25.1/4
+```
+
+The [Package desktop app workflow](.github/workflows/package-desktop.yml) builds version `1.25.1.4` and uploads the
+installers as Actions artifacts. The full tag form `release/1.25.1/1.25.1.4` also works. You can list the tags for a
+base with `git tag --list 'release/1.25.1/*'`. Use one tag per release version.
 
 ### Development Tips
 
