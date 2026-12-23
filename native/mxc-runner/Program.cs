@@ -83,6 +83,11 @@ try
     {
         await WorkspaceVolumeService.CloseSession(session); return 0;
     }
+    if (args is ["--copy-workspace-temp-file", var copySessionId, var artifact] &&
+        Guid.TryParseExact(copySessionId, "D", out var copySession) && copySession != Guid.Empty)
+    {
+        await StagedProjectEdit.CopySessionTempFile(copySession, artifact, Console.OpenStandardOutput()); return 0;
+    }
     if (args is [("--review-deletion" or "--commit-deletion")])
     {
         var deletion = JsonSerializer.Deserialize<BoundDeletion.Request>(await Console.In.ReadLineAsync() ?? "", json)
@@ -161,6 +166,10 @@ async Task<(int ExitCode, bool TimedOut, bool Cancelled, bool WriteBackRefused)>
         ? ConfinementScopeLease.Acquire(input.ReadonlyPaths, input.ReadwritePaths,
             input.ReviewedIdentities ?? new Dictionary<string, string>())
         : null;
+    // A native no-delete lease binds the reviewed file identity but cannot
+    // prevent new hard links to an original file while the workload is live.
+    if (input.ProjectEdit is null && input.ReadonlyPaths.Count > 0)
+        throw new ConfinementScopeRefusedException("exact_read_requires_isolated_workspace");
     var staged = input.ProjectEdit is null ? null : await StagedProjectEdit.Open(input.WorkingDirectory, input.ProjectEdit,
         input.DeniedPaths, cancellation!);
     Exception? executionError = null;
@@ -209,7 +218,7 @@ async Task<(int ExitCode, bool TimedOut, bool Cancelled, bool WriteBackRefused)>
             ["SystemRoot"] = Directory.GetParent(system)!.FullName,
             ["WINDIR"] = Directory.GetParent(system)!.FullName,
             ["SystemDrive"] = Path.GetPathRoot(system)!.TrimEnd('\\'),
-            ["PATH"] = system,
+            ["PATH"] = $"{runtime};{system}",
             ["USERPROFILE"] = userProfile,
             ["HOME"] = userProfile,
             ["APPDATA"] = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData, Environment.SpecialFolderOption.DoNotVerify),
@@ -217,23 +226,38 @@ async Task<(int ExitCode, bool TimedOut, bool Cancelled, bool WriteBackRefused)>
             ["TEMP"] = staged.TemporaryDirectory,
             ["TMP"] = staged.TemporaryDirectory,
         };
-        if (staged.NodeExecutable is { } node)
+        if (staged.NodeExecutable is { } bundledNode && input.ProjectEdit!.PowerShellWithNode)
+        {
+            readPaths.Add(Path.GetDirectoryName(bundledNode)!);
+            environment["KID_CHAT_NODE_EXECUTABLE"] = bundledNode;
+        }
+        else if (staged.NodeExecutable is { } node)
         {
             command = $"\"{node}\" -";
             readPaths = [Path.GetDirectoryName(node)!];
+            environment["PATH"] = system;
+            if (staged.RipgrepExecutable is { } ripgrep) environment["KID_CHAT_RIPGREP"] = ripgrep;
             environment["ELECTRON_RUN_AS_NODE"] = "1";
             environment["KID_CHAT_WORKSPACE_ORIGINAL"] = input.WorkingDirectory;
-            if (staged.ScopedFilePath is { } scopedFile && input.ProjectEdit!.ScopedFile is { } scope)
-            {
-                var scopeDirectory = Path.GetDirectoryName(scopedFile)!;
-                (scope.Writable ? writePaths : readPaths).Add(scopeDirectory);
-                deniedPaths.Add(scope.Path);
-                environment["KID_CHAT_SCOPED_FILE_ORIGINAL"] = scope.Path;
-                environment["KID_CHAT_SCOPED_FILE"] = scopedFile;
-            }
             script = "process.env.TMPDIR = process.env.TEMP = process.env.TMP = " +
                 JsonSerializer.Serialize(staged.TemporaryDirectory) + ";\n" + script;
         }
+        var powerShell = staged.NodeExecutable is null || input.ProjectEdit!.PowerShellWithNode;
+        if (staged.ScopedFilePath is { } scopedFile && input.ProjectEdit!.ScopedFile is { } scope)
+        {
+            var scopeDirectory = Path.GetDirectoryName(scopedFile)!;
+            (scope.Writable ? writePaths : readPaths).Add(scopeDirectory);
+            deniedPaths.Add(scope.Path);
+            if (powerShell)
+                script = PowerShellCommandPlanning.MapScopedFileLiteral(script, scope.Path, scopedFile);
+            else
+            {
+                environment["KID_CHAT_SCOPED_FILE_ORIGINAL"] = scope.Path;
+                environment["KID_CHAT_SCOPED_FILE"] = scopedFile;
+            }
+        }
+        if (powerShell)
+            script = PowerShellCommandPlanning.DispatchNativeStatements(script, input.ProjectEdit!.PowerShellWithNode);
     }
     var request = new ContainerRequest(command)
     {

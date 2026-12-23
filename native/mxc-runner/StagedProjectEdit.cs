@@ -4,7 +4,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 internal sealed record ProjectEditRequest(string? RelativePath, string? FileIdentity, Dictionary<string, string> DirectoryIdentities,
     Guid Session = default, ProjectScope[]? Scopes = null, string? RecoveryDirectory = null, string? NodeExecutable = null,
-    ScopedFileRequest? ScopedFile = null);
+    ScopedFileRequest? ScopedFile = null, string? RipgrepExecutable = null, bool PowerShellWithNode = false);
 internal sealed record ScopedFileRequest(string Path, string? Identity, bool Writable, Dictionary<string, string> DirectoryIdentities);
 
 internal sealed class StagedProjectEdit : IDisposable
@@ -23,6 +23,7 @@ internal sealed class StagedProjectEdit : IDisposable
     public string WorkingDirectory { get; }
     public string TemporaryDirectory { get; }
     public string? NodeExecutable { get; }
+    public string? RipgrepExecutable { get; }
     public string? ScopedFilePath { get; }
     public WorkspaceWriteBack Outcome => scopedFile is null ? files.Outcome : new(
         files.Outcome.Published + scopedFile.Outcome.Published,
@@ -53,11 +54,19 @@ internal sealed class StagedProjectEdit : IDisposable
         TemporaryDirectory = Path.Combine(root, "temp");
         try
         {
+            if (approved.NodeExecutable is not null || scopedFile is not null)
+                WorkingDirectory = Directory.CreateDirectory(Path.Combine(invocationDirectory, "work")).FullName;
             if (approved.NodeExecutable is { } nodeExecutable)
             {
-                WorkingDirectory = Directory.CreateDirectory(Path.Combine(invocationDirectory, "work")).FullName;
                 var runtime = Directory.CreateDirectory(Path.Combine(invocationDirectory, "runtime")).FullName;
                 NodeExecutable = StageNodeRuntime(nodeExecutable, runtime, cancellation);
+                if (approved.RipgrepExecutable is { } ripgrep)
+                {
+                    if (!Path.IsPathFullyQualified(ripgrep) || !Path.GetFileName(ripgrep).Equals("rg.exe", StringComparison.OrdinalIgnoreCase))
+                        throw new ConfinementScopeRefusedException("invalid_ripgrep_runtime");
+                    RipgrepExecutable = Path.Combine(runtime, "rg.exe");
+                    CopyRuntimeFile(ripgrep, RipgrepExecutable, cancellation);
+                }
             }
             if (scopedFile is not null)
             {
@@ -92,7 +101,8 @@ internal sealed class StagedProjectEdit : IDisposable
         uint? scopedVolume = null;
         if (approved.ScopedFile is { } scope)
         {
-            if (approved.NodeExecutable is null || !Path.IsPathFullyQualified(scope.Path) || Path.GetFileName(scope.Path).Length == 0)
+            if (((approved.NodeExecutable is null || approved.PowerShellWithNode) && scope.Writable) ||
+                !Path.IsPathFullyQualified(scope.Path) || Path.GetFileName(scope.Path).Length == 0)
                 throw new ConfinementScopeRefusedException("invalid_scoped_file");
             var parent = Path.GetDirectoryName(scope.Path)!;
             using var lease = ConfinementScopeLease.OpenBoundDirectory(parent, out var volume);
@@ -166,13 +176,16 @@ internal sealed class StagedProjectEdit : IDisposable
         };
         var files = Directory.EnumerateFileSystemEntries(source).Select(Path.GetFileName).Where(name => name is not null && assets.Contains(name));
         foreach (var name in files.Prepend(entry).Distinct(StringComparer.OrdinalIgnoreCase))
-        {
-            using var lease = ConfinementScopeLease.OpenRuntimeSnapshotSource(Path.Combine(source, name!), out var input);
-            WorkspaceCapacityException.Check(destination, RandomAccess.GetLength(input));
-            using var output = File.OpenHandle(Path.Combine(destination, name!), FileMode.CreateNew, FileAccess.Write, FileShare.None);
-            WorkspaceFileData.Read(input, cancellation, output);
-        }
+            CopyRuntimeFile(Path.Combine(source, name!), Path.Combine(destination, name!), cancellation);
         return Path.Combine(destination, entry);
+    }
+
+    private static void CopyRuntimeFile(string source, string destination, Task cancellation)
+    {
+        using var lease = ConfinementScopeLease.OpenRuntimeSnapshotSource(source, out var input);
+        WorkspaceCapacityException.Check(destination, RandomAccess.GetLength(input));
+        using var output = File.OpenHandle(destination, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+        WorkspaceFileData.Read(input, cancellation, output);
     }
 
     public void WorkloadStarting()
@@ -236,6 +249,39 @@ internal sealed class StagedProjectEdit : IDisposable
             }
             if (cleanupError is not null) throw new WorkspaceCleanupException(writeBackCommitted, cleanupError);
         }
+    }
+
+    internal static async Task CopySessionTempFile(Guid session, string path, Stream output)
+    {
+        using var pipe = WorkspaceVolumeService.Connect();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(65));
+        var request = new byte[1 + 16 + sizeof(long)];
+        request[0] = WorkspaceVolumeService.ReadSession;
+        session.TryWriteBytes(request.AsSpan(1, 16));
+        await pipe.WriteAsync(request, timeout.Token);
+        var status = new byte[1];
+        await pipe.ReadExactlyAsync(status, timeout.Token);
+        if (status[0] != WorkspaceVolumeService.Allocated) throw new IOException("The workspace session is unavailable.");
+        try
+        {
+            var reply = new byte[52];
+            await pipe.ReadExactlyAsync(reply, timeout.Token);
+            var root = Encoding.ASCII.GetString(reply, 0, 3);
+            var volumeName = Encoding.ASCII.GetString(reply.AsSpan(3));
+            if (root.Length != 3 || !"EFGHXYZ".Contains(root[0]) || root[1..] != ":\\" || GetVolumeName(root) != volumeName)
+                throw new ConfinementScopeRefusedException("workspace_volume_identity_refused");
+            var temp = Path.Combine(root, "temp");
+            var relative = Path.GetRelativePath(temp, path);
+            if (!Path.IsPathFullyQualified(path) || relative == "." || !StagedProjectFiles.ValidRelativePath(relative))
+                throw new ConfinementScopeRefusedException("invalid_workspace_artifact_path");
+            using var lease = ConfinementScopeLease.OpenBoundFile(Path.Combine(temp, relative), writeData: false, out var file, out _);
+            if (GetVolumeName(root) != volumeName)
+                throw new ConfinementScopeRefusedException("workspace_volume_identity_refused");
+            using var source = new FileStream(file, FileAccess.Read);
+            await source.CopyToAsync(output);
+            await output.FlushAsync();
+        }
+        finally { await ReleaseVolume(pipe); }
     }
 
     private static async Task ReleaseVolume(NamedPipeClientStream pipe)

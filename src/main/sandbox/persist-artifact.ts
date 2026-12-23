@@ -1,10 +1,11 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { constants, existsSync, mkdirSync, readdirSync, rmSync, statSync } from 'node:fs'
-import { copyFile as fsCopyFile, rename, rm } from 'node:fs/promises'
+import { copyFile as fsCopyFile, open, rename, rm } from 'node:fs/promises'
 import path from 'node:path'
 import { getLogger } from '../util'
 import {
   createSandboxStorageDirectory,
+  getMxcTempArtifactReader,
   getSandboxArtifactsRoot,
   getSandboxAllowedRoots,
   getSandboxExtraWriteRoots,
@@ -45,6 +46,22 @@ async function publishArtifact(source: string, destination: string): Promise<voi
  */
 export function artifactSourceKey(resolvedSource: string): string {
   return createHash('sha1').update(resolvedSource).digest('hex').slice(0, 12)
+}
+
+function artifactSessionDirectory(sessionId: string): string {
+  const artifactsRoot = getSandboxArtifactsRoot()
+  mkdirSync(artifactsRoot, { recursive: true })
+  createSandboxStorageDirectory(path.join(artifactsRoot, sessionId))
+  const owned = getOwnedSandboxDirectory(artifactsRoot, sessionId)
+  if (!owned) throw new Error('The artifact directory must belong to this chat')
+  return owned
+}
+
+function artifactDestination(owned: string, sourceKey: string, basename: string): string {
+  createSandboxStorageDirectory(path.join(owned, sourceKey))
+  const destDir = getOwnedSandboxDirectory(owned, sourceKey)
+  if (!destDir) throw new Error('The artifact destination changed')
+  return path.join(destDir, basename)
 }
 
 async function refreshPersistedArtifactFromWorkingCopy(
@@ -93,6 +110,26 @@ export async function persistSandboxArtifact(
     sandboxPath = resolvedRelativePath
   }
   try {
+    const normalizedSource = path.normalize(sandboxPath)
+    const readMxcTemp = getMxcTempArtifactReader(sessionId, normalizedSource)
+    if (readMxcTemp) {
+      const owned = artifactSessionDirectory(sessionId)
+      const prepared = path.join(owned, '.artifact-' + randomUUID())
+      const file = await open(prepared, 'wx')
+      try {
+        try {
+          await readMxcTemp(file.fd)
+        } finally {
+          await file.close()
+        }
+        const dest = artifactDestination(owned, artifactSourceKey(normalizedSource.toLowerCase()), path.basename(normalizedSource))
+        await rename(prepared, dest)
+        return { success: true, artifactPath: safeRealpathSync(dest) }
+      } catch (error) {
+        await rm(prepared, { force: true })
+        throw error
+      }
+    }
     if (process.platform === 'win32' && !isLocalWindowsPath(sandboxPath))
       return { success: false, error: 'Network filesystem access is unavailable through Work Mode' }
     const resolvedSource = safeRealpathSync(sandboxPath)
@@ -121,18 +158,10 @@ export async function persistSandboxArtifact(
     }
 
     const sourceKey = artifactSourceKey(resolvedSource)
-    const artifactsRoot = getSandboxArtifactsRoot()
-    mkdirSync(artifactsRoot, { recursive: true })
-    createSandboxStorageDirectory(path.join(artifactsRoot, sessionId))
-    const owned = getOwnedSandboxDirectory(artifactsRoot, sessionId)
-    if (!owned) return { success: false, error: 'The artifact directory must belong to this chat' }
-    createSandboxStorageDirectory(path.join(owned, sourceKey))
-    const destDir = getOwnedSandboxDirectory(owned, sourceKey)
-    if (!destDir) return { success: false, error: 'The artifact destination changed' }
     // Keep the original basename for the on-disk name. NOTE: _displayName is LLM-controlled
     // and intentionally NOT used here — do not wire it into the path without sanitizing
     // (path traversal). The download dialog uses display_name only as a save-as suggestion.
-    const destPath = path.join(destDir, path.basename(resolvedSource))
+    const destPath = artifactDestination(artifactSessionDirectory(sessionId), sourceKey, path.basename(resolvedSource))
     await publishArtifact(resolvedSource, destPath)
     return { success: true, artifactPath: safeRealpathSync(destPath) }
   } catch (error) {
@@ -149,7 +178,7 @@ export function hasSessionArtifacts(sessionId: string): boolean {
   }
   try {
     const dir = getOwnedSandboxDirectory(getSandboxArtifactsRoot(), sessionId)
-    return !!dir && readdirSync(dir).length > 0
+    return !!dir && readdirSync(dir).some((name) => !name.startsWith('.artifact-'))
   } catch {
     return false
   }

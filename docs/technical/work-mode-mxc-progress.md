@@ -5,7 +5,257 @@ Windows x64 release qualification requires a passing strict source pipeline
 for the exact candidate. See
 [release acceptance](work-mode-release-acceptance.md).
 
+## 2026-12-23
+
+### Explicit native child dispatch
+
+- The prepared `mxc-dispatch` candidate stopped before desktop execution
+  because the guest session was disconnected. The session was reconnected to
+  the console and the prerequisite failure was retained.
+- A local Windows PowerShell fixture verified the child dispatcher's quoting
+  for spaces, literal quotes, trailing backslashes and empty arguments. It
+  captured exact stdout and child exit 7. Task completion values are kept
+  out of the output streams.
+- The next desktop attempt opened the app's login welcome screen and timed
+  out in the harness readiness check. The check now accepts the welcome
+  screen after the preload IPC bridge is available.
+- The retained `KidChatSandbox-20261223-mxc-streams` strict run exited 1.
+  It passed 31 MXC cases and failed seven, with 975 regression passes and 14
+  existing regression skips. Managed output limits, cancellation, timeout,
+  loopback denial and structured outside-project grants passed. The seven
+  failures covered private TEMP artifact persistence, a pre-existing and a
+  late workspace alias, late root and exact-file replacement, separate exact
+  read/write scopes, and workspace writes combined with outside and child
+  denial. Raw scope admission returned exit 125 before launch in three
+  cases and the three late-race fixtures timed out waiting for launch.
+  The independent native late exact-file alias check still returned exit 7.
+  The mixed workflow skipped after its MXC probe reported unavailable and
+  Python qualification was incomplete.
+- Evidence is in `test/output/windows-qa/KidChatSandbox-20261223-mxc-streams/`.
+  Verified all 2,669 source inputs against source SHA-256
+  `3048d7d6a0380f2d621d07b20b4909e39e8c150d7c5b077887b3751cd1f034f8`
+  and all 222 installed helper files against helper SHA-256
+  `e9b7b704c117270525e9b21f685d901d8dd3bc238539c98abcd465291f74f33e`.
+- The `mxc-welcome` focused desktop task exited 0 and recorded 17 passes.
+  It kept all nine managed PowerShell cases and passed child PowerShell,
+  bundled Node, ripgrep, and outside-project exact-file checks. Standard
+  installed Python returned MXC exit 0 after Allow Once, printed the expected
+  output, and wrote the approved project file. Its source digest
+  `6cc54a3dd1147d77e6c784b6a1c075330d3c70b4ee4177aecdca48174273bff0`
+  matches the frozen source archive. The focused report identifies helper
+  `fa1b192a1cb05f750b0154030ded29cbb0f56e83177595799cefaf96d7ba6927`.
+- The `mxc-welcome` strict report exited 1 with 19 MXC passes and 19
+  failures, 975 regression passes and 14 skips. Verified all 2,669 source
+  inputs and all 222 installed helper files. Lower-level helper and native
+  identity calls failed intermittently in the MXC stage. The independent
+  late exact-file alias case again returned exit 7. Evidence is in
+  `test/output/windows-qa/KidChatSandbox-20261223-mxc-welcome/`.
+- The strict mixed-workflow receipt shows both installed Python and its
+  child executed under MXC with exit 0, shared private TEMP, and used the
+  isolated working directory. The fixture failed because it expected the
+  original project directory inside both processes. The strict UI verified
+  four real approval cases, including Python Deny, Allow Once and a global
+  grant, and then timed out recognizing the chat screen after restart.
+  The workflow now checks the isolated cwd and original receipt, and the
+  harness recognizes the rendered chat input after restarting.
+
+### Private TEMP artifact export
+
+- A download uses the native helper to read one regular file from the
+  requesting chat's idle workspace lease. The service authorizes the session
+  and the helper binds the file and its ancestors on the dedicated volume.
+  The main process publishes the prepared artifact after the helper succeeds.
+- The scripted mixed-runtime workflow now probes the native helper after
+  test setup, retains the probe reason and fails on a probe error. The local
+  run reached its first MXC workload and returned exit 125 during workspace
+  admission. Both local Legacy workflow cases passed.
+- The helper now requires isolated staging for a reviewed exact read. Raw
+  exact admission refuses before launch because the original file's handle
+  lease cannot block new links. Focused local tests passed for that refusal
+  and rejection of a workspace that already contains an alias. Both report
+  exit 125 without a backend or retry. The independent late-alias check
+  remains active.
+- The bundled-runtime fixture now supplies an approval and matching command
+  identity. The positive outside exact read and write and workspace child
+  tests now exercise isolated staging. These fixture changes followed the
+  `mxc-artifacts` freeze. The local Legacy runtime case passed.
+- The broader local regression retry passed 974 cases with 14 skips. One
+  Windows outside exact-file case was refused during workspace provisioning
+  on the host. That runtime case requires the installed disposable guest
+  service. The host regression does not qualify guest installation or
+  Windows x64 MXC execution.
+- A classified PowerShell read with an approved outside exact file now gets
+  a read-only copy isolated from the workspace write grant. The native
+  helper maps the matching path literal to that copy, and the command receipt
+  retains the original working directory. PowerShell outside writes remain
+  refused. The focused Windows fixture also checks denial of the sibling.
+- The verified `mxc-scope-temp` strict run exited 1. The MXC stage passed 36
+  cases, including private TEMP artifact export and refusal of a missing
+  or foreign artifact, with three failures. Those were the late scoped-root
+  replacement, late workspace hard-link, and late exact-file replacement
+  cases. Each timed out waiting for a workload on the raw launch path. All
+  17 focused desktop cases passed, and regression passed 975 cases with
+  14 skips. The bundled PowerShell runtime fixture failed on provider
+  metadata attached to its TEMP string. The mixed workflow and strict UI
+  retained the cwd and restart failures described above. The independent
+  same-volume late exact-file alias fixture returned exit 7 again.
+- Evidence is in `test/output/windows-qa/KidChatSandbox-20261223-mxc-scope-temp/`.
+  Verified all 2,669 source inputs against source SHA-256
+  `f8efc55478843597786d3213caea9afdf0e5fac970a2cb397629c9943e5c5cd4`
+  and all 222 installed helper files against helper SHA-256
+  `3e226aade056c01c3046a92968696913dce04abf337909a04f6aacaf02e6361f`.
+- The three late cases now exercise the managed workspace with the original
+  directory and file identity checks. The independent exact-file alias
+  check still runs and covers the dedicated volume used by actual native
+  admission. It verifies an approved snapshot before and after the alias
+  attempt. That change set was frozen for `mxc-workflow` as
+  `7ce5f99db5bede4771c40cc42a0bc04e2efc716509963a136592b6d7981369ad`.
+- The `mxc-workflow` focused task exited 1 before starting its cases. Its
+  readiness expression returned a DOM element through CDP and hit the
+  object reference limit. The corrected expression returns a boolean for
+  the welcome, chat and loading screens. The strict report retained the
+  UI failure and exited 1. It recorded 38 MXC passes, one MXC failure,
+  five runtime-stage passes, 975 regression passes and 14 skips, and 11
+  independent native confinement passes. The remaining MXC fixture observed
+  the correct exit 125 when the approved original root was replaced but
+  expected exit 0. It now checks for the refusal after a rename, the
+  staged contents, and the unchanged outside file.
+- The real Python workflow reached its final Smart Approval step after
+  checking interpreter launch, child execution, stable TEMP, exit codes,
+  timeout, cancellation, and the approved outside read. Interpreter and
+  child reads returned MXC exit 0, child failure returned 7, and the owned
+  tree timeout returned 124. The cleanup receipts verified termination for
+  timeout and cancellation. The outside PowerShell read returned MXC exit 0
+  with the approved fixture bytes. Smart Approval's
+  `workspace` authorization returned exit 125 because the managed launcher
+  required `user` or `persistent` approval even with the matching main-owned
+  command identity and selected project. The workspace authorization now
+  uses that same identity-bound staging path. The expected MXC backend and
+  original cwd receipt are asserted in the workflow fixture.
+- Verified the `mxc-workflow` source SHA-256
+  `7ce5f99db5bede4771c40cc42a0bc04e2efc716509963a136592b6d7981369ad`
+  and installed helper SHA-256
+  `1990b885a6224faab4aab83df727f877638f09ba21dd416cd402f9af01943856`.
+  Its 2,669 source inputs and 222 helper files match the evidence in
+  `test/output/windows-qa/KidChatSandbox-20261223-mxc-workflow/`.
+  The updated source is staged for `mxc-ui-ready` with SHA-256
+  `10ea881169b045530759c640eb79e5a1e97806b962f08d6049d88b9901a6b32b`.
+- The hash-verified `mxc-ui-ready` run passed all 39 MXC cases, all three
+  runtime workflows including Python Smart Approval, all five runtime-stage
+  cases, and all 11 independent native confinement checks. The 17 focused
+  desktop cases and 975 regression cases passed, with 14 regression skips.
+  The isolated desktop stage passed seven cases, including restart and
+  saved approvals, then failed at private TEMP. Both Python TEMP commands
+  returned exit 125 before launch with `workspace_provisioning_unavailable`.
+  The QA harness had force-stopped Electron before application cleanup and
+  all seven dedicated drive slots were occupied. The harness now uses the
+  existing session reset API at scenario boundaries and before stopping
+  Electron. The TEMP case retains and asserts the write and read receipts.
+- Verified all 2,669 source inputs and 222 installed helper files for
+  `mxc-ui-ready`, with helper SHA-256
+  `e478c9de92ae42062987f597b11e906ca087966f6a0edcf97d8c83362f4ae77b`.
+  The strict suite exited 1 and both overall release qualifications failed
+  on the isolated UI stage. Evidence is in
+  `test/output/windows-qa/KidChatSandbox-20261223-mxc-ui-ready/`.
+- The `mxc-ui-cleanup` strict run again passed all 39 MXC cases, all three
+  runtime workflows, the 11 independent confinement checks and all 17
+  focused desktop cases. The full desktop stage exited 1 after two cases.
+  It clicked Allow Always and timed out waiting for `Runtime.evaluate` while
+  reading the tool receipt. The run ended before the TEMP and restart
+  cleanup checks. A fresh isolated profile is being used to retry the same
+  source. Verified the 2,669 source inputs and 222 installed helper files.
+  Source SHA-256 is
+  `06acf3a2dbd75aaf4c590c377f37dbe583754491cdde98850674b0565b2a499a`.
+  Helper SHA-256 is
+  `491e57497b827e0b6b93786d6e2ffb9d3d9d61107a7a334cd2d739e5875d90bd`.
+  Evidence is in
+  `test/output/windows-qa/KidChatSandbox-20261223-mxc-ui-cleanup/`.
+- The same source was retried as `mxc-ui-resume`. The focused desktop and
+  all native and interpreter stages passed again. The strict desktop task
+  opened a blank renderer and timed out before any approval case. Its
+  matched helper SHA-256 is
+  `94f5be55aa698274e3b820193d6d5b4787f35686c96a815167720de7031498bb`.
+  Evidence is in `test/output/windows-qa/KidChatSandbox-20261223-mxc-ui-resume/`.
+  The harness now allows one reload of a blank renderer during startup and
+  bounds each read-only receipt poll. That candidate is `mxc-ui-startup`.
+- The `mxc-ui-startup` candidate passed all 39 native MXC cases, all 11
+  independent confinement checks, all three interpreter workflows, and all
+  17 focused desktop cases. Strict exited 1 because the full desktop could
+  show a paused command without mounting the Allow Always control after a
+  successful Python Allow Once run. The repeated command remained paused.
+  The desktop log also recorded a session row revision conflict while
+  reading pending approvals. The generation control query now retries that
+  typed read conflict once against the current revision. Its focused
+  regression verifies that paused controls appear after the retry. The
+  consent, timer, and command execution paths use their existing behavior.
+- The verified source SHA-256 is
+  `23693e1ac6d028bf5fa58299854e37f54a0602b28057d556f6fafa583283c36c` and the
+  installed helper SHA-256 is
+  `046640b8cb5319e7ad64fb7d5b1519bf017216b2fb098cfb8f7377ebd12a28eb`.
+  The retained `mxc-ui-startup` evidence matches 2,669 source inputs and
+  222 helper files. No owned QA task or workspace drive remained after
+  collection. The updated `mxc-ui-approval` candidate is in verification.
+- The final strict Windows x64 run for `mxc-ui-approval` exited 1. All 39
+  MXC cases, 11 independent native confinement checks, three interpreter
+  workflows, five runtime-stage cases, 17 focused desktop cases and 975
+  regressions passed. There were 14 existing regression skips. The full
+  desktop passed 14 cases, including Allow Always for Python, restart and
+  approval scopes, shared private TEMP and both child-runtime workflows.
+- The first remaining failure is `content-independent-write-and-new-target`
+  in `scripts/sandbox-validation/ui.mjs`. Use the strict command
+  `node scripts/sandbox-validation/run.mjs --suite all --build-native --ui --require-native --require-python`.
+  Click Allow Always for a structured outside-project `write_file`. The
+  retained file contains the first approved bytes. Request new content for
+  that exact path in a new chat. The tool enters `paused` where the fixture
+  expects `result`. No second workload launched. Native publication replaces
+  the file atomically, and remembered exact approval matching includes the
+  reviewed file identity. The transition of the remembered grant after an
+  approved publication still needs qualification.
+- Verified source SHA-256
+  `4141f9ce5a0ff531dad23f8cbfe1a822563903d0a4d1e5ae5acbfaf4f40677ce` and
+  helper SHA-256
+  `594687f68e75476245a77a5faec03398b6bddf073c9bf3a60ab1429d4190ba7f`.
+  All 2,669 source inputs and 222 installed helper files matched. The
+  report and both desktop receipts are in
+  `test/output/windows-qa/KidChatSandbox-20261223-mxc-ui-approval/`.
+  Guest QA collection completed with zero owned tasks and zero mounted
+  workspace drives. The strict source, native and overall Python gates
+  remain open because the full desktop stage failed.
+
 ## 2026-12-21
+
+### Managed child runtimes and lifecycle
+
+- Use the Windows PowerShell directory already admitted by MXC to resolve
+  `powershell.exe` in managed child calls. Copy bundled ripgrep into the
+  read-only runtime view for structured search and listing. Resolve the
+  requested search directory through the staged workspace mapping.
+- Stage bundled Node for literal `node` calls recognized by the PowerShell
+  parser. Use the staged executable in the existing PowerShell Node shim.
+  Dispatch standalone literal Windows PowerShell and Python child calls with
+  `ProcessStartInfo` inside MXC. Wait for completion and stream both output
+  pipes so the child exit status can reach the command receipt.
+- Exercise output limits, timeouts, loopback denial and descendant
+  cancellation through the managed native launcher. Bounds apply as bytes
+  arrive, and interrupted workloads discard their staged files. The
+  remaining native confinement and identity checks stay active.
+- The Release native build, TypeScript and all 65 executed local focused
+  tests passed. Six focused cases were skipped.
+- The `mxc-child-path` and `mxc-interpreters` strict runs each improved to
+  25 MXC passes and 13 failures. Both kept 975 regression passes with zero
+  failures and 14 skips. The mixed workflow resolved `powershell.exe` by name
+  and returned MXC exit 0, then failed to parse the empty child output. The
+  second desktop report recorded the same empty child output after the nine
+  managed PowerShell cases passed. Its standard Python command returned MXC
+  exit 1 with `Cannot run a document in the middle of a pipeline`.
+- The first focused run stopped at the growth case when the app presented a
+  host approval. The managed policy refused to issue the host token. The
+  failure receipt and the second run's passing growth case remain retained.
+- Both frozen reports matched 2,669 source inputs and all 222 published and
+  installed helper files. Evidence is under `test/output/windows-qa/` in
+  `KidChatSandbox-20261221-mxc-child-path/` and
+  `KidChatSandbox-20261221-mxc-interpreters/`, respectively. The native and
+  Python gates failed on both candidates.
 
 ### Direct workspace and exact-file admission
 

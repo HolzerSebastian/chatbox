@@ -6,14 +6,13 @@ import path from 'node:path'
 import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from 'vitest'
 import { discoverPython, pythonExecutionStatus } from '../../scripts/sandbox-validation/python-runtime.mjs'
 
-const state = vi.hoisted(() => ({ scenario: 'mxc', supported: false, policy: {} as Record<string, unknown>, platform: {} as Record<string, unknown> }))
+const state = vi.hoisted(() => ({ scenario: 'mxc', probe: { available: false } as { available: boolean; reason?: string; failed?: boolean }, policy: {} as Record<string, unknown>, platform: {} as Record<string, unknown> }))
 vi.mock('electron', () => ({ app: { isPackaged: false, getAppPath: () => process.cwd(), getPath: workflowProfileDirectory } }))
 vi.mock('../../src/main/util', () => ({ getLogger: () => ({ info: vi.fn(), debug: vi.fn(), warn: vi.fn(), error: vi.fn() }) }))
 vi.mock('../../src/main/sandbox/mxc', async (original) => {
   const native = await original<typeof import('../../src/main/sandbox/mxc')>()
-  if (process.platform === 'win32') state.supported = native.probeMxc().available
   return { ...native, readWindowsManagedWorkPolicy: () => state.policy,
-    probeMxc: () => ({ available: state.scenario !== 'fallback-legacy' && state.supported, reason: 'Disposable unsupported-OS fixture' }) }
+    probeMxc: () => state.scenario === 'fallback-legacy' ? { available: false, reason: 'Disposable unsupported-OS fixture' } : state.probe }
 })
 vi.mock('@/platform', () => ({ default: state.platform }))
 vi.mock('@/packages/skills/controller', () => ({ skillsController: {
@@ -38,8 +37,12 @@ function workflowProfileDirectory() {
 }
 let root: string | undefined, sessionId: string | undefined
 const quote = (value: string) => `'${value.replaceAll("'", "''")}'`
-beforeAll(() => {
+beforeAll(async () => {
   mkdirSync(workflowProfileDirectory(), { recursive: true })
+  if (process.platform === 'win32') {
+    const native = await vi.importActual<typeof import('../../src/main/sandbox/mxc')>('../../src/main/sandbox/mxc')
+    state.probe = native.probeMxc()
+  }
 })
 afterAll(() => {
   if (process.env.SANDBOX_VALIDATION_WORKFLOW_REPORT) writeFileSync(process.env.SANDBOX_VALIDATION_WORKFLOW_REPORT, JSON.stringify(receipts, null, 2))
@@ -68,8 +71,9 @@ describe.skipIf(process.platform !== 'win32')('scripted agent flows with real pr
     { timeout: 180_000 }, async (scenario, context) => {
       const summary: Record<string, unknown> = { scenario, runtime: 'python', status: 'running', flow: 'scripted', policyFixture: 'in-memory managed policy and fallback availability; real native execution', uiDecision: null, steps: [] }
       receipts.push(summary)
-      if (scenario === 'mxc' && !state.supported) {
-        Object.assign(summary, { status: 'skipped', reason: 'Unsupported Windows/MXC; not a Python product failure' })
+      if (scenario === 'mxc' && !state.probe.available) {
+        Object.assign(summary, { status: state.probe.failed ? 'failed' : 'skipped', reason: state.probe.reason })
+        if (state.probe.failed) throw new Error(state.probe.reason ?? 'MXC helper probe failed')
         return context.skip()
       }
       state.scenario = scenario
@@ -160,8 +164,15 @@ describe.skipIf(process.platform !== 'win32')('scripted agent flows with real pr
         else expect(childPs.cwd).toBe(project)
         const nodeCode = "const fs=require('fs'),p=require('path');fs.writeFileSync('node.txt','first');fs.writeFileSync('node.txt','modified');const child=require('child_process').spawnSync(process.execPath,['-e',\"const fs=require('fs');fs.writeFileSync('node-child.txt','child');console.log(JSON.stringify({cwd:process.cwd(),temp:process.env.TEMP,tmp:process.env.TMP}))\"],{encoding:'utf8'});console.log(JSON.stringify({fixture:fs.readFileSync('fixture.txt','utf8'),content:fs.readFileSync('node.txt','utf8'),temp:process.env.TEMP,tmp:process.env.TMP,cwd:process.cwd(),runtime:process.execPath,stable:fs.readFileSync(p.join(process.env.TEMP,'stable.txt'),'utf8'),child:JSON.parse(child.stdout),childExit:child.status}));"
         const node = JSON.parse((await run('bundled-node-project-child-temp', `node -e ${quote(nodeCode)}`)).stdout)
-        expect(node).toMatchObject({ fixture: ps.fixture, content: 'modified', temp: ps.temp, tmp: ps.temp, cwd: project, stable: 'cross runtime temp', childExit: 0, child: { cwd: project, temp: ps.temp, tmp: ps.temp } })
-        expect(path.relative(process.execPath, node.runtime)).toBe('')
+        expect(node).toMatchObject({ fixture: ps.fixture, content: 'modified', temp: ps.temp, tmp: ps.temp, stable: 'cross runtime temp', childExit: 0, child: { cwd: node.cwd, temp: ps.temp, tmp: ps.temp } })
+        if (backend === 'mxc') {
+          expect(path.parse(node.cwd).root).toBe(path.parse(ps.cwd).root)
+          expect(path.basename(node.cwd)).toBe('work')
+          expect(path.relative(path.dirname(node.cwd), node.runtime)).toBe(path.join('runtime', path.basename(process.execPath)))
+        } else {
+          expect(node.cwd).toBe(project)
+          expect(path.relative(process.execPath, node.runtime)).toBe('')
+        }
         const powershellVersion=await run('powershell-runtime-version', '$PSVersionTable.PSVersion.ToString()')
         summary.runtimeVersions={powershell:powershellVersion.stdout.trim(),node:process.version}
         await run('failed-cmdlet-with-later-success', "Get-Content -LiteralPath 'missing-fixture.txt'; Write-Output 'later success'", 1)
@@ -191,9 +202,14 @@ describe.skipIf(process.platform !== 'win32')('scripted agent flows with real pr
           "print(json.dumps({'fixture':pathlib.Path('fixture.txt').read_text(),'content':p.read_text(),'cwd':os.getcwd(),'temp':os.environ['TEMP'],'tmp':os.environ['TMP'],'runtime':sys.executable,'local':os.environ['LOCALAPPDATA'],'roaming':os.environ['APPDATA'],'profile':os.environ['USERPROFILE'],'stable':(temp/'stable.txt').read_text(),'child':json.loads(child.stdout),'childExit':child.returncode}))",
         ].join('\n')
         const py = JSON.parse((await run('python-project-child-temp', pythonCommand(pyCode))).stdout.split(/\r?\n/).filter(Boolean).at(-1)!)
-        expect(py).toMatchObject({ fixture: ps.fixture, content: 'modified', cwd: project, temp: ps.temp, tmp: ps.temp, roaming: ps.roaming, profile: ps.profile, stable: 'cross runtime temp', childExit: 0, child: { cwd: project, temp: ps.temp, tmp: ps.temp } })
-        if (backend === 'legacy') expect(path.relative(system.localAppData, py.local)).toBe('')
-        else expect(path.relative(system.localAppData, py.local)).toMatch(/^Packages[\\/]sandbox\.[^\\/]+[\\/]AC$/i)
+        expect(py).toMatchObject({ fixture: ps.fixture, content: 'modified', temp: ps.temp, tmp: ps.temp, roaming: ps.roaming, profile: ps.profile, stable: 'cross runtime temp', childExit: 0, child: { cwd: py.cwd, temp: ps.temp, tmp: ps.temp } })
+        if (backend === 'legacy') {
+          expect(py.cwd).toBe(project)
+          expect(path.relative(system.localAppData, py.local)).toBe('')
+        } else {
+          expect(path.dirname(py.cwd)).toBe(path.dirname(ps.cwd))
+          expect(path.relative(system.localAppData, py.local)).toMatch(/^Packages[\\/]sandbox\.[^\\/]+[\\/]AC$/i)
+        }
         expect(path.relative(discovery.binary, py.runtime)).toBe('')
         const later = await run('python-later-temp-read', pythonCommand("import os,pathlib;print((pathlib.Path(os.environ['TEMP'])/'python-temp.txt').read_text())"))
         expect(later.stdout).toContain('python private temp')
@@ -202,21 +218,23 @@ describe.skipIf(process.platform !== 'win32')('scripted agent flows with real pr
         const syntaxFailure = await run('python-script-failure-after-successful-launch', pythonCommand('if invalid python syntax'), 1)
         expect(pythonExecutionStatus(syntaxFailure)).toBe('script-failed')
         expect(syntaxFailure.stderr).toContain('SyntaxError')
-        const treeCode = "import subprocess,sys,os,json,pathlib,time;child=subprocess.Popen([sys.executable,'-I','-B','-c','import time;time.sleep(60)'],stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL);pathlib.Path('python-tree.json').write_text(json.dumps([os.getpid(),child.pid]));time.sleep(60)"
+        const treeCode = "import subprocess,sys,os,json,pathlib,time;child=subprocess.Popen([sys.executable,'-I','-B','-c','import time;time.sleep(60)'],stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL);pathlib.Path(os.environ['TEMP'],'python-tree.json').write_text(json.dumps([os.getpid(),child.pid]));time.sleep(60)"
+        const timeoutMarker = path.join(ps.temp, 'python-tree.json')
         const timeoutRun = run('python-owned-tree-timeout', pythonCommand(treeCode), 124, 3000)
-        await vi.waitFor(()=>expect(existsSync(path.join(project,'python-tree.json'))).toBe(true),{timeout:10_000})
-        const livePids:number[]=JSON.parse(readFileSync(path.join(project,'python-tree.json'),'utf8'))
+        await vi.waitFor(()=>expect(existsSync(timeoutMarker)).toBe(true),{timeout:10_000})
+        const livePids:number[]=JSON.parse(readFileSync(timeoutMarker,'utf8'))
         for(const pid of livePids) expect(()=>process.kill(pid,0)).not.toThrow()
         const timedOut = await timeoutRun
         expect(timedOut.stderr).toMatch(/timed out|timeout/i)
-        const pids: number[] = JSON.parse(readFileSync(path.join(project, 'python-tree.json'), 'utf8'))
+        const pids: number[] = JSON.parse(readFileSync(timeoutMarker, 'utf8'))
         await vi.waitFor(() => { for (const pid of pids) expect(() => process.kill(pid, 0)).toThrow() }, { timeout: 10_000 })
         steps.push({ name: 'python-timeout-cleanup', pids, verifiedOwnedTreeTerminated: true })
         const cancelCode=treeCode.replace('python-tree.json','python-cancel-tree.json')
+        const cancelMarker = path.join(ps.temp, 'python-cancel-tree.json')
         const controller=new AbortController()
         const cancellation=run('python-owned-tree-cancellation',pythonCommand(cancelCode),null,20_000,controller.signal)
-        await vi.waitFor(()=>expect(existsSync(path.join(project,'python-cancel-tree.json'))).toBe(true),{timeout:10_000})
-        const cancelPids:number[]=JSON.parse(readFileSync(path.join(project,'python-cancel-tree.json'),'utf8'))
+        await vi.waitFor(()=>expect(existsSync(cancelMarker)).toBe(true),{timeout:10_000})
+        const cancelPids:number[]=JSON.parse(readFileSync(cancelMarker,'utf8'))
         for(const pid of cancelPids) expect(()=>process.kill(pid,0)).not.toThrow()
         controller.abort()
         const cancellationResult=await cancellation.catch(error=>({error:String(error)}))
@@ -256,6 +274,7 @@ describe.skipIf(process.platform !== 'win32')('scripted agent flows with real pr
         const safeRead=pythonCommand("import pathlib;print(pathlib.Path('fixture.txt').read_text())")
         const smartResult=await smartTool.execute!({command:safeRead},{toolCallId:'smart-python',messages:[]} as never)
         expect(smartResult).toMatchObject({exitCode:0,stdout:expect.stringContaining('existing project fixture')})
+        if (backend === 'mxc') expect(smartResult).toMatchObject({ backend: 'mxc', cwd: project, sandboxed: true })
         steps.push({name:'smart-python-read',authorizationSource:'scripted-safe-assessment',uiDecision:null,result:smartResult})
         await expect(askTool.execute!({ command: safeRead }, { toolCallId: 'ask-python', messages: [] } as never)).rejects.toMatchObject({ name: 'UserExecApprovalPausedError' })
         const effects = Object.fromEntries(['powershell.txt','node.txt','python.txt','node-child.txt','python-child.txt'].map((file) => [file, readFileSync(path.join(project, file), 'utf8')]))

@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { buildReadFileScript } from '../../shared/utils/read-file-script'
+import { sandboxFilePathExpression } from '../../shared/sandbox/file-path'
 
 const { logger } = vi.hoisted(() => ({
   logger: { info: vi.fn(), debug: vi.fn(), warn: vi.fn(), error: vi.fn() },
@@ -42,7 +43,7 @@ import {
   writeFile,
 } from './manager'
 import { mxcSystemPaths } from './mxc'
-import { persistSandboxArtifact, removeSessionArtifacts } from './persist-artifact'
+import { hasSessionArtifacts, persistSandboxArtifact, removeSessionArtifacts } from './persist-artifact'
 import { configureSandboxPreferences } from './preferences'
 import { validateTrustedFolder } from './trusted-folders'
 
@@ -95,10 +96,11 @@ describe.skipIf(process.platform !== 'win32')('native Windows sandbox tools', ()
         language: 'node',
         code: "const fs=require('fs'),path=require('path');fs.writeFileSync('test.txt','project');fs.writeFileSync(path.join(process.env.TEMP,'temp.txt'),'scratch');console.log(JSON.stringify({cwd:process.cwd(),temp:process.env.TEMP}))",
       })
-      expect(result, result.stderr).toMatchObject({ exitCode: 0 })
+      expect(result, result.stderr).toMatchObject({ backend: 'mxc', exitCode: 0, cwd: workDir })
       const reported = JSON.parse(result.stdout)
-      expect(reported).toEqual({ cwd: workDir, temp: path.join(scratch, '.kid-chat', 'tmp') })
-      expect(getStatus(sessionId).temporaryDirectory).toBe(reported.temp)
+      expect(path.parse(reported.cwd).root).not.toBe(path.parse(workDir).root)
+      expect(path.relative(path.parse(reported.cwd).root, reported.temp)).toBe('temp')
+      expect(getStatus(sessionId).temporaryDirectory).toBe(path.join(scratch, '.kid-chat', 'tmp'))
       expect(getSandboxAllowedRoots(sessionId)).toContain(realpathSync.native(scratch))
       expect(readFileSync(path.join(workDir, 'test.txt'), 'utf8')).toBe('project')
       expect(existsSync(path.join(scratch, 'test.txt'))).toBe(false)
@@ -109,11 +111,18 @@ describe.skipIf(process.platform !== 'win32')('native Windows sandbox tools', ()
         code: "[Console]::Out.WriteLine((Get-Location).Path); [Console]::Out.WriteLine($env:TEMP); Get-Content -LiteralPath (Join-Path $env:TEMP 'temp.txt')",
       })
       expect(powershell, powershell.stderr).toMatchObject({ exitCode: 0 })
-      expect(powershell.stdout).toContain(workDir)
+      expect(powershell).toMatchObject({ backend: 'mxc', cwd: workDir })
+      expect(path.parse(powershell.stdout.trim().split(/\r?\n/)[0]).root).toBe(path.parse(reported.cwd).root)
       expect(powershell.stdout).toContain(reported.temp)
       expect(powershell.stdout).toContain('scratch')
-      const persisted = await persistSandboxArtifact(path.join(reported.temp, 'temp.txt'), sessionId)
-      expect(persisted).toMatchObject({ success: true })
+      const otherSession = 'windows-tools-' + randomUUID()
+      const privateFile = path.join(reported.temp, 'temp.txt')
+      await expect(persistSandboxArtifact(privateFile, otherSession)).resolves.toMatchObject({ success: false })
+      await expect(persistSandboxArtifact(reported.cwd, sessionId)).resolves.toMatchObject({ success: false })
+      await expect(persistSandboxArtifact(path.join(reported.temp, 'missing.txt'), sessionId)).resolves.toMatchObject({ success: false })
+      expect(hasSessionArtifacts(sessionId)).toBe(false)
+      const persisted = await persistSandboxArtifact(privateFile, sessionId)
+      expect(persisted, persisted.error).toMatchObject({ success: true })
       if (!persisted.artifactPath) throw new Error('Missing persisted scratch artifact')
       expect(readFileSync(persisted.artifactPath, 'utf8')).toBe('scratch')
     } finally {
@@ -131,16 +140,16 @@ describe.skipIf(process.platform !== 'win32')('native Windows sandbox tools', ()
   test('consumed exact write grants create missing outside files and remain valid for subsequent writes', async () => {
     const outside = mkdtempSync(path.join(tmpdir(), 'KidChatSandbox-native-write-'))
     const file = path.join(outside, 'repeat.txt')
-    const capability = describeFileAccess(file, 'write')
     const approvals = new FileAccessApprovals()
     try {
       for (const content of ['first', 'second']) {
+        const capability = describeFileAccess(file, 'write')
         const token = approvals.issue(1, sessionId, 'write-call', capability)
         const result = await execCode({
           sessionId,
           language: 'node',
           fileAccess: approvals.consume(1, sessionId, 'write-call', token),
-          code: `require('fs').writeFileSync(${JSON.stringify(file)},${JSON.stringify(content)})`,
+          code: `require('fs').writeFileSync(${sandboxFilePathExpression(file)},${JSON.stringify(content)})`,
         })
         expect(result, result.stderr).toMatchObject({ exitCode: 0 })
         expect(readFileSync(file, 'utf8')).toBe(content)
@@ -149,8 +158,8 @@ describe.skipIf(process.platform !== 'win32')('native Windows sandbox tools', ()
       const denied = await execCode({
         sessionId,
         language: 'node',
-        fileAccess: capability,
-        code: `require('fs').writeFileSync(${JSON.stringify(sibling)},'blocked')`,
+        fileAccess: describeFileAccess(file, 'write'),
+        code: `require('fs').writeFileSync(${sandboxFilePathExpression(sibling)},'blocked')`,
       })
       expect(denied.exitCode).not.toBe(0)
       expect(existsSync(sibling)).toBe(false)
@@ -162,13 +171,13 @@ describe.skipIf(process.platform !== 'win32')('native Windows sandbox tools', ()
         fileAccess: describeFileAccess(missingParent, 'write'),
         code: "throw new Error('must never execute')",
       })
-      expect(unavailable).toMatchObject({ exitCode: 1, launchFailed: true, errorCode: 'SANDBOX_UNAVAILABLE' })
-      expect(unavailable.stderr).toContain('parent directory exists')
+      expect(unavailable).toMatchObject({ exitCode: 125, policyRefused: true, errorCode: 'CONFINEMENT_SCOPE_REFUSED' })
+      expect(unavailable.launchFailed).not.toBe(true)
       expect(existsSync(path.dirname(missingParent))).toBe(false)
     } finally {
       rmSync(outside, { recursive: true, force: true })
     }
-  }, 30_000)
+  }, 120_000)
   test('trusted reads use exact scoped permissions, do not mount other files, and revoked automatic tokens fail', async () => {
     const trusted = mkdtempSync(path.join(tmpdir(), 'KidChatSandbox-native-trusted-'))
     try {
@@ -185,11 +194,28 @@ describe.skipIf(process.platform !== 'win32')('native Windows sandbox tools', ()
         sessionId,
         language: 'node',
         fileAccess: capability,
-        code: `const fs=require('fs');console.log(fs.readFileSync(${JSON.stringify(file)},'utf8'));let write=false,other=false;try{fs.writeFileSync(${JSON.stringify(file)},'bad')}catch{write=true}try{fs.readFileSync(${JSON.stringify(sibling)})}catch{other=true}console.log(JSON.stringify({write,other}))`,
+        code: `const fs=require('fs');const approved=${sandboxFilePathExpression(file)};console.log(fs.readFileSync(approved,'utf8'));let write=false,other=false;try{fs.writeFileSync(approved,'bad')}catch{write=true}try{fs.readFileSync(${sandboxFilePathExpression(sibling)})}catch{other=true}console.log(JSON.stringify({write,other}))`,
       })
       expect(result, result.stderr).toMatchObject({ exitCode: 0 })
       expect(result.stdout).toContain('trusted fixture')
       expect(result.stdout).toContain('"write":true,"other":true')
+      const readPowerShell = await execCode({
+        sessionId,
+        language: 'powershell',
+        fileAccess: approvals.consume(1, sessionId, 'read-powershell',
+          approvals.issue(1, sessionId, 'read-powershell', describeFileAccess(file, 'read'), true)),
+        code: `Get-Content -LiteralPath '${file.replaceAll("'", "''")}' -Raw`,
+      })
+      expect(readPowerShell, readPowerShell.stderr).toMatchObject({ backend: 'mxc', exitCode: 0, cwd: workDir })
+      expect(readPowerShell.stdout.trim()).toBe('trusted fixture')
+      const unapproved = await execCode({
+        sessionId,
+        language: 'powershell',
+        fileAccess: describeFileAccess(file, 'read'),
+        code: `Get-Content -LiteralPath '${sibling.replaceAll("'", "''")}' -Raw`,
+      })
+      expect(unapproved).toMatchObject({ exitCode: 125, policyRefused: true, stdout: '' })
+      expect(unapproved.launchFailed).toBe(false)
       preferences.trustedFolders[0].allowWrites = true
       const pending = approvals.issue(1, sessionId, 'write-trusted', describeFileAccess(file, 'write'), true)
       preferences.trustedFolders = []
@@ -198,7 +224,7 @@ describe.skipIf(process.platform !== 'win32')('native Windows sandbox tools', ()
       configureSandboxPreferences(() => undefined)
       rmSync(trusted, { recursive: true, force: true })
     }
-  }, 30_000)
+  }, 120_000)
 
   test('PowerShell TEMP remains stable across launches and files are readable from Node', async () => {
     const first = await execCode({
@@ -246,17 +272,17 @@ console.log(JSON.stringify(payload))
       marker: string
     }
 
-    expect(result).toMatchObject({ exitCode: 0 })
+    expect(result).toMatchObject({ backend: 'mxc', exitCode: 0, cwd: workDir })
     expect(result.stderr).toMatch(
       /^(?:Attempting to perform the InitializeDefaultDrives operation on the 'FileSystem' provider failed\.\r?\n)?$/
     )
-    expect(payload).toEqual({
+    expect(payload).toMatchObject({
       platform: 'win32',
-      cwd: workDir,
       home: mxcSystemPaths().userProfile,
-      temp: path.join(workDir, '.kid-chat', 'tmp'),
       marker,
     })
+    expect(path.parse(payload.cwd).root).not.toBe(path.parse(workDir).root)
+    expect(path.relative(path.parse(payload.cwd).root, payload.temp)).toBe('temp')
   })
 
   test('preserves Node stderr and a non-zero exit code', async () => {
@@ -266,7 +292,7 @@ console.log(JSON.stringify(payload))
       sessionId,
     })
 
-    expect(result).toEqual({ stdout: '', stderr: 'expected Windows stderr\n', exitCode: 7 })
+    expect(result).toMatchObject({ stdout: '', stderr: 'expected Windows stderr\n', exitCode: 7, backend: 'mxc', cwd: workDir })
   })
 
   test('executes PowerShell from stdin in the native working directory with Unicode paths', async () => {
@@ -289,9 +315,9 @@ console.log(JSON.stringify(payload))
     expect(result.stderr).toMatch(
       /^(?:Attempting to perform the InitializeDefaultDrives operation on the 'FileSystem' provider failed\.\r?\n)?$/
     )
-    expect(path.win32.normalize(realpathSync.native(reportedCwd)).toLowerCase()).toBe(
-      path.win32.normalize(realpathSync.native(workDir)).toLowerCase()
-    )
+    expect(result).toMatchObject({ backend: 'mxc', cwd: workDir })
+    expect(path.parse(reportedCwd).root).not.toBe(path.parse(workDir).root)
+    expect(path.relative(path.parse(reportedCwd).root, path.dirname(reportedCwd))).toBe('project')
     expect(reportedMarker).toBe(marker)
     expect(readFileSync(path.join(workDir, outputFile), 'utf8')).toBe(marker)
   })

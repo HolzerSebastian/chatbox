@@ -10,6 +10,15 @@ import { getSessionHeader } from '../../src/renderer/stores/session/session-sett
 
 let taskRoot: string
 let settings: SessionSettings
+const sandboxSessions = new Set<string>()
+
+export async function releaseSandboxSessions() {
+  for (const sessionId of sandboxSessions) {
+    const result = await window.electronAPI.invoke('sandbox:reset', { sessionId })
+    if (!result.success) throw new Error('Could not close the isolated QA workspace')
+    sandboxSessions.delete(sessionId)
+  }
+}
 
 export async function initialize(expectedTaskId: string, project: string, endpoint: string) {
   const qa = await window.electronAPI.invoke('sandbox:qa-isolation')
@@ -48,6 +57,7 @@ export async function requestLive(text: string, mode: 'smart' | 'always_ask' = '
   const user = { id: userId, role: 'user', contentParts: [{ type: 'text', text }] } as Message
   const header = await rendererApplication.sessions.createSession({ type: 'chat', name: `KidChatSandbox-live-${id}`,
     settings: { ...settings, commandApprovalMode: mode }, messages: [user] })
+  sandboxSessions.add(header.id)
   const assistant = { id: messageId, role: 'assistant', contentParts: [] } as Message
   await insertMessageAfter(header.id, assistant, userId, { requireAnchor: true })
   switchCurrentSession(header.id)
@@ -71,6 +81,7 @@ export async function request(command: string | { toolName: string; args: unknow
     sessionId = header.id
     if (projectId === null) await rendererApplication.sessions.updateSessionHeader(sessionId, current => ({ ...current!, folderId: undefined }))
   } else await rendererApplication.sessions.insertMessage(sessionId, user)
+  sandboxSessions.add(sessionId)
   const assistant = { id: messageId, role: 'assistant', contentParts: [] } as Message
   await insertMessageAfter(sessionId, assistant, userId, { requireAnchor: true })
   switchCurrentSession(sessionId)

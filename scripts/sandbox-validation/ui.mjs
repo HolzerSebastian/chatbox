@@ -45,10 +45,15 @@ let stagedSession
 let brokerHits = 0
 const heartbeat = setInterval(()=>console.log(`Isolated UI: ${report.cases.length} cases verified; still running`),30_000)
 const stopApp = async () => {
-  socket?.close()
-  if (owned && owned.exitCode === null) {
-    await new Promise(resolve => { const killer = spawn('taskkill.exe',['/PID',String(owned.pid),'/T','/F'],{windowsHide:true,stdio:'ignore'}); killer.on('close',resolve); killer.on('error',resolve) })
-    await until(()=>owned.exitCode !== null,10_000)
+  try {
+    if (socket?.readyState === WebSocket.OPEN)
+      await evaluate('await globalThis.qa?.releaseSandboxSessions()')
+  } finally {
+    socket?.close()
+    if (owned && owned.exitCode === null) {
+      await new Promise(resolve => { const killer = spawn('taskkill.exe',['/PID',String(owned.pid),'/T','/F'],{windowsHide:true,stdio:'ignore'}); killer.on('close',resolve); killer.on('error',resolve) })
+      await until(()=>owned.exitCode !== null,10_000)
+    }
   }
 }
 const freePort = () => new Promise((resolve, reject) => {
@@ -63,13 +68,14 @@ const until = async (callback, timeout = 90_000) => {
 }
 let nextId = 0
 const pending = new Map()
-const cdp = (method, params = {}) => new Promise((resolve, reject) => {
-  const id = ++nextId, timer = setTimeout(() => { pending.delete(id); reject(new Error(`CDP timeout: ${method}`)) }, 120_000)
+const cdp = (method, params = {}, timeout = 120_000) => new Promise((resolve, reject) => {
+  if (socket?.readyState !== WebSocket.OPEN) return reject(new Error(`CDP connection closed: ${method}`))
+  const id = ++nextId, timer = setTimeout(() => { pending.delete(id); reject(new Error(`CDP timeout: ${method}`)) }, timeout)
   pending.set(id, { resolve: (value) => { clearTimeout(timer); resolve(value) }, reject: (error) => { clearTimeout(timer); reject(error) } })
   socket.send(JSON.stringify({ id, method, params }))
 })
-const evaluate = async (expression) => {
-  const response = await cdp('Runtime.evaluate', { expression: `(async()=>(${expression}))()`, awaitPromise: true, returnByValue: true })
+const evaluate = async (expression, timeout) => {
+  const response = await cdp('Runtime.evaluate', { expression: `(async()=>(${expression}))()`, awaitPromise: true, returnByValue: true }, timeout)
   if (response.exceptionDetails) throw new Error(response.exceptionDetails.exception?.description ?? response.exceptionDetails.text)
   return response.result?.value
 }
@@ -160,7 +166,17 @@ try {
   })
   await cdp('Runtime.enable'); await cdp('Page.enable')
   const fixtureUrl = `/@fs/${path.join(root, 'test/sandbox-validation/ui-fixture.ts').replaceAll('\\','/')}`
-  await until(() => evaluate(`document.body.innerText.includes('Settings') || document.body.innerText.includes('New Chat')`))
+  const rendererReady = () => evaluate(`typeof window.electronAPI?.invoke === 'function' &&
+    (document.querySelector('[data-testid="agent-mode-trigger"]') !== null ||
+      /Settings|New Chat|Welcome to Chatbox!/.test(document.body.innerText))`, 15_000)
+  try {
+    await until(rendererReady, 150_000)
+  } catch (error) {
+    if (owned.exitCode !== null || !await evaluate("document.body?.innerText.trim() === ''", 15_000)) throw error
+    report.rendererReloads = (report.rendererReloads ?? 0) + 1
+    await cdp('Page.reload', { ignoreCache: true })
+    await until(rendererReady, 120_000)
+  }
   await evaluate(`globalThis.qa = await import(${JSON.stringify(fixtureUrl)})`)
   await evaluate(`await qa.initialize(${JSON.stringify(taskId)},${JSON.stringify(project)},${JSON.stringify(endpoint)})`)
   if (liveWorkflows) await evaluate('await qa.initializeLive()')
@@ -220,10 +236,10 @@ try {
     report.cases.push({ scenario: 'sandbox-ipc-boundary', verifiedSessionLifecycle: true, rejectedMalformedRequest: true })
   } else {
   const storedTool = async (request) => {
-    const value = await evaluate(`await qa.result(${JSON.stringify(request.sessionId)},${JSON.stringify(request.messageId)})`)
+    const value = await evaluate(`await qa.result(${JSON.stringify(request.sessionId)},${JSON.stringify(request.messageId)})`, 15_000)
     return { value, part: value?.messages?.flatMap(m=>m.contentParts).find(p=>p.type==='tool-call'&&p.toolCallId===request.toolCallId) }
   }
-  const settled = async (request, state='result') => until(async()=>{const stored=await storedTool(request);return stored.part?.state===state ? stored : undefined})
+  const settled = async (request, state='result') => until(async()=>{const stored=await storedTool(request);return stored.part?.state===state ? stored : undefined}, 120_000)
   const finalReport = async (request, part) => {
     const prefix = 'Scripted final report from tool messages: '
     const text = await until(async()=>{
@@ -407,6 +423,23 @@ try {
     assert.equal(tempPath, tempWrite.part.result.stdout.trim())
     assert.equal(tempValue, 'stable')
 
+    const child = await decide(await request(
+      `& powershell.exe -NoProfile -NonInteractive -Command '[Console]::WriteLine($env:TEMP)'`))
+    const childCase = { scenario: 'powershell-child-path', status: 'failed', ...child }
+    report.cases.push(childCase)
+    assert.equal(child.part.result.exitCode, 0, child.part.result.stderr)
+    assert.equal(child.part.result.backend, 'mxc')
+    assert.equal(child.part.result.stdout.trim(), tempPath)
+    childCase.status = 'passed'
+
+    const bundled = await decide(await request(`node -e 'console.log(process.versions.node)'`))
+    const bundledCase = { scenario: 'powershell-bundled-node', status: 'failed', ...bundled }
+    report.cases.push(bundledCase)
+    assert.equal(bundled.part.result.exitCode, 0, bundled.part.result.stderr)
+    assert.equal(bundled.part.result.backend, 'mxc')
+    assert.match(bundled.part.result.stdout.trim(), /^\d+\.\d+\.\d+$/)
+    bundledCase.status = 'passed'
+
     const nodeResult = await evaluate(`await window.electronAPI.invoke('sandbox:exec-code', ${JSON.stringify({
       sessionId: stagedSession,
       language: 'node',
@@ -423,6 +456,20 @@ try {
     assert.deepEqual(JSON.parse(nodeResult.stdout), { temp: tempPath, value: 'stable' })
     assert.deepEqual(fs.readFileSync(path.join(project, 'node-relative.txt')), untouched)
     nodeCase.status = 'passed'
+
+    const search = await evaluate(`await window.electronAPI.invoke('sandbox:search', ${JSON.stringify({
+      sessionId: stagedSession, dirPath: '.', pattern: 'unapproved sibling',
+    })})`)
+    const find = await evaluate(`await window.electronAPI.invoke('sandbox:find', ${JSON.stringify({
+      sessionId: stagedSession, dirPath: '.', pattern: 'node-relative.txt',
+    })})`)
+    const ripgrepCase = { scenario: 'bundled-ripgrep-search-and-find', status: 'failed', search, find }
+    report.cases.push(ripgrepCase)
+    assert.equal(search.success, true, search.error)
+    assert.match(search.content, /sibling\.txt:1:unapproved sibling/)
+    assert.equal(find.success, true, find.error)
+    assert.match(find.content, /node-relative\.txt/)
+    ripgrepCase.status = 'passed'
 
     const outsideDirectory = fs.mkdtempSync(path.join(taskRoot, 'KidChatSandbox-exact-'))
     const outsideFile = path.join(outsideDirectory, 'approved.txt')
@@ -443,6 +490,19 @@ try {
     assert.ok(JSON.stringify(outsideRead.part.result).includes('replacement scoped write'))
     assert.ok(outsideRead.observation.before.text.includes(outsideFile))
     outsideReadCase.status = 'passed'
+
+    const python = discoverPython()
+    assert.equal(python.status, 'usable')
+    const quotePython = value => `'${value.replaceAll("'", "''")}'`
+    const pythonCode = "import pathlib; pathlib.Path('python-direct.txt').write_text('python direct'); print('python direct', flush=True)"
+    const pythonRun = await decide(await request(`& ${quotePython(python.binary)} -I -B -c ${quotePython(pythonCode)}`))
+    const pythonCase = { scenario: 'powershell-standard-python', status: 'failed', ...pythonRun }
+    report.cases.push(pythonCase)
+    assert.equal(pythonRun.part.result.exitCode, 0, pythonRun.part.result.stderr)
+    assert.equal(pythonRun.part.result.backend, 'mxc')
+    assert.equal(pythonRun.part.result.stdout.trim(), 'python direct')
+    assert.equal(fs.readFileSync(path.join(project, 'python-direct.txt'), 'utf8'), 'python direct')
+    pythonCase.status = 'passed'
 
     assert.equal((await evaluate(`await window.electronAPI.invoke('sandbox:reset', ${JSON.stringify({ sessionId: stagedSession })})`)).success, true)
     assert.ok(!ownedDrive())
@@ -563,12 +623,15 @@ try {
     report.cases.push({ scenario:`python-${scope}-scope`,uiDecision:scope,observation:{menu,...scoped.observation},sameScopeState:repeat.state,restartScopeState:persistedScope.state,restartObservation:restartScopeObservation,unrelatedScope:unrelatedDecision })
   }
   const tempWrite = await evaluate(`await qa.request(${JSON.stringify(pythonCommand("import os,pathlib;pathlib.Path(os.environ['TEMP']).joinpath('ui-stable.txt').write_text('python UI TEMP')"))})`)
-  await decide(tempWrite)
+  const tempWritten = await decide(tempWrite)
+  assert.equal(tempWritten.part.result.exitCode, 0, tempWritten.part.result.stderr)
   const tempRead = await evaluate(`await qa.request(${JSON.stringify(pythonCommand("import os,pathlib;print(pathlib.Path(os.environ['TEMP']).joinpath('ui-stable.txt').read_text())"))},${JSON.stringify(tempWrite.sessionId)})`)
   const tempDecision = await decide(tempRead)
+  assert.equal(tempDecision.part.result.exitCode, 0, tempDecision.part.result.stderr)
   assert.ok(tempDecision.part.result.stdout.includes('python UI TEMP'))
-  report.cases.push({scenario:'python-private-temp-read',uiDecision:'allow-once',...tempDecision})
-  const psFlow=await evaluate(`await qa.request(${JSON.stringify("$p=Join-Path $env:TEMP 'ui-ps.txt';Set-Content -LiteralPath $p -Value 'PowerShell UI TEMP' -NoNewline;[pscustomobject]@{cwd=(Get-Location).Path;temp=$env:TEMP;tmp=$env:TMP;content=Get-Content -LiteralPath $p -Raw} | ConvertTo-Json -Compress")})`)
+  report.cases.push({scenario:'python-private-temp-read',uiDecision:'allow-once',write:tempWritten,...tempDecision})
+  await evaluate('await qa.releaseSandboxSessions()')
+  const psFlow=await evaluate(`await qa.request(${JSON.stringify("$p=Join-Path $env:TEMP 'ui-ps.txt';Set-Content -LiteralPath $p -Value 'PowerShell UI TEMP' -NoNewline;[pscustomobject]@{cwd=(Get-Location).Path;temp=$env:TEMP;tmp=$env:TMP;content=[string](Get-Content -LiteralPath $p -Raw)} | ConvertTo-Json -Compress")})`)
   const psDecision=await decide(psFlow)
   const psResult=JSON.parse(psDecision.part.result.stdout)
   assert.equal(psResult.content,'PowerShell UI TEMP'); assert.equal(psResult.temp,psResult.tmp)
@@ -620,6 +683,7 @@ try {
     }), 15_000)
     report.cases.push({ scenario: 'legacy-owned-tree-cancellation', approved, kill, verifiedNoRunningChildren: true })
   }
+  await evaluate('await qa.releaseSandboxSessions()')
   const outside = path.join(taskRoot,'KidChatSandbox-outside')
   fs.mkdirSync(outside,{recursive:true})
   const outsideFile=path.join(outside,'outside.txt'); fs.writeFileSync(outsideFile,'outside UI fixture')
@@ -659,6 +723,7 @@ try {
   const targetWrite=await evaluate(`await qa.request(${JSON.stringify({toolName:'write_file',args:{file_path:changedTarget,content:'ungranted target'}})})`)
   assert.equal(targetWrite.state,'paused');await decide(targetWrite,'Deny');assert.equal(fs.existsSync(changedTarget),false)
   report.cases.push({scenario:'content-independent-write-and-new-target',uiDecision:'global-write',...writeDecision,changedContentState:changedContent.state,newTargetState:targetWrite.state,verifiedFileEffect:fs.readFileSync(outsideFile,'utf8')})
+  await evaluate('await qa.releaseSandboxSessions()')
   const pendingChanged=await evaluate(`await qa.request(${JSON.stringify(pythonCommand("print('pending during revocation')"))})`)
   await evaluate('await qa.openSettings()')
   const revocation=await click('Revoke All Persistent Approvals')
@@ -818,7 +883,14 @@ finally {
       report.cleanup = await evaluate(`await window.electronAPI.invoke('sandbox:reset', ${JSON.stringify({ sessionId: stagedSession })})`)
     } catch (error) { report.cleanup = { success: false, error: error.message } }
   }
-  await stopApp()
+  try {
+    await stopApp()
+  } catch (error) {
+    report.cleanupError = error.message
+    report.status = 'failed'
+    report.reason ??= error.stack
+    process.exitCode = 1
+  }
   server?.closeAllConnections()
   await new Promise(resolve => server ? server.close(resolve) : resolve())
   for (const entry of report.cases) entry.status ??= 'passed'

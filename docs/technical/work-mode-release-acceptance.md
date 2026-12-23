@@ -12,7 +12,7 @@ publish or deploy this source candidate.
 
 | Required release target | Current qualification |
 | --- | --- |
-| Windows/x64 | Thirteen focused desktop cases passed across managed PowerShell, direct bundled Node and outside-project exact-file approvals. Both independent Legacy selection runs passed. General MXC admission, confinement and the strict source gate remain open. Packaged installation qualification remains open. |
+| Windows/x64 | Seventeen focused desktop cases passed across managed PowerShell, bundled Node and ripgrep, outside-project exact-file approvals, and installed Python. Both independent Legacy selection runs passed. Strict source qualification, confinement and packaged installation remain open. |
 | Windows/ARM64 | Helpers were cross-built previously; actual ARM64 execution, policy/UI and package deployment unqualified. |
 | macOS/x64 | Actual enforcement/runtime/UI/signing/notarization/package deployment unqualified. |
 | macOS/ARM64 | Actual enforcement/runtime/UI/signing/notarization/package deployment unqualified. |
@@ -50,14 +50,14 @@ the source commit, platform, commands and outcome for each verification round in
   reviewed workspace and passed a real desktop read and write-back case.
   Focused desktop QA passed direct bundled Node relative I/O with shared TEMP
   and approved outside-project exact-file creation, replacement and read.
-  The latest strict run returned 19 MXC passes and 19 failures. The mixed
-  workflow stopped when staged PowerShell could not resolve its child executable.
-  Pass the existing native confinement cases, including the late exact-file
-  alias assertion, then pass strict Windows x64 source QA with PowerShell,
-  bundled Node, installed Python and the isolated approval UI. A real-click
-  Python probe passed in MXC with explicit process creation and wait. The
-  standard PowerShell invocation still returns without the expected output
-  or file effect, and the strict Python gate remains open.
+  The verified `mxc-ui-approval` run passed all 39 MXC cases, all 11
+  independent native confinement checks, all three mixed workflows, all 17
+  focused desktop cases, and 975 regressions with 14 skips. The full desktop
+  passed 14 cases, including Python, restart, approval scopes, shared TEMP,
+  and child runtimes. The strict suite exited 1 when a second structured
+  write to the same outside file paused after the first successful
+  Allow Always write. Qualify the remembered exact-file grant across
+  approved publication, and repeat the strict suite.
 - [x] Validate `sandbox:*` request shapes at runtime, authenticate the app's
   main frame and document, and check every token's binding before consuming a batch.
 - [x] Apply the main-frame and application-document guard to host execution

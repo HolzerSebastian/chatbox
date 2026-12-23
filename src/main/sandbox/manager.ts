@@ -65,8 +65,8 @@ import {
   readAttachmentSeedManifest,
   recordAttachmentSeed,
 } from './attachment-seed-store'
-import { describeCommandAuthorization, reviewedProjectEdit, scopedProjectEdit } from './command-identity'
-import { buildSandboxStdinScript, stripCodesignNoise } from './exec-script'
+import { describeCommandAuthorization, outsideFileProjectEdit, reviewedProjectEdit, scopedProjectEdit } from './command-identity'
+import { buildPowerShellStdinScript, buildSandboxStdinScript, stripCodesignNoise } from './exec-script'
 import { describeFileAccess, validateMxcFileWrite } from './file-access'
 import { buildSandboxReadScript } from './file-read'
 import { getLoginShellPath } from './login-shell-env'
@@ -74,6 +74,7 @@ import {
   cancelStagedMxc,
   classifyPowerShell,
   closeMxcWorkspaceSession,
+  copyMxcWorkspaceTempFile,
   isLocalWindowsPath,
   mxcRunnerPath,
   mxcSystemPaths,
@@ -175,6 +176,13 @@ function getSession(sessionId?: string): SandboxSession | undefined {
  */
 export function getSessionWorkingDirectory(sessionId?: string): string | null {
   return getSession(sessionId)?.workingDirectory ?? null
+}
+
+export function getMxcTempArtifactReader(sessionId: string, source: string) {
+  if (process.platform !== 'win32' || !/^[EFGHXYZ]:\\temp\\.+/i.test(source)) return
+  const workspace = getSession(sessionId)?.mxcWorkspaceSession
+  if (!workspace || getSandboxAllowedRoots(sessionId).some((root) => isWithinSandboxPath(root, source))) return
+  return (outputFd: number) => copyMxcWorkspaceTempFile(workspace, source, outputFd)
 }
 
 export async function isSessionFilePathAuthorized(
@@ -1077,6 +1085,8 @@ export async function execCode(params: {
   approvalSource?: import('../../shared/types/user-exec').UserExecApprovalSource
   /** Set by the command entry point after validating its original project cwd. */
   stageApprovedProjectFile?: boolean
+  /** Set by the structured Windows search and listing tools. */
+  ripgrepExecutable?: string
 }): Promise<ExecResult> {
   const session = getSession(params.sessionId)
   if (
@@ -1190,7 +1200,8 @@ export async function execCode(params: {
   // .ssh/config) masquerade as the user's global config. Cache/npm redirects below keep
   // $HOME itself write-free.
   const envOverrides: NodeJS.ProcessEnv = {}
-  const approvedCommand = params.approvalSource === 'user' || params.approvalSource === 'persistent'
+  const approvedCommand = params.approvalSource === 'user' || params.approvalSource === 'persistent' ||
+    params.approvalSource === 'workspace'
   const scopedAccess = [...(params.fileAccess ? [params.fileAccess] : []), ...(params.fileAccesses ?? [])]
   if (isWindows && !legacyWindows) {
     try {
@@ -1215,6 +1226,14 @@ export async function execCode(params: {
   let projectEdit = isWindows && !legacyWindows && params.language === 'powershell' && cwd && scopedAccess.length
     ? scopedProjectEdit(path.resolve(cwd), scopedAccess)
     : implicitProjectEdit
+  if (isWindows && !legacyWindows && params.language === 'powershell' && cwd &&
+      !projectEdit && scopedAccess.length === 1 && !powerShellPlan?.unknown && powerShellPlan?.operations.length === 1) {
+    const grant = scopedAccess[0]
+    const operation = powerShellPlan.operations[0]
+    if (grant.access === 'read' && operation.operation === 'read' &&
+        !path.relative(grant.canonicalPath, operation.path) && !pathContains(cwd, grant.canonicalPath))
+      projectEdit = outsideFileProjectEdit(cwd, grant)
+  }
   const nodeFile = params.language === 'node' && scopedAccess.length === 1 && scopedAccess[0].resourceType === 'file'
     ? scopedAccess[0] : undefined
   if (isWindows && !legacyWindows && !params.stageApprovedProjectFile && (!scopedAccess.length || nodeFile) &&
@@ -1225,21 +1244,8 @@ export async function execCode(params: {
       const project = validation.canonicalTarget
       if (nodeFile) {
         projectEdit = scopedProjectEdit(project, [nodeFile])
-        if (!projectEdit && !pathContains(project, nodeFile.canonicalPath)) {
-          const exact = scopedProjectEdit(path.dirname(nodeFile.canonicalPath), [nodeFile])
-          const workspace = scopedProjectEdit(project, [])
-          if (exact && workspace) {
-            projectEdit = {
-              ...workspace,
-              scopedFile: {
-                path: nodeFile.canonicalPath,
-                identity: nodeFile.fileIdentity ?? null,
-                writable: nodeFile.access === 'write',
-                directoryIdentities: exact.directoryIdentities,
-              },
-            }
-          }
-        }
+        if (!projectEdit && !pathContains(project, nodeFile.canonicalPath))
+          projectEdit = outsideFileProjectEdit(project, nodeFile)
       } else {
         projectEdit = powerShellPlan && !powerShellPlan.unknown
           ? reviewedProjectEdit(params.code, project, powerShellPlan)
@@ -1249,9 +1255,12 @@ export async function execCode(params: {
   }
   if (projectEdit && cwd) {
     session.mxcWorkspaceSession ??= randomUUID()
+    const powerShellWithNode = params.language === 'powershell' && powerShellPlan?.usesBundledNode === true
     const result = await runMxc({
       argv: [],
-      script: buildSandboxStdinScript(params.code, params.language, process.execPath, false),
+      script: powerShellWithNode
+        ? buildPowerShellStdinScript(params.code, undefined, true)
+        : buildSandboxStdinScript(params.code, params.language, process.execPath, false),
       cwd,
       readPaths: [],
       writePaths: [],
@@ -1262,7 +1271,9 @@ export async function execCode(params: {
       projectEdit: {
         ...projectEdit,
         session: session.mxcWorkspaceSession,
-        ...(params.language === 'node' ? { nodeExecutable: process.execPath } : {}),
+        ...(params.language === 'node' || powerShellWithNode ? { nodeExecutable: process.execPath } : {}),
+        ...(powerShellWithNode ? { powerShellWithNode } : {}),
+        ...(params.ripgrepExecutable ? { ripgrepExecutable: params.ripgrepExecutable } : {}),
       },
       onChild: (child) => {
         if (trackRunningChild(session, child, params.toolCallId)) terminateTrackedChild(child)
@@ -1855,6 +1866,37 @@ process.stdout.write(rows.join('\\n'))
   }
 }
 
+async function execWindowsRipgrep(
+  session: SandboxSession,
+  root: string,
+  args: string[],
+  sessionId?: string
+): Promise<SandboxOperationResult> {
+  const validation = await validateSessionWritePath(session, root)
+  if (!validation.valid) return { success: false, error: validation.error ?? 'Search directory is outside the workspace' }
+  const executable = getRipgrepBinaryPath()
+  const staged = effectiveSandboxBackend() === 'mxc'
+  if (staged && !isLocalWindowsPath(executable)) return { success: false, error: 'Bundled ripgrep must use a local path' }
+  if (!existsSync(executable)) return { success: false, error: 'Bundled ripgrep is unavailable' }
+  const result = await execCode({
+    sessionId,
+    language: 'node',
+    timeout: 10_000,
+    ...(staged ? { ripgrepExecutable: realpathSync.native(executable) } : {}),
+    code: `
+const { spawnSync } = require('node:child_process')
+const executable = process.env.KID_CHAT_RIPGREP ?? ${JSON.stringify(executable)}
+const cwd = ${sandboxFilePathExpression(root)}
+const result = spawnSync(executable, ${JSON.stringify(args)}, { cwd, encoding: 'utf8', maxBuffer: 2000000, windowsHide: true })
+if (result.error) throw result.error
+process.stdout.write(result.stdout || '')
+process.stderr.write(result.stderr || '')
+process.exitCode = result.status === 1 ? 0 : (result.status ?? 1)
+`,
+  })
+  return result.exitCode === 0 ? { success: true, content: result.stdout } : { success: false, error: result.stderr }
+}
+
 export async function searchFiles(
   pattern: string,
   dirPath?: string,
@@ -1869,13 +1911,7 @@ export async function searchFiles(
   const root = path.resolve(session.workingDirectory, dirPath ?? '.')
   if (process.platform === 'win32') {
     const args = buildRipgrepArgs({ root, pattern, regex: options?.regex, include: options?.include })
-    const result = await execCode({
-      sessionId,
-      language: 'node',
-      timeout: 10_000,
-      code: `const cp=require('child_process');const result=cp.spawnSync(${JSON.stringify(getRipgrepBinaryPath())},${JSON.stringify(args)},{encoding:'utf8',maxBuffer:2000000,windowsHide:true});process.stdout.write(result.stdout||'');process.stderr.write(result.stderr||'');process.exitCode=result.status===1?0:(result.status??1);`,
-    })
-    return result.exitCode === 0 ? { success: true, content: result.stdout } : { success: false, error: result.stderr }
+    return execWindowsRipgrep(session, root, args, sessionId)
   }
   return await runRipgrepSearch(
     { root, pattern, regex: options?.regex, include: options?.include },
@@ -1915,14 +1951,8 @@ export async function findFiles(
 
   if (process.platform === 'win32') {
     const root = path.resolve(session.workingDirectory, dirPath)
-    const args = ['--no-config', '--files', '--hidden', ...(pattern ? ['--glob', pattern] : []), '--', root]
-    const result = await execCode({
-      sessionId,
-      language: 'node',
-      timeout: 10_000,
-      code: `const cp=require('child_process');const result=cp.spawnSync(${JSON.stringify(getRipgrepBinaryPath())},${JSON.stringify(args)},{encoding:'utf8',maxBuffer:2000000,windowsHide:true});process.stdout.write(result.stdout||'');process.stderr.write(result.stderr||'');process.exitCode=result.status===1?0:(result.status??1);`,
-    })
-    return result.exitCode === 0 ? { success: true, content: result.stdout } : { success: false, error: result.stderr }
+    const args = ['--no-config', '--files', '--hidden', ...(pattern ? ['--glob', pattern] : []), '--', '.']
+    return execWindowsRipgrep(session, root, args, sessionId)
   }
   return await runRipgrepFileList(
     { root: session.workingDirectory, path: dirPath, pattern },

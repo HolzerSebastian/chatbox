@@ -4,14 +4,91 @@ using System.Text.RegularExpressions;
 // Interpret only bounded syntax, never execute PowerShell to discover permissions.
 static class PowerShellCommandPlanning
 {
+    internal static string MapScopedFileLiteral(string source, string original, string staged)
+    {
+        var script = Parser.ParseInput(source, out _, out var errors);
+        if (errors.Length != 0) throw new ConfinementScopeRefusedException("invalid_scoped_file_command");
+        var matches = script.FindAll(node => node is StringConstantExpressionAst text &&
+            text.Value.Replace('/', '\\').Equals(original, StringComparison.OrdinalIgnoreCase),
+            searchNestedScriptBlocks: true).OrderByDescending(node => node.Extent.StartOffset).ToArray();
+        if (matches.Length == 0) throw new ConfinementScopeRefusedException("scoped_file_literal_missing");
+        var literal = "'" + staged.Replace("'", "''", StringComparison.Ordinal) + "'";
+        foreach (var match in matches)
+            source = source.Remove(match.Extent.StartOffset, match.Extent.EndOffset - match.Extent.StartOffset)
+                .Insert(match.Extent.StartOffset, literal);
+        return source;
+    }
+
+    internal static string DispatchNativeStatements(string source, bool bundledNode)
+    {
+        var ast = Parser.ParseInput(source, out _, out var errors);
+        if (errors.Length != 0) return source;
+        var statements = ast.FindAll(node => node is PipelineAst, searchNestedScriptBlocks: true)
+            .Cast<PipelineAst>()
+            .Where(pipeline => !pipeline.Background && pipeline.Parent is NamedBlockAst or StatementBlockAst &&
+                pipeline.PipelineElements.Count == 1 && pipeline.PipelineElements[0] is CommandAst command &&
+                command.InvocationOperator is TokenKind.Ampersand or TokenKind.Unknown && command.Redirections.Count == 0 &&
+                command.GetCommandName() is { } executable &&
+                (command.InvocationOperator == TokenKind.Ampersand && IsManagedChild(executable) ||
+                    bundledNode && executable.Equals("node", StringComparison.OrdinalIgnoreCase)))
+            .OrderByDescending(pipeline => pipeline.Extent.StartOffset).ToArray();
+        if (statements.Length == 0) return source;
+        foreach (var statement in statements)
+        {
+            int offset = statement.Extent.StartOffset;
+            if (source[offset] == '&') source = source.Remove(offset, 1);
+            source = source.Insert(offset, "Invoke-KidChatManagedChild ");
+        }
+        return ManagedChildFunction + "\n" + source;
+    }
+
+    private static bool IsManagedChild(string executable) =>
+        executable.Equals("powershell.exe", StringComparison.OrdinalIgnoreCase) ||
+        Path.IsPathFullyQualified(executable) && Path.GetPathRoot(executable) is { Length: 3 } &&
+        Path.GetFileName(executable).Equals("python.exe", StringComparison.OrdinalIgnoreCase);
+
+    // Windows PowerShell can classify an executable as a document when it cannot
+    // inspect the host file. Create the process within MXC and stream both pipes.
+    private const string ManagedChildFunction = """
+        function Invoke-KidChatManagedChild {
+          $executable = [string]$args[0]
+          $runAsNode = $executable -ieq 'node'
+          if ($executable -ieq 'powershell.exe') {
+            $executable = [IO.Path]::Combine([Environment]::SystemDirectory, 'WindowsPowerShell', 'v1.0', 'powershell.exe')
+          }
+          if ($runAsNode) { $executable = $env:KID_CHAT_NODE_EXECUTABLE }
+          $quoted = for ($i = 1; $i -lt $args.Count; $i++) {
+            '"' + ([string]$args[$i] -replace '(\\*)"', '$1$1\"' -replace '(\\+)$', '$1$1') + '"'
+          }
+          $start = [Diagnostics.ProcessStartInfo]::new($executable)
+          $start.Arguments = $quoted -join ' '
+          $start.WorkingDirectory = $ExecutionContext.SessionState.Path.CurrentFileSystemLocation.ProviderPath
+          $start.UseShellExecute = $false
+          if ($runAsNode) { $start.EnvironmentVariables['ELECTRON_RUN_AS_NODE'] = '1' }
+          $start.RedirectStandardOutput = $start.RedirectStandardError = $true
+          $child = [Diagnostics.Process]::Start($start)
+          try {
+            $output = $child.StandardOutput.BaseStream.CopyToAsync([Console]::OpenStandardOutput())
+            $errors = $child.StandardError.BaseStream.CopyToAsync([Console]::OpenStandardError())
+            $child.WaitForExit()
+            [void]$output.GetAwaiter().GetResult()
+            [void]$errors.GetAwaiter().GetResult()
+            $global:LASTEXITCODE = $child.ExitCode
+          } finally { $child.Dispose() }
+        }
+        """;
+
     public static object Classify(string source, string cwd, string? temporaryDirectory)
     {
         var ast = Parser.ParseInput(source, out _, out var errors);
         var operations = new List<object>();
         var variables = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        var destructive = ast.FindAll(a => a is CommandAst, true).Cast<CommandAst>()
-            .Any(c => c.GetCommandName()?.ToLowerInvariant() is "remove-item" or "rm" or "del" or "erase" or "rd" or "rmdir");
-        object Unknown() => new { unknown = true, destructive, operations = new List<object>() };
+        var commandNames = ast.FindAll(a => a is CommandAst, true).Cast<CommandAst>()
+            .Select(c => c.GetCommandName()?.ToLowerInvariant()).ToArray();
+        var destructive = commandNames.Any(name => name is "remove-item" or "rm" or "del" or "erase" or "rd" or "rmdir");
+        object Unknown() => commandNames.Contains("node")
+            ? new { unknown = true, destructive, usesBundledNode = true, operations = new List<object>() }
+            : new { unknown = true, destructive, operations = new List<object>() };
 
         string? Value(Ast value)
         {

@@ -238,7 +238,7 @@ internal sealed class StagedProjectFiles
         catch (DirectoryNotFoundException) { return false; }
     }
 
-    private static bool ValidRelativePath(string relative)
+    internal static bool ValidRelativePath(string relative)
         => relative.Length == 0 || (!Path.IsPathRooted(relative) && relative.Split('\\').All(component =>
             component.Length > 0 && !component.EndsWith('.') && !component.EndsWith(' ') &&
             component.IndexOfAny(Path.GetInvalidFileNameChars()) < 0 &&

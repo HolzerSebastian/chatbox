@@ -12,11 +12,13 @@ vi.mock('electron', () => ({
   },
 }))
 vi.mock('../util', () => ({ getLogger: () => ({ info: vi.fn(), error: vi.fn(), warn: vi.fn(), debug: vi.fn() }) }))
-vi.mock('./preferences', () => ({
+vi.mock('./preferences', async (original) => ({
+  ...await original<typeof import('./preferences')>(),
   effectiveSandboxBackend: () => (settings.legacy && settings.administrator ? 'legacy' : 'mxc'),
 }))
 
-import { initSandbox, resetSandbox, runSandboxCommand } from './manager'
+import { describeCommandIdentity } from './command-identity'
+import { initSandboxWithTempDir, resetSandbox, runSandboxCommand } from './manager'
 
 const roots: string[] = []
 afterEach(async () => {
@@ -32,8 +34,9 @@ describe.skipIf(process.platform !== 'win32')('native Windows legacy compatibili
     const outside = path.join(root, 'outside')
     mkdirSync(workspace)
     mkdirSync(outside)
+    mkdirSync(path.join(tmpdir(), `KidChatSandbox-legacy-test-app-${process.pid}`), { recursive: true })
     settings.legacy = true
-    await expect(initSandbox(workspace, 'legacy-test')).resolves.toMatchObject({ success: true })
+    await expect(initSandboxWithTempDir('legacy-test', [workspace])).resolves.toMatchObject({ success: true })
     const target = path.join(outside, 'disposable.txt').replaceAll("'", "''")
     const command = `Set-Content -LiteralPath '${target}' -Value 'legacy fixture'`
     const blocked = await runSandboxCommand({
@@ -56,13 +59,16 @@ describe.skipIf(process.platform !== 'win32')('native Windows legacy compatibili
     expect(legacy, legacy.stderr).toMatchObject({ sandboxed: false, exitCode: 0 })
     expect(readFileSync(path.join(outside, 'disposable.txt'), 'utf8').trim()).toBe('legacy fixture')
     settings.administrator = false
+    const restoredCommand = 'Write-Output restored'
     const restored = await runSandboxCommand({
       sessionId: 'legacy-test',
       toolCallId: 'restored',
       shell: 'powershell',
-      command: 'Write-Output restored',
+      command: restoredCommand,
+      commandIdentity: describeCommandIdentity({ command: restoredCommand, cwd: workspace, shell: 'powershell', executionMode: 'work-mode' }),
+      approvalSource: 'user',
       workdir: workspace,
     })
-    expect(restored, restored.stderr).toMatchObject({ sandboxed: true, exitCode: 0 })
+    expect(restored, restored.stderr).toMatchObject({ backend: 'mxc', sandboxed: true, exitCode: 0 })
   }, 30_000)
 })

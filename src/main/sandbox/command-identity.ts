@@ -83,6 +83,22 @@ export function scopedProjectEdit(project: string, grants: FileAccessCapability[
   return { scopes, directoryIdentities }
 }
 
+export function outsideFileProjectEdit(project: string, grant: FileAccessCapability): MxcProjectEdit | undefined {
+  if (grant.resourceType !== 'file') return undefined
+  const exact = scopedProjectEdit(path.dirname(grant.canonicalPath), [grant])
+  const workspace = exact && scopedProjectEdit(project, [])
+  if (!exact || !workspace) return undefined
+  return {
+    ...workspace,
+    scopedFile: {
+      path: grant.canonicalPath,
+      identity: grant.fileIdentity ?? null,
+      writable: grant.access === 'write',
+      directoryIdentities: exact.directoryIdentities,
+    },
+  }
+}
+
 export function reviewedProjectEdit(command: string, project: string, plan = classifyPowerShell(command, project)): MxcProjectEdit | undefined {
   if (plan.unknown || plan.destructive) return undefined
   const operations = new Map<string, { target: string; access: 'read' | 'write' }>()

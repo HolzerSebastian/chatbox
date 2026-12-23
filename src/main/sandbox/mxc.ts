@@ -36,6 +36,18 @@ export async function closeMxcWorkspaceSession(session: string): Promise<void> {
   })
 }
 
+export async function copyMxcWorkspaceTempFile(session: string, source: string, outputFd: number): Promise<void> {
+  const child = spawn(validatedRunner(true), ['--copy-workspace-temp-file', session, source], {
+    env: sanitizedWorkEnvironment(process.env),
+    stdio: ['ignore', outputFd, 'ignore'],
+    windowsHide: true,
+  })
+  await new Promise<void>((resolve, reject) => {
+    child.once('error', reject)
+    child.once('close', (code) => code === 0 ? resolve() : reject(new Error('MXC could not read this chat’s private TEMP file.')))
+  })
+}
+
 function validatedRunner(requireManagedInstallation = false): string {
   const runner = mxcRunnerPath()
   if (!existsSync(runner)) throw new Error('Windows MXC runner is not installed. Repair the managed installation.')
@@ -209,6 +221,7 @@ export function classifyPowerShell(
   unknown: boolean
   failed?: boolean
   destructive?: boolean
+  usesBundledNode?: boolean
   operations: { operation: 'read' | 'write'; path: string }[]
 } {
   const result = spawnSync(validatedRunner(), ['--classify-powershell'], {
@@ -278,6 +291,8 @@ export interface MxcProjectEdit {
   directoryIdentities: Record<string, string>
   session?: string
   nodeExecutable?: string
+  ripgrepExecutable?: string
+  powerShellWithNode?: boolean
   scopedFile?: {
     path: string
     identity: string | null
@@ -359,6 +374,7 @@ export function runMxc(params: {
       else killProcessTree(child, 'SIGKILL')
     }
     lines.on('line', (line) => {
+      if (invalid) return
       try {
         if (line.length > 20_000 || terminal) {
           fail()
@@ -373,10 +389,11 @@ export function runMxc(params: {
           clearTimeout(timer)
         } else if (['stdout', 'stderr'].includes(frame.type) && started && typeof frame.data === 'string') {
           const content = Buffer.from(frame.data, 'base64')
-          if (frame.type === 'stdout') stdout += stdoutDecoder.write(content)
-          else stderr += stderrDecoder.write(content)
-          outputBytes += content.length
-          if (outputBytes > (params.maxOutputBytes ?? 10 * 1024 * 1024)) fail()
+          const allowed = content.subarray(0, (params.maxOutputBytes ?? 10 * 1024 * 1024) - outputBytes)
+          if (frame.type === 'stdout') stdout += stdoutDecoder.write(allowed)
+          else stderr += stderrDecoder.write(allowed)
+          outputBytes += allowed.length
+          if (allowed.length < content.length) fail()
         } else if (frame.type === 'result' && (started || (params.projectEdit && frame.cancelled)) &&
             Number.isInteger(frame.exitCode)) {
           stdout += stdoutDecoder.end()
@@ -408,7 +425,7 @@ export function runMxc(params: {
               : policyRefused
               ? params.projectEdit
                 ? `MXC refused the staged project edit (${/^[a-z_]{1,80}$/.test(frame.reason ?? '') ? frame.reason : 'workspace_lease_failed'}). No backend or host retry was attempted.`
-                : 'MXC filesystem policy refused this scope before execution. Directory and writable-file grants cannot enforce hard-link confinement; exact read-only files require a stable reviewed identity. No backend or host retry was attempted.'
+                : 'MXC filesystem policy refused this scope before execution. Filesystem grants require a reviewed, isolated workspace. No backend or host retry was attempted.'
               : `MXC ${frame.launched ? 'execution' : 'initialization'} failed${code}. No host retry was attempted.`,
             exitCode: 125,
             launchFailed: !policyRefused && !started && !frame.launched,

@@ -44,8 +44,8 @@ export function stripCodesignNoise(stderr: string): string {
     .join('\n')
 }
 
-export function buildPowerShellStdinScript(code: string, nodeExecPath?: string): string {
-  const quotedNodeExecPath = nodeExecPath ? `'${nodeExecPath.replaceAll("'", "''")}'` : undefined
+export function buildPowerShellStdinScript(code: string, nodeExecPath?: string, stagedNode = false): string {
+  const quotedNodeExecPath = stagedNode ? '$env:KID_CHAT_NODE_EXECUTABLE' : nodeExecPath ? `'${nodeExecPath.replaceAll("'", "''")}'` : undefined
   const nodeShim = quotedNodeExecPath
     ? `function node {
   $chatboxPreviousElectronRunAsNode = $env:ELECTRON_RUN_AS_NODE

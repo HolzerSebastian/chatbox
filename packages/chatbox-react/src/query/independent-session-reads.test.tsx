@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import type { SessionCommandDelta, SessionHeaderRead, SessionGenerationControl } from '@chatbox/core/ports'
+import { SessionRowConflictError, type SessionCommandDelta, type SessionHeaderRead, type SessionGenerationControl } from '@chatbox/core/ports'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, renderHook, waitFor } from '@testing-library/react'
 import type { PropsWithChildren } from 'react'
@@ -34,6 +34,32 @@ function environment() {
 }
 
 describe('independent session reads', () => {
+  it('retries a revision conflict and shows the current pending approval controls', async () => {
+    const h = environment()
+    const repository = new InMemorySessionRepository()
+    await repository.seedSession({ id: 's', name: 'Chat', type: 'chat', messages: [] })
+    const headerRead = await repository.getSessionHeader('s')
+    const current = await repository.readSessionGenerationControl({ sessionId: 's', activeGenerationMessageIds: [] })
+    if (!current) throw new Error('Expected generation controls for the fixture')
+    const readSessionGenerationControl = vi.fn()
+      .mockRejectedValueOnce(new SessionRowConflictError('s', current.revision, current.revision + 1))
+      .mockResolvedValue({ ...current, revision: current.revision + 1, pausedMessageIds: ['pending'], awaitingPauseDecision: true })
+    const view = renderHook(() => useSessionGenerationControl({
+      sessionId: 's',
+      headerRead,
+      bridge: h.bridge,
+      compactionRunning: false,
+      activeGenerationMessageIds: new Set(),
+      source: { readSessionGenerationControl },
+    }), { wrapper: h.wrapper })
+    await waitFor(() => expect(view.result.current.data?.pausedMessageIds).toEqual(['pending']))
+    expect(view.result.current.locks.awaitingPauseDecision).toBe(true)
+    expect(readSessionGenerationControl).toHaveBeenCalledTimes(2)
+    view.unmount()
+    h.bridge.dispose()
+    h.client.clear()
+  })
+
   it('retains confirmed locks during deletion reads and drops them when generation membership changes', async () => {
     const h = environment()
     const repository = new InMemorySessionRepository()

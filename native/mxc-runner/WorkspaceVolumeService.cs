@@ -14,7 +14,7 @@ internal static class WorkspaceVolumeService
 {
     internal const string Name = "KidChatWorkspaceVolume";
     internal const byte Allocate = 4, Release = 2, Released = 3, Allocated = 5, InsufficientCapacity = 6,
-        EndSession = 7, WorkloadStarting = 8, WorkloadStopped = 9, WorkloadStoppedConfirmed = 10;
+        EndSession = 7, WorkloadStarting = 8, WorkloadStopped = 9, WorkloadStoppedConfirmed = 10, ReadSession = 11;
     private const long MiB = 1024 * 1024;
     private const long MaximumVhdxMiB = 64 * 1024 * 1024;
     internal static readonly SecurityIdentifier SystemSid = new(WellKnownSidType.LocalSystemSid, null);
@@ -140,12 +140,12 @@ internal static class WorkspaceVolumeService
                 using var handshake = CancellationTokenSource.CreateLinkedTokenSource(stopping);
                 handshake.CancelAfter(TimeSpan.FromSeconds(5));
                 if (await pipe.ReadAsync(request.AsMemory(0, 1), handshake.Token) != 1 ||
-                    request[0] is not (Allocate or EndSession)) continue;
+                    request[0] is not (Allocate or EndSession or ReadSession)) continue;
                 var operation = request[0];
                 await pipe.ReadExactlyAsync(request.AsMemory(1), handshake.Token);
                 var session = new Guid(request.AsSpan(1, 16));
                 var inputBytes = BinaryPrimitives.ReadInt64LittleEndian(request.AsSpan(17));
-                if (inputBytes < 0 || (operation == EndSession && session == Guid.Empty)) continue;
+                if (inputBytes < 0 || (operation != Allocate && (session == Guid.Empty || inputBytes != 0))) continue;
                 SecurityIdentifier? user = null;
                 pipe.RunAsClient(() => {
                     using var client = WindowsIdentity.GetCurrent(true);
@@ -162,10 +162,11 @@ internal static class WorkspaceVolumeService
                     await SendTerminalReply(pipe, Released, stopping);
                     continue;
                 }
+                if (operation == ReadSession && disk is null) continue;
 
                 try
                 {
-                    WorkspaceCapacityException.Check(storage, inputBytes);
+                    if (operation == Allocate) WorkspaceCapacityException.Check(storage, inputBytes);
                     if (disk is null)
                     {
                         disk = await Provision(storage, session, user, inputBytes);
@@ -173,7 +174,7 @@ internal static class WorkspaceVolumeService
                     }
                     if (StagedProjectEdit.GetVolumeName(disk.Root) != disk.VolumeName)
                         throw new IOException("The workspace volume changed during its lease.");
-                    WorkspaceCapacityException.Check(disk.Root, inputBytes);
+                    if (operation == Allocate) WorkspaceCapacityException.Check(disk.Root, inputBytes);
                 }
                 catch (WorkspaceCapacityException)
                 {
@@ -185,7 +186,7 @@ internal static class WorkspaceVolumeService
                     await pipe.WriteAsync(Encoding.ASCII.GetBytes((char)Allocated + disk.Root + disk.VolumeName), stopping);
                     while (await pipe.ReadAsync(request.AsMemory(0, 1), stopping) == 1)
                     {
-                        if (request[0] == WorkloadStarting && !disk.WorkloadMayBeAlive) disk.WorkloadMayBeAlive = true;
+                        if (request[0] == WorkloadStarting && operation == Allocate && !disk.WorkloadMayBeAlive) disk.WorkloadMayBeAlive = true;
                         else if (request[0] == WorkloadStopped && disk.WorkloadMayBeAlive)
                         {
                             disk.WorkloadMayBeAlive = false;

@@ -1,4 +1,4 @@
-import type { SessionHeaderRead, SessionRowRepositoryPort } from '@chatbox/core/ports'
+import { SessionRowConflictError, type SessionHeaderRead, type SessionRowRepositoryPort } from '@chatbox/core/ports'
 import { IDLE_SESSION_LOCK_STATE, type SessionLockState } from '@chatbox/core/session/action-gates'
 import { useQuery } from '@tanstack/react-query'
 import { useCallback, useMemo, useSyncExternalStore } from 'react'
@@ -49,7 +49,10 @@ export function useSessionGenerationControl(options: {
     queryFn: () => source.readSessionGenerationControl({ sessionId: sessionId!, activeGenerationMessageIds: ids }),
     staleTime: Infinity,
     gcTime: 0,
-    retry: false,
+    // A commit can advance the revision between the control read's row queries.
+    // Re-read the current revision so a paused command still gets its controls.
+    retry: (failureCount, error) => failureCount === 0 && error instanceof SessionRowConflictError,
+    retryDelay: 0,
     networkMode: 'always',
   })
   const read = result.data
